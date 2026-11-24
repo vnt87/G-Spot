@@ -1,10 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { accents, sampleGames } from "./sampleLibrary";
-import type { Game, GameDraft, Shelf } from "./types";
+import type { ArtSearch, Game, GameDraft, Shelf, ThemeName } from "./types";
 
 let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
+let previewTheme: ThemeName = "night";
+
+export function asTheme(value: string | null | undefined): ThemeName {
+  return value === "skeu" ? "skeu" : "night";
+}
 
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -19,20 +24,46 @@ export function titleFromPath(path: string): string {
 
 export async function loadShelf(): Promise<Shelf> {
   if (!isDesktop()) {
-    return { games: previewGames.map((game) => ({ ...game })), lastId: previewLastId };
+    return {
+      games: previewGames.map((game) => ({ ...game })),
+      lastId: previewLastId,
+      theme: previewTheme,
+    };
   }
-  return invoke<Shelf>("load_shelf");
+  const shelf = await invoke<Shelf>("load_shelf");
+  return { ...shelf, theme: asTheme(shelf.theme) };
 }
 
 export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
   if (!isDesktop()) {
+    const previous = new Map(previewGames.map((game) => [game.id, game]));
     previewGames = games.map((game) => ({
       ...game,
+      artworkPath: previous.get(game.id)?.artworkPath ?? null,
+      artworkCredit: previous.get(game.id)?.artworkCredit ?? null,
       ready: game.exe.trim().length > 0,
     }));
-    return { games: previewGames.map((game) => ({ ...game })), lastId: previewLastId };
+    return {
+      games: previewGames.map((game) => ({ ...game })),
+      lastId: previewLastId,
+      theme: previewTheme,
+    };
   }
-  return invoke<Shelf>("save_shelf", { games });
+  const shelf = await invoke<Shelf>("save_shelf", { games });
+  return { ...shelf, theme: asTheme(shelf.theme) };
+}
+
+export async function scanInstalledGames(): Promise<GameDraft[]> {
+  if (!isDesktop()) return [];
+  return invoke<GameDraft[]>("scan_installed_games");
+}
+
+export async function saveTheme(theme: ThemeName): Promise<void> {
+  if (!isDesktop()) {
+    previewTheme = theme;
+    return;
+  }
+  await invoke("set_theme", { theme });
 }
 
 export async function rememberGame(id: string): Promise<void> {
@@ -54,6 +85,43 @@ export async function pickProgram(): Promise<string | null> {
     filters: [{ name: "Programs", extensions: ["exe", "lnk"] }],
   });
   return typeof selected === "string" ? selected : null;
+}
+
+export async function artworkImage(id: string): Promise<string | null> {
+  if (!isDesktop()) return null;
+  return invoke<string | null>("artwork_image", { id });
+}
+
+export async function searchArtwork(id: string): Promise<ArtSearch> {
+  if (!isDesktop()) {
+    return {
+      candidates: [],
+      steamAppId: null,
+      keyConfigured: false,
+      note: "Cover art search runs in the desktop app.",
+    };
+  }
+  return invoke<ArtSearch>("search_artwork", { gameId: id });
+}
+
+export async function applyArtwork(id: string, url: string, credit: string | null): Promise<Shelf> {
+  const shelf = await invoke<Shelf>("apply_artwork", { gameId: id, url, credit });
+  return { ...shelf, theme: asTheme(shelf.theme) };
+}
+
+export async function clearArtwork(id: string): Promise<Shelf> {
+  const shelf = await invoke<Shelf>("clear_artwork", { gameId: id });
+  return { ...shelf, theme: asTheme(shelf.theme) };
+}
+
+export async function steamGridDbStatus(): Promise<boolean> {
+  if (!isDesktop()) return false;
+  return invoke<boolean>("steamgriddb_status");
+}
+
+export async function saveSteamGridDbKey(key: string | null): Promise<boolean> {
+  if (!isDesktop()) return false;
+  return invoke<boolean>("set_steamgriddb_key", { key });
 }
 
 export function draftFromPath(path: string, count: number): GameDraft {

@@ -1,0 +1,138 @@
+# D-mote — project context
+
+D-mote is a couch-first Windows game launcher. It presents a fullscreen TV-style shelf of games, links local `.exe` / `.lnk` programs (or safe `steam://` URLs), launches them, minimizes itself while the game runs, and restores when the game exits. Navigation is keyboard- and gamepad-first; pointer input is optional. There are two visual themes: **Night** (default, dark) and **Physical** (`skeu`, a wood/metal/CRT look).
+
+## Stack
+
+- **Desktop shell:** Tauri 2 (Rust, edition 2024), Windows-only.
+- **Frontend:** React 19 + TypeScript ~6 + Vite 8. No router, state library, CSS framework, or frontend test runner.
+- **Tauri APIs:** `@tauri-apps/api` v2, `@tauri-apps/plugin-dialog` v2.
+- **Native calls:** `windows` crate 0.61 — `ShellExecuteExW` for shortcuts/URLs, process wait/handle APIs for restore; `winreg` for GOG and Steam install discovery.
+- **Build output:** `dist/` (generated), Rust bundle config in `src-tauri/tauri.conf.json`.
+
+## Commands
+
+```powershell
+npm install                         # install frontend deps
+npm run dev                         # Vite only, port 1420 — browser preview
+npm run tauri dev                   # real desktop app (starts Vite automatically)
+npm run build                       # tsc + vite build (verified working)
+npm run tauri build                 # Windows bundle
+npx tsc --noEmit                    # typecheck only
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
+```
+
+`npm run dev` is not the real app: `isDesktop()` returns false, data is in-memory, and linking/launching are intentionally disabled. Use `npm run tauri dev` to exercise dialog, storage, and process behavior. Rust must be installed for desktop builds; the UI itself needs no Rust.
+
+## Layout
+
+```text
+src/
+  main.tsx            React root
+  App.tsx             screen state, carousel, keyboard/gamepad input, settings routing
+  Settings.tsx        appearance picker + Done row
+  shelf.ts            Tauri IPC bridge, browser-preview fallback, path/draft helpers
+  types.ts            Game, GameDraft, Shelf, ThemeName
+  sampleLibrary.ts    preview games + accent palette
+  App.css             all styling; Night base + skeu overrides under html[data-theme="skeu"]
+src-tauri/
+  src/main.rs         binary entry
+  src/lib.rs          commands, JSON storage, validation, launch/restore, unit tests
+  tauri.conf.json     1920x1080 fullscreen window, bundle config
+  capabilities/default.json   IPC permissions (window + dialog only)
+data/
+  library.json        dev-mode library AND production seed (tracked)
+  state.json          dev-mode last selection + theme (gitignored)
+```
+
+## Data model and persistence
+
+TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
+
+- `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded copy.
+- `data/state.json`: last id, theme, and optional user-supplied `steamgriddb_key`, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
+- `ready` is computed backend-side: safe `steam://` URL, or an existing file with an `.exe`/`.lnk` extension. Unlinked games have `exe: ""` and `ready: false`.
+- Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
+- All shelf operations are serialized by a global `SHELF_LOCK`; a poisoned lock produces "The shelf is busy."
+- Selection changes call `remember_game` after a 350 ms debounce; remember errors are swallowed. `launch_game` also records the game as last played.
+- Keep `data/library.json`, `src/sampleLibrary.ts`, and the production seed in sync when changing sample content. The production seed is embedded at compile time.
+
+## Tauri command contract
+
+Called from `src/shelf.ts` with `invoke`:
+
+| Command | Args | Returns |
+| --- | --- | --- |
+| `load_shelf` | — | `ShelfView` |
+| `save_shelf` | `{ games: Game[] }` | `ShelfView` |
+| `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
+| `remember_game` | `{ id: string }` | `void` |
+| `launch_game` | `{ id: string }` | `void` |
+| `set_theme` | `{ theme: "night" \| "skeu" }` | `void` |
+| `steamgriddb_status` | — | `boolean` |
+| `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |
+| `search_artwork` | `{ gameId: string }` | `ArtSearch` |
+| `apply_artwork` | `{ gameId, url, credit }` | `ShelfView` |
+| `clear_artwork` | `{ gameId: string }` | `ShelfView` |
+| `artwork_image` | `{ id: string }` | base64 image data or `null` |
+
+Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Result<_, String>` with user-facing messages that are surfaced in a toast. If a command shape/name changes, update both `lib.rs` and `shelf.ts`.
+
+### Backend invariants — preserve these
+
+- IDs: 1–64 chars, ASCII alphanumeric or `-`, unique across the library. Client IDs come from `crypto.randomUUID()`.
+- Title: required, ≤80 chars. Developer ≤80 chars. Blurb ≤180 chars.
+- Accent: exactly `#RRGGBB`, normalized to uppercase.
+- Executable: blank (unlinked), a safe `steam://` URL, or a path ending in `.exe` / `.lnk`. Never broaden this to arbitrary shell input or URL schemes.
+- `steam://` is restricted to ASCII alphanumerics plus `: / _ - % .`; this prevents command injection.
+- `launch_game` refuses empty links and missing files. `.exe` launches directly with its own directory as cwd; `.lnk` and Steam URLs go through `ShellExecuteExW`.
+- New Tauri APIs require permissions in `src-tauri/capabilities/default.json`. Do not widen capabilities casually; `tauri.conf.json` already has `csp: null`.
+- The launch flow minimizes the main window, waits on the spawned process in a background thread, then unminimizes, shows, refocuses, and re-enters fullscreen only if it was fullscreen before. Steam URLs are fire-and-forget, so the launcher stays minimized (no process handle to watch).
+
+## Frontend behavior
+
+- `App.tsx` owns the shelf/settings screen state plus a cover-art picker. Settings replaces the hero and dims/disables the shelf; the cover picker is a separate accessible dialog.
+- The carousel selection index runs over `games` plus an implicit Add card at `index === games.length`. Left/right wrap through games and Add. Clicking a non-focused card only selects it; clicking the focused card activates it.
+- State that event handlers read is mirrored into refs (`gamesRef`, `indexRef`, `screenRef`, `themeRef`, `rowRef`, `activateRef`) to avoid stale closures in the keydown listener and the `requestAnimationFrame` gamepad loop.
+- The track is positioned by measuring the active card against the shelf width in `useLayoutEffect`, with a `ResizeObserver`; the `is-settled` class enables the CSS transition only after first placement. Changing the carousel layout means revisiting that effect.
+- Adding: the desktop path opens the native picker filtered to `.exe`/`.lnk`, derives a title from the filename, assigns the next accent color, saves, and focuses the new game. An unlinked existing game gets the picked program attached. The browser preview can add a blank in-memory entry but cannot link or launch.
+- Cover art is requested explicitly with C / gamepad Y. Steam AppIDs in `steam://rungameid/<id>` offer Steam library portraits; SteamGridDB lookup requires a key added in Settings. Candidates are URL-host-filtered; downloaded images are decoded and re-encoded by Rust.
+- Launcher autoscan runs after the initial shelf load and can be rerun from Settings. It reads Steam library manifests (including additional libraries), Epic `.item` manifests, and GOG registry entries. Source IDs are stable to prevent re-import; known executable paths are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
+- Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
+- Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
+
+### Input map
+
+| Context | Keyboard | Gamepad (standard mapping) |
+| --- | --- | --- |
+| Shelf | ←/→ move, Enter activate, C cover art, ↑ settings, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, Y (3) cover art, Start (9) settings |
+| Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
+| Settings | ←/→ choose theme (row 0), ↑/↓ move rows, Enter select/scan, Esc/Backspace close | Same directions, A select/scan, B (1)/Start close |
+
+Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden`; do not add a second polling loop. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional.
+
+## Design and code conventions
+
+- Couch readability: large `clamp()` type, strong focus rings, high contrast, no tiny controls. Preserve `prefers-reduced-motion` handling.
+- Colors and rhythm come from CSS custom properties in `:root`. Night is the base; all skeu rules are scoped under `html[data-theme="skeu"]` selectors. Avoid inline colors except per-game accents and derived ink.
+- Keep dependencies minimal and prefer plain React hooks + CSS over new libraries.
+- TypeScript is strict with `noUnusedLocals` / `noUnusedParameters`; double quotes, semicolons, 2-space indentation, trailing commas. Rust follows `rustfmt`; user-facing Rust strings are sentence case.
+- Accessibility roles (`listbox`/`option`, `dialog`, `radiogroup`, `aria-selected`, `aria-activedescendant`, live status) are intentional. Preserve them when restructuring markup.
+- Generated/vendor paths: do not edit `dist/`, `node_modules/`, `src-tauri/gen/schemas/`, or `src-tauri/target/`. `data/state.json` is user state and gitignored.
+- Versioned plans, technical debt, risks, and release gates live in `ROADMAP.md`; update it when milestone scope changes. Current feature gaps are tracked there and summarized in the README.
+
+## Verification
+
+1. `npm run build` must pass (covers strict TypeScript and the Vite bundle).
+2. `cargo test --manifest-path src-tauri/Cargo.toml` covers Steam URL validation, library validation, and theme fallback.
+3. For behavior changes, run `npm run tauri dev` and manually check: wrap navigation, Add/link flow, launch + minimize + restore, re-link a missing program, theme switch (arrows/Enter and settings buttons), settings close paths, F11, and a gamepad if available.
+
+## Gotchas
+
+- Dev and production use different data locations. Testing with `npm run dev` or only `tsc` will not exercise persistence, dialogs, or process control.
+- `data/library.json` is both the dev database and the compile-time production seed; editing it while the app runs affects the next read, but production seeds are only baked in on rebuild.
+- Malformed `library.json` surfaces an error instead of being auto-repaired; missing files are seeded automatically. Writes are direct (not atomic), so avoid killing the app mid-save.
+- The window starts fullscreen at 1920×1080 (minimum 960×540). Launcher restore behavior depends on the saved fullscreen flag at launch time.
+- The native picker and launch code are Windows-specific (`std::os::windows`, Win32 shell APIs). Do not assume cross-platform behavior.
+- If a new `invoke` fails with a permission error, check `src-tauri/capabilities/default.json` before changing the command.

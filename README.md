@@ -1,7 +1,586 @@
-# Tauri + React + Typescript
+# D-mote
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+**A couch-first game launcher for Windows.**
 
-## Recommended IDE Setup
+D-mote turns a Windows PC into a living-room console. It presents a fullscreen, controller-friendly shelf of your games, launches the one you pick, gets out of the way, and comes back when you are done.
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+Built with Tauri 2, React 19, and TypeScript.
+
+> **Status:** early development (`0.1.0`). The core shelf, linking, launching, restore flow, both themes, and cover art are working. Editing and removing games, local image import, and richer library management are not implemented yet.
+
+---
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Using D-mote](#using-d-mote)
+- [Controls](#controls)
+- [Themes](#themes)
+- [Data and storage](#data-and-storage)
+- [How it works](#how-it-works)
+- [Project structure](#project-structure)
+- [Development](#development)
+- [Configuration](#configuration)
+- [Security and privacy](#security-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations and roadmap](#known-limitations-and-roadmap)
+- [Contributing](#contributing)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
+
+---
+
+## Features
+
+- **Ten-foot interface** — large type, a horizontal game shelf, a header clock, and a fullscreen 1920×1080 layout designed for a TV or couch PC.
+- **Link what you own** — point D-mote at a Windows `.exe` or `.lnk` shortcut. Titles and accent colors are generated automatically; no account or store integration is required.
+- **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
+- **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
+- **Two themes** — **Night**, a dark, low-light shelf, and **Physical**, a skeuomorphic wood-and-metal build with a green CRT-style display.
+- **Cover art** — search SteamGridDB with your own API key, or automatically use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally.
+- **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
+- **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
+- **Safe launching** — only `.exe`, `.lnk`, and carefully restricted `steam://` targets are accepted. See [Security and privacy](#security-and-privacy).
+- **Browser preview** — the React UI can run in a normal browser for quick layout work, with an in-memory sample library.
+- **Local-first** — no accounts, no telemetry, and no network calls except an explicit cover-art search.
+
+---
+
+## Requirements
+
+### To run an installed build
+
+- Windows 10 or Windows 11 (64-bit).
+- Microsoft Edge WebView2 Runtime. It is included with current Windows releases; the installer can bootstrap it if missing.
+
+### To build from source
+
+| Requirement | Notes |
+| --- | --- |
+| Windows 10/11 | The backend uses Windows-only shell and process APIs. |
+| Node.js `^20.19` or `>=22.12` | Required by Vite 8. Node LTS is recommended. |
+| npm | Ships with Node. |
+| Rust (stable) | Install through [rustup](https://rustup.rs/). Use the MSVC toolchain. |
+| Visual Studio Build Tools | Install the **Desktop development with C++** workload for the MSVC linker and Windows SDK. |
+| WebView2 Runtime | Usually preinstalled. |
+| Git | Only needed to clone the repository. |
+
+---
+
+## Quick start
+
+From the repository root:
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+`npm run tauri dev` builds the Rust backend, starts Vite, and opens the real desktop app. The first Rust build can take several minutes.
+
+### Browser preview only
+
+```powershell
+npm run dev
+```
+
+Open <http://localhost:1420>. This runs the React UI without Tauri:
+
+- The sample shelf is held in memory and resets on refresh.
+- Linking and launching are disabled; selecting a game shows a preview notice.
+- The Add card can create a blank in-memory entry.
+
+Use the desktop app to exercise dialogs, persistence, and process control.
+
+### Production build
+
+```powershell
+npm run build        # typecheck + build the frontend into dist/
+npm run tauri build  # compile the desktop app and create installers
+```
+
+Installers and bundles are written under `src-tauri/target/release/bundle/`. The exact installer formats depend on the configured Tauri bundle targets (MSI and NSIS on Windows by default for `"targets": "all"`).
+
+---
+
+## Using D-mote
+
+D-mote opens fullscreen on the game shelf. The layout is roughly:
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ ● D-mote                                      Settings  9:41 │
+│                                                              │
+│ SAMPLE                                                       │
+│ Ridge                                                        │
+│ Headlights on a road that does not exist yet.                │
+│ On this PC                                                   │
+│                                                              │
+│    [ Ridge ]   [ Low Tide ]   [ Paper Orbit ]        [ + ]   │
+│                                                              │
+│  ← → Move        A / Enter Play        ↑ Settings    F11     │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### Select and play
+
+- Move left and right through the shelf. Selection wraps around, including the Add card at the end.
+- Press **Enter** (or gamepad **A**) on a linked game to launch it.
+- Clicking a card selects it; clicking the focused card launches it. Clicking the hero area also activates the current selection.
+
+### Add a game
+
+1. Move to the **Add** card (`+`) and activate it.
+2. Pick an `.exe` or `.lnk` in the native file dialog.
+3. D-mote derives a title from the filename, assigns the next accent color, saves the game, and focuses it.
+
+D-mote also scans the local Steam libraries, Epic manifest folder, and GOG Windows registry entries on startup. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
+
+To attach or replace a program later:
+
+- Select an unlinked or missing game and activate it. The file picker opens and the new path is saved.
+- The hero status explains the current state: `On this PC`, `Program missing`, or `Not linked yet`.
+
+### Cover art
+
+1. Select a game and press **C** (or gamepad **Y**).
+2. If the game links to Steam (`steam://rungameid/...`), D-mote first offers Steam's own portrait art automatically.
+3. For anything else, add a personal SteamGridDB API key under **Settings → SteamGridDB**. Create one at [steamgriddb.com/profile/preferences](https://www.steamgriddb.com/profile/preferences) (a Steam login is required).
+4. Pick a cover with the arrow keys and press **Enter** (gamepad **A**). D-mote downloads it, verifies it is a readable image, crops it to 600×900, and stores it in the app's `artwork/` folder.
+5. Choose **Remove art** to return to the monogram card.
+
+The API key is stored locally in `state.json` and is never sent back to the interface after saving.
+
+### Settings
+
+Open Settings with the header button, **↑** on the shelf, or gamepad **Start**.
+
+- Switch between **Night** and **Physical**.
+- Add, replace, or remove the SteamGridDB API key.
+- Review installed-launcher scanning and run **Scan now**.
+- Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
+- The theme is applied immediately and saved to the local state file.
+
+### Fullscreen
+
+Press **F11** in the desktop app to toggle fullscreen. The window starts fullscreen by default and is configured at 1920×1080 with a 960×540 minimum size.
+
+---
+
+## Controls
+
+### Keyboard
+
+| Context | Key | Action |
+| --- | --- | --- |
+| Shelf | `←` / `→` | Move selection |
+| Shelf | `Enter` | Launch, link, or activate the focused card |
+| Shelf | `C` | Open cover art for the focused game |
+| Shelf | `↑` | Open Settings |
+| Shelf | `F11` | Toggle fullscreen (desktop only) |
+| Cover art | `←` `→` `↑` `↓` | Choose a cover |
+| Cover art | `Enter` | Apply the focused cover |
+| Cover art | `Esc` / `Backspace` | Close |
+| Settings | `←` / `→` | Change theme while the Appearance row is focused |
+| Settings | `↑` / `↓` | Move between rows |
+| Settings | `Enter` | Cycle theme, focus the key field, scan launchers, or activate Done |
+| Settings | `Esc` / `Backspace` | Close Settings |
+
+### Gamepad
+
+D-mote reads standard gamepad mappings through the browser Gamepad API. Most XInput-compatible controllers expose this mapping in WebView2.
+
+| Control | Action |
+| --- | --- |
+| D-pad 12–15 or left stick | Move selection |
+| **A** (button 0) | Activate / select |
+| **B** (button 1) | Back / close |
+| **Y** (button 3) | Open cover art for the focused game |
+| **Start** (button 9) | Open or close Settings |
+
+Holding left or right repeats navigation after a 380 ms delay, then every 160 ms. Gamepad polling pauses when the window is hidden.
+
+---
+
+## Themes
+
+### Night
+
+The default. A dark background, warm paper-colored type, an amber signal color, and a soft glow tinted by the selected game's accent.
+
+### Physical
+
+The `skeu` theme: a wood-toned shell with a metal frame, raised metal buttons, a glowing indicator LED, and a green CRT-style information panel. The selected game's accent still drives the artwork glow.
+
+Theme selection is persisted in `state.json`. CSS theme overrides are scoped under `html[data-theme="skeu"]`; the Night palette is the base in `:root`.
+
+---
+
+## Data and storage
+
+D-mote stores everything locally as JSON. There is no database and no cloud sync.
+
+| Run mode | Library | State | Artwork |
+| --- | --- | --- | --- |
+| `npm run tauri dev` | `data/library.json` in the repository | `data/state.json` beside it | `data/artwork/` |
+| Installed build | `%APPDATA%\com.dmote.launcher\library.json` | `%APPDATA%\com.dmote.launcher\state.json` | `%APPDATA%\com.dmote.launcher\artwork\` |
+| `npm run dev` (browser) | `src/sampleLibrary.ts`, in memory | Not persisted | None |
+
+The installed path comes from Tauri's app data directory for the identifier `com.dmote.launcher`. Changing the identifier in `src-tauri/tauri.conf.json` moves the data.
+
+### `library.json`
+
+```json
+{
+  "version": 2,
+  "games": [
+    {
+      "id": "ridge",
+      "title": "Ridge",
+      "developer": "Sample",
+      "blurb": "Headlights on a road that does not exist yet.",
+      "exe": "C:\\Games\\Ridge\\Ridge.exe",
+      "accent": "#E25B45",
+      "artwork": "ridge.jpg",
+      "artworkCredit": "Art by artist · SteamGridDB"
+    }
+  ]
+}
+```
+
+- `version` is `2`. Version 1 libraries load unchanged; missing artwork fields default to `null` and the file is upgraded on the next save.
+- `id` is a unique 1–64 character identifier using ASCII letters, digits, and hyphens. The app generates UUIDs for new games.
+- `title` is required and limited to 80 characters. `developer` is limited to 80 characters and `blurb` to 180.
+- `accent` must be a `#RRGGBB` color. It is normalized to uppercase when saved.
+- `exe` may be empty for an unlinked game, a path to an `.exe` or `.lnk`, or a restricted `steam://` URL.
+- `artwork` is an optional filename inside the managed artwork folder. It must be `<id>.jpg`; other values are rejected.
+- `artwork_credit` is optional attribution text shown under the hero copy.
+- Readiness is not stored. The backend computes it on every read by checking the file exists and has an accepted extension, or by validating a Steam URL.
+
+### `state.json`
+
+```json
+{
+  "last_id": "ridge",
+  "theme": "night",
+  "steamgriddb_key": "your-api-key"
+}
+```
+
+- `last_id` restores the last selected game. If that game no longer exists, startup falls back to the first item.
+- `theme` is `night` or `skeu`; unknown values fall back to `night`.
+- `steamgriddb_key` is optional. It is only written when you save a key in Settings, and the backend never returns it to the UI.
+- `data/state.json` is gitignored because it is local user state and may contain a secret.
+
+### Cover art storage
+
+- Covers live in an `artwork/` folder beside the library file, named `<game-id>.jpg`.
+- Downloads are restricted to `https://*.steamgriddb.com` and `https://*.steamstatic.com`, capped at 12 MB, decoded, and re-encoded as a 600×900 JPEG.
+- Artwork paths are validated against the game id, so a library file cannot point at arbitrary files on disk.
+- Replacing a cover overwrites `<id>.jpg`; removing a game or its art cleans up the orphaned file.
+
+### Seeding and persistence
+
+- In development, `data/library.json` is both the working database and the source of the production seed.
+- In an installed build, a missing `library.json` is created from the embedded copy of that file on first read.
+- Missing `state.json` is treated as defaults; malformed state also falls back to defaults.
+- A malformed `library.json` produces an error rather than being silently repaired. Back up the file before editing it by hand.
+- Writes are direct, not atomic. Avoid force-quitting the app during a save.
+
+### Steam URLs
+
+The backend accepts safe `steam://` launch URLs such as `steam://rungameid/400`. Steam autoscan adds installed Steam games using these links. The file picker itself still only offers `.exe` and `.lnk`; to add a custom Steam link manually, edit `library.json` and set `exe` to a valid `steam://` URL, then restart the app.
+
+Steam launches are fire-and-forget: D-mote minimizes, but there is no child process handle to watch, so the launcher stays minimized after the game starts.
+
+---
+
+## How it works
+
+```text
+React UI (src/)
+   App.tsx ── invoke() ──► Tauri commands (src-tauri/src/lib.rs)
+   shelf.ts                    │
+                               ├─ read/write library.json + state.json
+                               ├─ native file picker (plugin-dialog)
+                               └─ launch process, wait, restore window
+```
+
+### Frontend flow
+
+1. On startup, `loadShelf()` calls `load_shelf` and receives games with a computed `ready` flag, plus the last selection and theme.
+2. The shelf is a transform-positioned track. A `useLayoutEffect` measures the active card against the shelf width and centers it; a `ResizeObserver` keeps it centered on resize.
+3. Selection changes are mirrored into refs so the keyboard listener and the `requestAnimationFrame` gamepad loop always see current state.
+4. Selecting a game schedules `remember_game` after 350 ms.
+5. Adding or re-linking builds draft games, calls `save_shelf`, and reapplies the returned shelf while preferring the affected game's id.
+6. Launching calls `launch_game`; errors are shown in a 4.2-second toast.
+
+### Backend flow
+
+- `load_shelf` reads the library and state, filters out a stale `last_id`, computes readiness, and returns a view.
+- `save_shelf` trims fields, validates the whole library, normalizes accent colors, writes pretty JSON, and returns a fresh view.
+- A global mutex serializes shelf operations, so concurrent reads/writes cannot interleave.
+- `launch_game` finds the game, starts it, records it as last played, minimizes the main window, and spawns a background thread to wait for exit. The thread then unminimizes, shows, refocuses, and restores fullscreen if it was previously enabled.
+- `.exe` files are spawned directly with their own directory as the working directory. `.lnk` files and Steam URLs go through Windows `ShellExecuteExW`; shortcuts are tracked by process handle.
+
+### Tauri commands
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `load_shelf` | — | `ShelfView` |
+| `save_shelf` | `{ games: Game[] }` | `ShelfView` |
+| `remember_game` | `{ id: string }` | `void` |
+| `launch_game` | `{ id: string }` | `void` |
+| `set_theme` | `{ theme: "night" \| "skeu" }` | `void` |
+| `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
+
+Rust structs serialize with camelCase field names. Command errors are returned as user-facing strings and surfaced by the UI as toasts.
+
+---
+
+## Project structure
+
+```text
+D-mote/
+├── AGENTS.md                  Project context and implementation guidance
+├── README.md
+├── ROADMAP.md                 Versioned plans, risks, and release gates
+├── index.html                 Vite entry document
+├── package.json               Frontend scripts and dependencies
+├── vite.config.ts             Vite/Tauri dev server configuration
+├── tsconfig.json              Strict TypeScript configuration
+├── data/
+│   ├── library.json           Dev library and production seed (tracked)
+│   └── state.json             Dev selection/theme state (gitignored)
+├── public/                    Static assets copied by Vite
+├── src/
+│   ├── main.tsx               React root
+│   ├── App.tsx                Shelf screen, carousel, input, settings routing
+│   ├── Settings.tsx           Appearance picker and Done control
+│   ├── shelf.ts               Tauri IPC bridge and browser-preview fallback
+│   ├── types.ts               Game, GameDraft, Shelf, ThemeName
+│   ├── sampleLibrary.ts       Preview games and accent palette
+│   ├── App.css                All layout, Night theme, skeu overrides
+│   └── vite-env.d.ts
+└── src-tauri/
+    ├── Cargo.toml             Rust dependencies and release profile
+    ├── tauri.conf.json        Window, build, and bundle configuration
+    ├── capabilities/
+    │   └── default.json       Allowed Tauri permissions
+    ├── src/
+    │   ├── main.rs            Windows binary entry
+    │   └── lib.rs             Commands, storage, validation, launch/restore, tests
+    ├── icons/                 App icons
+    └── gen/schemas/           Generated Tauri schemas (do not edit)
+```
+
+---
+
+## Development
+
+### npm scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Start Vite on port 1420 without Tauri (browser preview). |
+| `npm run build` | Run strict TypeScript checking, then build the frontend into `dist/`. |
+| `npm run preview` | Serve the built frontend for a production preview. |
+| `npm run tauri` | Run the Tauri CLI directly. |
+| `npm run tauri dev` | Run the full desktop app with HMR for the frontend. |
+| `npm run tauri build` | Compile a release build and package installers. |
+
+### Checks
+
+```powershell
+npm run build
+npx tsc --noEmit
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+The Rust tests cover Steam URL allowlisting, library validation, and theme fallback. There is currently no frontend test suite or linter; strict TypeScript is the primary frontend check.
+
+### Manual verification
+
+For changes that touch real desktop behavior, run `npm run tauri dev` and verify:
+
+- Wrapping selection in both directions, including the Add card.
+- Adding a game and focusing it afterward.
+- Linking a program to an unlinked game.
+- Launching an `.exe` and a `.lnk`; the launcher minimizes and returns after exit.
+- Re-linking a game whose program has moved.
+- Both themes, via Settings and via arrow keys.
+- Settings close paths: Done, `Esc`, `Backspace`, gamepad `B`/`Start`.
+- F11 fullscreen toggle.
+- Keyboard-only and gamepad-only navigation.
+
+### Conventions
+
+- TypeScript is strict with `noUnusedLocals` and `noUnusedParameters`.
+- Use 2-space indentation, double quotes, semicolons, and trailing commas in TypeScript.
+- Keep the UI dependency-light: React hooks and plain CSS only.
+- Preserve keyboard/gamepad parity and the existing ARIA roles.
+- Keep visual styles in `App.css`, using custom properties and `html[data-theme="skeu"]` overrides.
+- Keep native validation rules aligned with the frontend and never loosen the executable allowlist.
+- Do not edit generated or vendored paths such as `dist/`, `node_modules/`, `src-tauri/gen/schemas/`, or `src-tauri/target/`.
+- Read [AGENTS.md](AGENTS.md) for the full architecture and invariant checklist.
+
+### Adding a Tauri command
+
+1. Implement the command in `src-tauri/src/lib.rs` and return `Result<_, String>` for recoverable failures.
+2. Register it in the `tauri::generate_handler!` list.
+3. Add any required permission to `src-tauri/capabilities/default.json`.
+4. Wrap the call in `src/shelf.ts` and update the shared types if the payload changes.
+5. Rebuild the Rust backend; Tauri command changes are not picked up by frontend HMR alone.
+
+---
+
+## Configuration
+
+The main app configuration is `src-tauri/tauri.conf.json`.
+
+| Setting | Current value | Effect |
+| --- | --- | --- |
+| `productName` | `D-mote` | Display name in the app and installers. |
+| `identifier` | `com.dmote.launcher` | Bundle identity; determines the production data directory. |
+| `build.devUrl` | `http://localhost:1420` | URL Tauri loads in development; must match the Vite port. |
+| `build.frontendDist` | `../dist` | Frontend output consumed by release builds. |
+| `app.windows[0].width` / `height` | `1920` / `1080` | Default window size. |
+| `minWidth` / `minHeight` | `960` / `540` | Minimum window size. |
+| `fullscreen` | `true` | Starts fullscreen. |
+| `resizable` | `true` | Allows window resizing. |
+| `bundle.targets` | `all` | Builds the available Windows installer formats. |
+
+Vite is configured for port `1420` with `strictPort: true`, so another process on that port causes startup to fail instead of silently choosing a different port. If you change the port, update `build.devUrl` as well.
+
+---
+
+## Security and privacy
+
+D-mote is local-first and collects no telemetry. Network access happens only after you explicitly open the cover-art picker: it queries SteamGridDB with your saved personal key and checks Steam CDN portrait URLs for Steam-linked games. A SteamGridDB key is optional, stored in local `state.json`, and never sent to the frontend.
+
+Launch safety:
+
+- Only `.exe` and `.lnk` files are accepted as program paths.
+- Steam URLs must start with `steam://` and use only ASCII letters, digits, `:`, `/`, `_`, `-`, `%`, and `.`. This blocks argument/command injection.
+- `launch_game` rejects empty links and files that no longer exist.
+- Commands do not accept arbitrary arguments or shell strings; executables are spawned directly, and shortcuts are handed to the Windows shell.
+- Rust validates ids, title lengths, developer/blurb lengths, accent format, and duplicate ids before saving.
+- Tauri capabilities are limited to the main window's window controls and the open-file dialog.
+
+Notes:
+
+- `tauri.conf.json` currently sets `csp` to `null`. That is acceptable for the bundled local UI, but configure a Content Security Policy before loading remote content.
+- The optional SteamGridDB key is stored as plain text in the current user's app data folder. Protect the Windows account and profile folder; remove the key from Settings to delete it.
+- Artwork downloads only follow HTTPS redirects to SteamGridDB / Steam CDN hosts, enforce a 12 MiB download limit, and decode/re-encode images before saving.
+- The library is trusted local configuration: any `.exe` the user links can be launched by design. Protect the app data directory as you would any other user profile data.
+- Do not broaden the executable allowlist or URL rules without a security review and tests.
+
+---
+
+## Troubleshooting
+
+### `Port 1420 is already in use`
+
+Vite uses a strict port. Close another D-mote/Vite instance, or change the port in both `vite.config.ts` and `build.devUrl` in `tauri.conf.json`.
+
+### Rust build fails: `link.exe` not found
+
+Install the **Desktop development with C++** workload in Visual Studio Build Tools, then restart the terminal. Confirm `rustup show` reports the MSVC toolchain.
+
+### The window is blank
+
+- Run `npm run tauri dev` and read both the Vite and Rust output.
+- For a release build, run `npm run build` first and confirm `dist/` exists.
+- Verify the WebView2 runtime is installed.
+
+### The file picker does not open
+
+The dialog permission is missing or the app is running in browser preview. Check `src-tauri/capabilities/default.json` for `dialog:allow-open`, and use the desktop app rather than `npm run dev`.
+
+### A game will not launch
+
+- Confirm the path still exists; moved or uninstalled games show `Program missing` or `Not linked yet`.
+- Only `.exe` and `.lnk` are accepted.
+- Re-select the game to relink it to the current program.
+- Some games launch through a separate store client or updater; link the actual game executable or shortcut instead.
+
+### The launcher does not come back after a game exits
+
+- Restore is tied to the process D-mote starts. If a game immediately hands off to another process and exits, D-mote may restore early.
+- Steam URLs are intentionally not tracked, so D-mote remains minimized.
+- Use the taskbar or `Alt+Tab` to return, then relaunch/relink if needed.
+
+### The theme does not persist
+
+Check that the state file is writable. In development it is `data/state.json`; in an installed build it is `%APPDATA%\com.dmote.launcher\state.json`. A missing or malformed state file falls back to Night.
+
+### Reset local data
+
+Close D-mote first, then back up and remove the relevant files:
+
+- Remove `state.json` to reset the last selection and theme.
+- Remove `library.json` to reseed the sample library on the next run.
+
+In development these live in `data/`; in an installed build they live in `%APPDATA%\com.dmote.launcher\`.
+
+### Browser preview behaves differently
+
+That is expected. `npm run dev` runs without Tauri: there is no native dialog, no disk persistence, and no process launching. Use `npm run tauri dev` for real behavior.
+
+---
+
+## Known limitations and roadmap
+
+Current limitations:
+
+- No UI for editing game metadata, deleting games, or reordering the shelf.
+- No local image import or executable-icon extraction; SteamGridDB requires a personal API key.
+- No search, filtering, or sorting.
+- Steam URLs are supported by the backend but cannot be added through the file picker.
+- Steam launches are not process-tracked.
+- Launcher scanning is local and supports Steam library manifests, Epic `.item` manifests, and GOG registry entries. Some GOG/Epic installs do not expose an executable; those imports need linking before launch.
+- Windows only. The native picker and process control rely on Win32 APIs.
+- No frontend automated tests or CI pipeline yet.
+- `library.json` has a version field but no migration framework.
+- No concurrent-launch guard or play-time tracking.
+
+### Roadmap
+
+The detailed, versioned plan lives in [ROADMAP.md](ROADMAP.md). It covers scope, acceptance criteria, technical debt, risks, release gates, and open decisions. Near-term direction:
+
+- **0.2 — Library control:** edit, delete, and reorder games with durable, migratable saves.
+- **0.3 — Artwork:** local import, hero art, and improved image management.
+- **0.4 — Launch confidence:** Steam entry, duplicate-launch guard, and more reliable restore.
+- **0.5+ — Scale, accessibility, interop, and release hardening** through a stable 1.0.
+
+The roadmap is directional rather than a schedule; ordering may change as the project learns from real use.
+
+---
+
+## Contributing
+
+Contributions are welcome once the project has a public home. Before opening a change:
+
+1. Read [AGENTS.md](AGENTS.md), especially the backend invariants.
+2. Keep changes focused and consistent with the existing React/CSS/Rust style.
+3. Preserve keyboard and gamepad parity for every user-facing action.
+4. Run `npm run build`, `cargo test --manifest-path src-tauri/Cargo.toml`, and the relevant manual checks.
+5. Do not widen launch permissions or accepted URL schemes without tests.
+6. Update this README, `AGENTS.md`, and `ROADMAP.md` when behavior, architecture, or milestone scope changes.
+
+---
+
+## Acknowledgements
+
+- [Tauri](https://tauri.app/) for the lightweight desktop shell and native APIs.
+- [React](https://react.dev/) and [Vite](https://vite.dev/) for the frontend toolchain.
+- [Rust](https://www.rust-lang.org/) and the [`windows`](https://crates.io/crates/windows) crate for native process and shell integration.
+- The sample game names and blurbs are fictional placeholders.
+
+---
+
+## License
+
+No license file is included yet. Add a license before redistributing the project or its binaries.

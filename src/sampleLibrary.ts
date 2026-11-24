@@ -1,5 +1,7 @@
 import type { Game } from "./types";
 
+const artwork = { artworkPath: null, artworkCredit: null };
+
 export const sampleGames: Game[] = [
   {
     id: "ridge",
@@ -8,6 +10,7 @@ export const sampleGames: Game[] = [
     blurb: "Headlights on a road that does not exist yet.",
     exe: "",
     accent: "#E25B45",
+    ...artwork,
     ready: false,
   },
   {
@@ -17,6 +20,7 @@ export const sampleGames: Game[] = [
     blurb: "Walk the harbor before the town wakes.",
     exe: "",
     accent: "#2F8F86",
+    ...artwork,
     ready: false,
   },
   {
@@ -26,6 +30,7 @@ export const sampleGames: Game[] = [
     blurb: "Fold the sky until the moon fits.",
     exe: "",
     accent: "#E0A045",
+    ...artwork,
     ready: false,
   },
   {
@@ -35,6 +40,7 @@ export const sampleGames: Game[] = [
     blurb: "A storm, a signal, and one working speaker.",
     exe: "",
     accent: "#7B86E6",
+    ...artwork,
     ready: false,
   },
   {
@@ -44,6 +50,7 @@ export const sampleGames: Game[] = [
     blurb: "Everything useful starts as a glow.",
     exe: "",
     accent: "#D4532C",
+    ...artwork,
     ready: false,
   },
 ];

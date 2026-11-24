@@ -5,12 +5,37 @@ export type Game = {
   blurb: string;
   exe: string;
   accent: string;
+  artworkPath: string | null;
+  artworkCredit: string | null;
   ready: boolean;
 };
+
+export type ThemeName = "night" | "skeu";
 
 export type Shelf = {
   games: Game[];
   lastId: string | null;
+  theme: ThemeName;
 };
 
-export type GameDraft = Omit<Game, "ready">;
+export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit">;
+
+export type ArtSource = "steam" | "steamgriddb";
+
+export type ArtCandidate = {
+  id: string;
+  source: ArtSource;
+  thumbUrl: string;
+  fullUrl: string;
+  width: number;
+  height: number;
+  author: string | null;
+  style: string | null;
+};
+
+export type ArtSearch = {
+  candidates: ArtCandidate[];
+  steamAppId: string | null;
+  keyConfigured: boolean;
+  note: string | null;
+};

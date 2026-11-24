@@ -1,12 +1,22 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
+
+const LIBRARY_VERSION: u32 = 2;
+const ART_WIDTH: u32 = 600;
+const ART_HEIGHT: u32 = 900;
+const MAX_ART_BYTES: usize = 12 * 1024 * 1024;
+const USER_AGENT: &str = "D-mote/0.1 (Windows)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +27,10 @@ struct Game {
     blurb: String,
     exe: String,
     accent: String,
+    #[serde(default)]
+    artwork: Option<String>,
+    #[serde(default)]
+    artwork_credit: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -29,6 +43,420 @@ struct LibraryFile {
 struct StateFile {
     #[serde(default)]
     last_id: Option<String>,
+    #[serde(default = "default_theme")]
+    theme: String,
+    #[serde(default)]
+    steamgriddb_key: Option<String>,
+}
+
+fn default_theme() -> String {
+    "night".into()
+}
+
+impl Default for StateFile {
+    fn default() -> Self {
+        Self {
+            last_id: None,
+            theme: default_theme(),
+            steamgriddb_key: None,
+        }
+    }
+}
+
+fn canonical_theme(value: &str) -> String {
+    if value == "skeu" {
+        "skeu".into()
+    } else {
+        "night".into()
+    }
+}
+
+const SCAN_ACCENTS: [&str; 6] = [
+    "#E25B45", "#2F8F86", "#E0A045", "#7B86E6", "#D4532C", "#C6B49A",
+];
+
+#[derive(Debug)]
+enum VdfToken {
+    Text(String),
+    Open,
+    Close,
+}
+
+fn tokenize_vdf(text: &str) -> Vec<VdfToken> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+
+    while index < chars.len() {
+        match chars[index] {
+            char if char.is_whitespace() => index += 1,
+            '/' if chars.get(index + 1) == Some(&'/') => {
+                index += 2;
+                while index < chars.len() && chars[index] != '\n' {
+                    index += 1;
+                }
+            }
+            '{' => {
+                tokens.push(VdfToken::Open);
+                index += 1;
+            }
+            '}' => {
+                tokens.push(VdfToken::Close);
+                index += 1;
+            }
+            '"' => {
+                index += 1;
+                let mut value = String::new();
+                while index < chars.len() {
+                    match chars[index] {
+                        '"' => {
+                            index += 1;
+                            break;
+                        }
+                        '\\' if index + 1 < chars.len() => {
+                            index += 1;
+                            value.push(chars[index]);
+                            index += 1;
+                        }
+                        char => {
+                            value.push(char);
+                            index += 1;
+                        }
+                    }
+                }
+                tokens.push(VdfToken::Text(value));
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+
+    tokens
+}
+
+fn vdf_values(text: &str, wanted: &str) -> Vec<String> {
+    let tokens = tokenize_vdf(text);
+    tokens
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [VdfToken::Text(key), VdfToken::Text(value)] if key.eq_ignore_ascii_case(wanted) => {
+                Some(value.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn stable_scan_id(prefix: &str, value: &str) -> String {
+    let suffix: String = value
+        .chars()
+        .map(|char| {
+            if char.is_ascii_alphanumeric() {
+                char.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let suffix = suffix.trim_matches('-');
+    let max_suffix = 64usize.saturating_sub(prefix.len() + 1);
+    let suffix: String = suffix.chars().take(max_suffix).collect();
+    if suffix.is_empty() {
+        format!("{prefix}-{}", uuid_like_id())
+    } else {
+        format!("{prefix}-{suffix}")
+    }
+}
+
+fn uuid_like_id() -> String {
+    // Only used when a manifest does not provide a usable source identifier.
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )
+}
+
+fn normalized_link(value: &str) -> String {
+    value.trim().replace('/', "\\").to_ascii_lowercase()
+}
+
+fn scan_candidate(
+    found: &mut Vec<ScannedGame>,
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    id: String,
+    title: String,
+    exe: String,
+) {
+    if !valid_game_id(&id) || existing_ids.contains(&id) {
+        return;
+    }
+    if !exe.is_empty() && existing_links.contains(&normalized_link(&exe)) {
+        return;
+    }
+    if found.iter().any(|game| game.id == id) {
+        return;
+    }
+    let accent = SCAN_ACCENTS[found.len() % SCAN_ACCENTS.len()];
+    found.push(ScannedGame {
+        id,
+        title: title.trim().chars().take(80).collect(),
+        developer: String::new(),
+        blurb: String::new(),
+        exe,
+        accent: accent.into(),
+    });
+}
+
+fn steam_roots() -> Vec<PathBuf> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let mut roots = Vec::new();
+    for (hive, key_path) in [
+        (HKEY_CURRENT_USER, "Software\\Valve\\Steam"),
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Valve\\Steam"),
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\Valve\\Steam"),
+    ] {
+        if let Ok(key) = RegKey::predef(hive).open_subkey(key_path) {
+            for value_name in ["SteamPath", "InstallPath"] {
+                if let Ok(path) = key.get_value::<String, _>(value_name) {
+                    roots.push(PathBuf::from(path));
+                }
+            }
+        }
+    }
+
+    for variable in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(variable) {
+            let base = PathBuf::from(base);
+            roots.push(if variable == "LOCALAPPDATA" {
+                base.join("Programs").join("Steam")
+            } else {
+                base.join("Steam")
+            });
+        }
+    }
+
+    let mut seen = HashSet::new();
+    roots.retain(|root| root.is_dir() && seen.insert(normalized_link(&root.to_string_lossy())));
+    roots
+}
+
+fn scan_steam(
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    let mut libraries = Vec::new();
+    for root in steam_roots() {
+        libraries.push(root.clone());
+        let folders = root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(text) = fs::read_to_string(folders) {
+            libraries.extend(vdf_values(&text, "path").into_iter().map(PathBuf::from));
+        }
+    }
+
+    let mut seen_libraries = HashSet::new();
+    libraries.retain(|path| {
+        path.is_dir() && seen_libraries.insert(normalized_link(&path.to_string_lossy()))
+    });
+    for library in libraries {
+        let steamapps = library.join("steamapps");
+        let Ok(entries) = fs::read_dir(&steamapps) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(app_id) = filename
+                .strip_prefix("appmanifest_")
+                .and_then(|name| name.strip_suffix(".acf"))
+                .filter(|id| !id.is_empty() && id.chars().all(|char| char.is_ascii_digit()))
+            else {
+                continue;
+            };
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let app_type = vdf_values(&text, "type")
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            if ["tool", "config", "video", "music"]
+                .iter()
+                .any(|excluded| app_type.eq_ignore_ascii_case(excluded))
+            {
+                continue;
+            }
+            let Some(title) = vdf_values(&text, "name").into_iter().next() else {
+                continue;
+            };
+            if title.trim().is_empty() {
+                continue;
+            }
+            let id = format!("steam-{app_id}");
+            scan_candidate(
+                found,
+                existing_ids,
+                existing_links,
+                id,
+                title,
+                format!("steam://rungameid/{app_id}"),
+            );
+        }
+    }
+}
+
+fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return String::new();
+    };
+    let mut value = raw.trim_matches('"').trim().to_string();
+    if let Some(end) = value.to_ascii_lowercase().find(".exe") {
+        value.truncate(end + 4);
+    }
+    let path = PathBuf::from(&value);
+    let path = if path.is_absolute() {
+        path
+    } else if let Some(root) = install_location {
+        PathBuf::from(root).join(path)
+    } else {
+        return String::new();
+    };
+    if path.is_file()
+        && path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        path.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn scan_epic(
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
+        return;
+    };
+    let manifests = PathBuf::from(program_data)
+        .join("Epic")
+        .join("EpicGamesLauncher")
+        .join("Data")
+        .join("Manifests");
+    let Ok(entries) = fs::read_dir(manifests) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("item"))
+        {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let Ok(manifest) = serde_json::from_str::<EpicManifest>(&text) else {
+            continue;
+        };
+        if manifest.is_application == Some(false) {
+            continue;
+        }
+        let Some(app_name) = manifest
+            .app_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
+        let Some(title) = manifest
+            .display_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
+        let exe = clean_executable(
+            manifest.launch_executable.as_deref(),
+            manifest.install_location.as_deref(),
+        );
+        scan_candidate(
+            found,
+            existing_ids,
+            existing_links,
+            stable_scan_id("epic", app_name),
+            title.to_string(),
+            exe,
+        );
+    }
+}
+
+fn registry_string(key: &winreg::RegKey, names: &[&str]) -> Option<String> {
+    names
+        .iter()
+        .find_map(|name| key.get_value::<String, _>(name).ok())
+}
+
+fn scan_gog(
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let locations = [
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games"),
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\GOG.com\\Games"),
+        (HKEY_CURRENT_USER, "SOFTWARE\\GOG.com\\Games"),
+    ];
+    for (hive, registry_path) in locations {
+        let Ok(root) = RegKey::predef(hive).open_subkey(registry_path) else {
+            continue;
+        };
+        for subkey_name in root.enum_keys().flatten() {
+            let Ok(game) = root.open_subkey(&subkey_name) else {
+                continue;
+            };
+            let Some(install_location) = registry_string(&game, &["path", "PATH"]) else {
+                continue;
+            };
+            let Some(title) = registry_string(&game, &["gameName", "gamename", "name"])
+                .filter(|title| !title.trim().is_empty())
+            else {
+                continue;
+            };
+            let source_id =
+                registry_string(&game, &["gameID", "gameid", "id"]).unwrap_or(subkey_name);
+            let exe = clean_executable(
+                registry_string(&game, &["exe", "EXE"]).as_deref(),
+                Some(&install_location),
+            );
+            scan_candidate(
+                found,
+                existing_ids,
+                existing_links,
+                stable_scan_id("gog", &source_id),
+                title,
+                exe,
+            );
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -40,6 +468,8 @@ struct GameView {
     blurb: String,
     exe: String,
     accent: String,
+    artwork_path: Option<String>,
+    artwork_credit: Option<String>,
     ready: bool,
 }
 
@@ -48,13 +478,99 @@ struct GameView {
 struct ShelfView {
     games: Vec<GameView>,
     last_id: Option<String>,
+    theme: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScannedGame {
+    id: String,
+    title: String,
+    developer: String,
+    blurb: String,
+    exe: String,
+    accent: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct EpicManifest {
+    app_name: Option<String>,
+    display_name: Option<String>,
+    install_location: Option<String>,
+    launch_executable: Option<String>,
+    #[serde(rename = "bIsApplication")]
+    is_application: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtCandidate {
+    id: String,
+    source: String,
+    thumb_url: String,
+    full_url: String,
+    width: u32,
+    height: u32,
+    author: Option<String>,
+    style: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtSearch {
+    candidates: Vec<ArtCandidate>,
+    steam_app_id: Option<String>,
+    key_configured: bool,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SgdbEnvelope<T> {
+    #[serde(default)]
+    success: bool,
+    data: Option<T>,
+    #[serde(default)]
+    errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SgdbGame {
+    id: u64,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SgdbAuthor {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SgdbGrid {
+    id: u64,
+    url: String,
+    #[serde(default)]
+    thumb: String,
+    #[serde(default)]
+    width: u32,
+    #[serde(default)]
+    height: u32,
+    #[serde(default)]
+    style: Option<String>,
+    #[serde(default)]
+    author: Option<SgdbAuthor>,
 }
 
 fn shelf_paths(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let library = if cfg!(debug_assertions) {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/library.json")
     } else {
-        let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| error.to_string())?;
         fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         dir.join("library.json")
     };
@@ -62,8 +578,18 @@ fn shelf_paths(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     Ok((library, state))
 }
 
+fn artwork_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let (library_path, _) = shelf_paths(app)?;
+    let dir = library_path.with_file_name("artwork");
+    fs::create_dir_all(&dir)
+        .map_err(|error| format!("Couldn't open the artwork folder. {error}"))?;
+    Ok(dir)
+}
+
 fn with_shelf<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let _guard = SHELF_LOCK.lock().map_err(|_| "The shelf is busy.".to_string())?;
+    let _guard = SHELF_LOCK
+        .lock()
+        .map_err(|_| "The shelf is busy.".to_string())?;
     work()
 }
 
@@ -72,15 +598,26 @@ fn read_library(path: &Path) -> Result<LibraryFile, String> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        fs::write(path, include_str!("../../data/library.json")).map_err(|error| error.to_string())?;
+        fs::write(path, include_str!("../../data/library.json"))
+            .map_err(|error| error.to_string())?;
     }
-    let text = fs::read_to_string(path).map_err(|error| format!("Couldn't read {}. {error}", path.display()))?;
-    serde_json::from_str(&text).map_err(|error| format!("Couldn't read {}. {error}", path.display()))
+    let text = fs::read_to_string(path)
+        .map_err(|error| format!("Couldn't read {}. {error}", path.display()))?;
+    let library: LibraryFile = serde_json::from_str(&text)
+        .map_err(|error| format!("Couldn't read {}. {error}", path.display()))?;
+    if library.version > LIBRARY_VERSION {
+        return Err("This shelf was made by a newer D-mote.".into());
+    }
+    Ok(library)
 }
 
-fn read_state(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    serde_json::from_str::<StateFile>(&text).ok()?.last_id
+fn read_state_file(path: &Path) -> StateFile {
+    let Ok(text) = fs::read_to_string(path) else {
+        return StateFile::default();
+    };
+    let mut state: StateFile = serde_json::from_str(&text).unwrap_or_default();
+    state.theme = canonical_theme(&state.theme);
+    state
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
@@ -95,9 +632,19 @@ fn is_steam_url(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     lower.starts_with("steam://")
         && value.len() > "steam://".len()
-        && value
-            .chars()
-            .all(|char| char.is_ascii_alphanumeric() || matches!(char, ':' | '/' | '_' | '-' | '%' | '.'))
+        && value.chars().all(|char| {
+            char.is_ascii_alphanumeric() || matches!(char, ':' | '/' | '_' | '-' | '%' | '.')
+        })
+}
+
+fn steam_app_id(exe: &str) -> Option<String> {
+    let lower = exe.trim().to_ascii_lowercase();
+    let rest = lower.strip_prefix("steam://rungameid/")?;
+    let id: String = rest
+        .chars()
+        .take_while(|char| char.is_ascii_digit())
+        .collect();
+    (!id.is_empty() && id.len() <= 10).then_some(id)
 }
 
 fn program_ready(exe: &str) -> bool {
@@ -120,7 +667,7 @@ fn is_program_extension(path: &Path) -> bool {
 }
 
 fn validate_game(game: &Game) -> Result<(), String> {
-    if game.id.is_empty() || game.id.chars().count() > 64 || !game.id.chars().all(|char| char.is_ascii_alphanumeric() || char == '-') {
+    if !valid_game_id(&game.id) {
         return Err("A game id is not valid.".into());
     }
     let title = game.title.trim();
@@ -136,6 +683,11 @@ fn validate_game(game: &Game) -> Result<(), String> {
     if !is_accent(&game.accent) {
         return Err("A shelf color needs to be a hex color like #E25B45.".into());
     }
+    if let Some(name) = &game.artwork {
+        if !valid_artwork_name(&game.id, name) {
+            return Err("That artwork does not belong to this game.".into());
+        }
+    }
     let exe = game.exe.trim();
     if exe.is_empty() || is_steam_url(exe) {
         return Ok(());
@@ -147,11 +699,21 @@ fn validate_game(game: &Game) -> Result<(), String> {
     Ok(())
 }
 
+fn valid_artwork_name(id: &str, name: &str) -> bool {
+    valid_game_id(id) && name == format!("{id}.jpg")
+}
+
+fn valid_game_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= 64
+        && id
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || char == '-')
+}
+
 fn is_accent(value: &str) -> bool {
     let bytes = value.as_bytes();
-    bytes.len() == 7
-        && bytes[0] == b'#'
-        && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn normalize(mut game: Game) -> Game {
@@ -176,15 +738,29 @@ fn validate_library(games: &[Game]) -> Result<(), String> {
     Ok(())
 }
 
+fn artwork_path_for(app: &AppHandle, game: &Game) -> Option<PathBuf> {
+    let name = game.artwork.as_ref()?;
+    if !valid_artwork_name(&game.id, name) {
+        return None;
+    }
+    let path = artwork_dir(app).ok()?.join(name);
+    path.is_file().then_some(path)
+}
+
 fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
     let (library_path, state_path) = shelf_paths(app)?;
     let library = read_library(&library_path)?;
-    let last_id = read_state(&state_path).filter(|id| library.games.iter().any(|game| &game.id == id));
+    let state = read_state_file(&state_path);
+    let last_id = state
+        .last_id
+        .filter(|id| library.games.iter().any(|game| &game.id == id));
     let games = library
         .games
         .into_iter()
         .map(|game| {
             let ready = program_ready(&game.exe);
+            let artwork_path =
+                artwork_path_for(app, &game).map(|path| path.to_string_lossy().into_owned());
             GameView {
                 id: game.id,
                 title: game.title,
@@ -192,11 +768,17 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
                 blurb: game.blurb,
                 exe: game.exe,
                 accent: game.accent,
+                artwork_path,
+                artwork_credit: game.artwork_credit,
                 ready,
             }
         })
         .collect();
-    Ok(ShelfView { games, last_id })
+    Ok(ShelfView {
+        games,
+        last_id,
+        theme: state.theme,
+    })
 }
 
 fn remember(app: &AppHandle, id: &str) -> Result<(), String> {
@@ -205,7 +787,44 @@ fn remember(app: &AppHandle, id: &str) -> Result<(), String> {
     if !library.games.iter().any(|game| game.id == id) {
         return Err("That game is not on the shelf.".into());
     }
-    write_json(&state_path, &StateFile { last_id: Some(id.to_string()) })
+    let mut state = read_state_file(&state_path);
+    state.last_id = Some(id.to_string());
+    write_json(&state_path, &state)
+}
+
+fn prune_artwork(app: &AppHandle, games: &[Game]) {
+    let Ok(dir) = artwork_dir(app) else {
+        return;
+    };
+    let keep: Vec<&str> = games
+        .iter()
+        .filter_map(|game| game.artwork.as_deref())
+        .collect();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.ends_with(".jpg") && !keep.iter().any(|kept| *kept == name) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[tauri::command]
+fn set_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    if theme != "night" && theme != "skeu" {
+        return Err("That theme is not on this device.".into());
+    }
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.theme = theme;
+        write_json(&state_path, &state)
+    })
 }
 
 #[tauri::command]
@@ -216,20 +835,510 @@ fn load_shelf(app: AppHandle) -> Result<ShelfView, String> {
 #[tauri::command]
 fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
     with_shelf(|| {
-        let games: Vec<Game> = games.into_iter().map(normalize).collect();
-        validate_library(&games)?;
         let (library_path, _) = shelf_paths(&app)?;
+        let previous = read_library(&library_path)?;
+        let previous_art: HashMap<String, (Option<String>, Option<String>)> = previous
+            .games
+            .into_iter()
+            .map(|game| (game.id, (game.artwork, game.artwork_credit)))
+            .collect();
+
+        let mut games: Vec<Game> = games.into_iter().map(normalize).collect();
+        for game in &mut games {
+            if let Some((artwork, credit)) = previous_art.get(&game.id) {
+                if game.artwork.is_none() {
+                    game.artwork = artwork.clone();
+                }
+                if game.artwork_credit.is_none() {
+                    game.artwork_credit = credit.clone();
+                }
+            }
+        }
+
+        validate_library(&games)?;
+        prune_artwork(&app, &games);
         write_json(
             &library_path,
-            &LibraryFile { version: 1, games },
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games,
+            },
         )?;
         view_for(&app)
     })
 }
 
 #[tauri::command]
+async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
+    let (existing_ids, existing_links) = with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let existing_ids: HashSet<String> =
+            library.games.iter().map(|game| game.id.clone()).collect();
+        let existing_links: HashSet<String> = library
+            .games
+            .iter()
+            .filter(|game| !game.exe.trim().is_empty())
+            .map(|game| normalized_link(&game.exe))
+            .collect();
+        Ok((existing_ids, existing_links))
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut found = Vec::new();
+        scan_steam(&existing_ids, &existing_links, &mut found);
+        scan_epic(&existing_ids, &existing_links, &mut found);
+        scan_gog(&existing_ids, &existing_links, &mut found);
+        found
+    })
+    .await
+    .map_err(|_| "The launcher scan could not complete.".to_string())
+}
+
+#[tauri::command]
 fn remember_game(app: AppHandle, id: String) -> Result<(), String> {
     with_shelf(|| remember(&app, &id))
+}
+
+#[tauri::command]
+fn steamgriddb_status(app: AppHandle) -> Result<bool, String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        Ok(read_state_file(&state_path).steamgriddb_key.is_some())
+    })
+}
+
+#[tauri::command]
+fn set_steamgriddb_key(app: AppHandle, key: Option<String>) -> Result<bool, String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.steamgriddb_key = match key {
+            None => None,
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    let looks_valid = (8..=128).contains(&trimmed.len())
+                        && trimmed
+                            .chars()
+                            .all(|char| char.is_ascii_alphanumeric() || char == '-' || char == '_');
+                    if !looks_valid {
+                        return Err("That API key doesn't look right. Copy it from SteamGridDB preferences.".into());
+                    }
+                    Some(trimmed.to_string())
+                }
+            }
+        };
+        let configured = state.steamgriddb_key.is_some();
+        write_json(&state_path, &state)?;
+        Ok(configured)
+    })
+}
+
+#[tauri::command]
+fn artwork_image(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let Some(game) = library.games.iter().find(|game| game.id == id) else {
+            return Ok(None);
+        };
+        let Some(name) = game.artwork.as_ref() else {
+            return Ok(None);
+        };
+        if !valid_artwork_name(&game.id, name) {
+            return Ok(None);
+        }
+        let path = artwork_dir(&app)?.join(name);
+        let Ok(bytes) = fs::read(path) else {
+            return Ok(None);
+        };
+        if bytes.len() > MAX_ART_BYTES {
+            return Ok(None);
+        }
+        Ok(Some(format!(
+            "data:image/jpeg;base64,{}",
+            BASE64.encode(bytes)
+        )))
+    })
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 || !allowed_art_url(attempt.url()) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(|error| format!("Couldn't reach the artwork service. {error}"))
+}
+
+fn allowed_art_url(url: &reqwest::Url) -> bool {
+    if url.scheme() != "https" || url.username() != "" || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let allowed = |suffix: &str| host == suffix.trim_start_matches('.') || host.ends_with(suffix);
+    allowed(".steamgriddb.com") || allowed(".steamstatic.com")
+}
+
+fn encode_segment(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+async fn sgdb_get<T: DeserializeOwned>(
+    client: &reqwest::Client,
+    key: &str,
+    path: &str,
+) -> Result<SgdbEnvelope<T>, String> {
+    let response = client
+        .get(format!("https://www.steamgriddb.com/api/v2{path}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .map_err(|error| format!("Couldn't reach SteamGridDB. {error}"))?;
+
+    match response.status() {
+        status if status.is_success() => {
+            let envelope = response
+                .json::<SgdbEnvelope<T>>()
+                .await
+                .map_err(|_| "SteamGridDB sent an answer D-mote couldn't read.".to_string())?;
+            if !envelope.success {
+                let detail = envelope
+                    .errors
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or("no result");
+                return Err(format!(
+                    "SteamGridDB could not complete the request: {detail}."
+                ));
+            }
+            Ok(envelope)
+        }
+        reqwest::StatusCode::UNAUTHORIZED => {
+            Err("SteamGridDB rejected that API key. Check it in Settings.".into())
+        }
+        reqwest::StatusCode::TOO_MANY_REQUESTS => {
+            Err("SteamGridDB is rate limiting. Try again in a minute.".into())
+        }
+        status => Err(format!("SteamGridDB returned {status}.")),
+    }
+}
+
+async fn sgdb_resolve_game(
+    client: &reqwest::Client,
+    key: &str,
+    title: &str,
+    app_id: Option<&str>,
+) -> Result<Option<SgdbGame>, String> {
+    if let Some(app_id) = app_id {
+        let path = format!("/games/steam/{app_id}");
+        match sgdb_get::<SgdbGame>(client, key, &path).await {
+            Ok(envelope) => {
+                if let Some(game) = envelope.data {
+                    return Ok(Some(game));
+                }
+            }
+            Err(error)
+                if error.starts_with("SteamGridDB rejected") || error.contains("rate limiting") =>
+            {
+                return Err(error);
+            }
+            Err(_) => {}
+        }
+    }
+
+    let path = format!("/search/autocomplete/{}", encode_segment(title.trim()));
+    let envelope = sgdb_get::<Vec<SgdbGame>>(client, key, &path).await?;
+    let games = envelope.data.unwrap_or_default();
+    let exact = games
+        .iter()
+        .find(|game| game.name.eq_ignore_ascii_case(title.trim()));
+    Ok(exact.or(games.first()).cloned())
+}
+
+async fn steam_candidates(client: &reqwest::Client, app_id: &str) -> Vec<ArtCandidate> {
+    let mut candidates = Vec::new();
+    for (suffix, label) in [
+        ("library_600x900_2x.jpg", "Steam portrait 2x"),
+        ("library_600x900.jpg", "Steam portrait"),
+    ] {
+        let url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/{suffix}");
+        let Ok(response) = client
+            .head(&url)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !response.status().is_success() {
+            continue;
+        }
+        let width = if suffix.contains("2x") { 600 } else { 300 };
+        let height = if suffix.contains("2x") { 900 } else { 450 };
+        candidates.push(ArtCandidate {
+            id: format!("steam-{width}"),
+            source: "steam".into(),
+            thumb_url: url.clone(),
+            full_url: url,
+            width,
+            height,
+            author: None,
+            style: Some(label.into()),
+        });
+    }
+    candidates
+}
+
+#[tauri::command]
+async fn search_artwork(app: AppHandle, game_id: String) -> Result<ArtSearch, String> {
+    let (title, exe, key) = with_shelf(|| {
+        let (library_path, state_path) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let game = library
+            .games
+            .into_iter()
+            .find(|game| game.id == game_id)
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        let state = read_state_file(&state_path);
+        Ok((game.title, game.exe, state.steamgriddb_key))
+    })?;
+
+    let client = http_client()?;
+    let app_id = steam_app_id(&exe);
+    let mut candidates = match app_id.as_deref() {
+        Some(app_id) => steam_candidates(&client, app_id).await,
+        None => Vec::new(),
+    };
+    let mut note = None;
+
+    if let Some(key) = key.as_deref() {
+        if let Some(game) = sgdb_resolve_game(&client, key, &title, app_id.as_deref()).await? {
+            let path = format!(
+                "/grids/game/{}?dimensions=600x900&types=static&mimes=image/png,image/jpeg,image/webp&nsfw=false&humor=false&epilepsy=false",
+                game.id
+            );
+            let envelope = sgdb_get::<Vec<SgdbGrid>>(&client, key, &path).await?;
+            let grids = envelope.data.unwrap_or_default();
+            for grid in grids.into_iter().take(12) {
+                let Ok(full_url) = reqwest::Url::parse(&grid.url) else {
+                    continue;
+                };
+                if !allowed_art_url(&full_url) {
+                    continue;
+                }
+                let thumb = if grid.thumb.is_empty() {
+                    grid.url.clone()
+                } else {
+                    grid.thumb
+                };
+                if !reqwest::Url::parse(&thumb).is_ok_and(|url| allowed_art_url(&url)) {
+                    continue;
+                }
+                candidates.push(ArtCandidate {
+                    id: format!("sgdb-{}", grid.id),
+                    source: "steamgriddb".into(),
+                    thumb_url: thumb,
+                    full_url: grid.url,
+                    width: grid.width,
+                    height: grid.height,
+                    author: grid
+                        .author
+                        .map(|author| author.name)
+                        .filter(|name| !name.trim().is_empty()),
+                    style: grid.style,
+                });
+            }
+            if candidates.is_empty() {
+                note = Some("No portrait cover art found yet. Try adding a SteamGridDB key or another title.".into());
+            }
+        } else if candidates.is_empty() {
+            note = Some(
+                "No SteamGridDB match for that title. Check the game's name and try again.".into(),
+            );
+        }
+    } else if candidates.is_empty() {
+        note = Some("Add a SteamGridDB API key in Settings to search for cover art.".into());
+    }
+
+    Ok(ArtSearch {
+        candidates,
+        steam_app_id: app_id,
+        key_configured: key.is_some(),
+        note,
+    })
+}
+
+fn cover_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| "That link did not return a readable image.".to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(16_000);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|_| "That image is invalid or exceeds D-mote's image limits.".to_string())?;
+    let cover = image
+        .resize_to_fill(ART_WIDTH, ART_HEIGHT, image::imageops::FilterType::Lanczos3)
+        .to_rgb8();
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(cover)
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .map_err(|_| "That image could not be prepared.".to_string())?;
+    Ok(out.into_inner())
+}
+
+fn normalize_credit(credit: Option<String>) -> Option<String> {
+    credit
+        .map(|value| {
+            value
+                .trim()
+                .chars()
+                .filter(|char| !char.is_control())
+                .take(120)
+                .collect()
+        })
+        .filter(|value: &String| !value.is_empty())
+}
+
+#[tauri::command]
+async fn apply_artwork(
+    app: AppHandle,
+    game_id: String,
+    url: String,
+    credit: Option<String>,
+) -> Result<ShelfView, String> {
+    let parsed =
+        reqwest::Url::parse(&url).map_err(|_| "That artwork link is not valid.".to_string())?;
+    if !allowed_art_url(&parsed) {
+        return Err("That artwork link is not from a supported source.".into());
+    }
+
+    let client = http_client()?;
+    let mut response = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|error| format!("Couldn't download that artwork. {error}"))?;
+    if !allowed_art_url(response.url()) {
+        return Err("That artwork link redirected to an unsupported source.".into());
+    }
+    if !response.status().is_success() {
+        return Err(format!(
+            "Couldn't download that artwork ({}).",
+            response.status()
+        ));
+    }
+    if let Some(length) = response.content_length() {
+        if length > MAX_ART_BYTES as u64 {
+            return Err("That artwork file is too large.".into());
+        }
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("Couldn't download that artwork. {error}"))?
+    {
+        if bytes.len() + chunk.len() > MAX_ART_BYTES {
+            return Err("That artwork file is too large.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    let jpeg = tauri::async_runtime::spawn_blocking(move || cover_jpeg(&bytes))
+        .await
+        .map_err(|_| "That image could not be prepared.".to_string())??;
+    let credit = normalize_credit(credit);
+
+    with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let mut library = read_library(&library_path)?;
+        let game = library
+            .games
+            .iter_mut()
+            .find(|game| game.id == game_id)
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        if !valid_game_id(&game.id) {
+            return Err("That game's id is not valid for artwork storage.".into());
+        }
+
+        let dir = artwork_dir(&app)?;
+        let name = format!("{}.jpg", game.id);
+        let target = dir.join(&name);
+        let temporary = dir.join(format!("{}.jpg.tmp", game.id));
+        fs::write(&temporary, &jpeg)
+            .map_err(|error| format!("Couldn't save that artwork. {error}"))?;
+        if target.exists() {
+            let _ = fs::remove_file(&target);
+        }
+        fs::rename(&temporary, &target)
+            .map_err(|error| format!("Couldn't save that artwork. {error}"))?;
+
+        game.artwork = Some(name);
+        game.artwork_credit = credit;
+        write_json(
+            &library_path,
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games: library.games,
+            },
+        )?;
+        view_for(&app)
+    })
+}
+
+#[tauri::command]
+fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
+    with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let mut library = read_library(&library_path)?;
+        let game = library
+            .games
+            .iter_mut()
+            .find(|game| game.id == game_id)
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        if !valid_game_id(&game.id) {
+            return Err("That game's id is not valid for artwork storage.".into());
+        }
+
+        if let Some(name) = game.artwork.take() {
+            if valid_artwork_name(&game.id, &name) {
+                let _ = fs::remove_file(artwork_dir(&app)?.join(name));
+            }
+        }
+        game.artwork_credit = None;
+        write_json(
+            &library_path,
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games: library.games,
+            },
+        )?;
+        view_for(&app)
+    })
 }
 
 #[tauri::command]
@@ -313,7 +1422,9 @@ fn start_program(exe: &str) -> Result<Option<Tracked>, String> {
             if let Some(directory) = path.parent() {
                 command.current_dir(directory);
             }
-            let child = command.spawn().map_err(|error| format!("Couldn't start it. {error}"))?;
+            let child = command
+                .spawn()
+                .map_err(|error| format!("Couldn't start it. {error}"))?;
             Ok(Some(Tracked::Child(child)))
         }
         "lnk" => {
@@ -324,11 +1435,15 @@ fn start_program(exe: &str) -> Result<Option<Tracked>, String> {
     }
 }
 
-fn shell_open(file: impl AsRef<std::ffi::OsStr>, directory: Option<&Path>, track: bool) -> Result<Option<isize>, String> {
+fn shell_open(
+    file: impl AsRef<std::ffi::OsStr>,
+    directory: Option<&Path>,
+    track: bool,
+) -> Result<Option<isize>, String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
 
     let wide = |value: &std::ffi::OsStr| value.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
     let file = wide(file.as_ref());
@@ -340,7 +1455,10 @@ fn shell_open(file: impl AsRef<std::ffi::OsStr>, directory: Option<&Path>, track
         fMask: if track { SEE_MASK_NOCLOSEPROCESS } else { 0 },
         lpVerb: PCWSTR(verb.as_ptr()),
         lpFile: PCWSTR(file.as_ptr()),
-        lpDirectory: directory.as_ref().map(|value| PCWSTR(value.as_ptr())).unwrap_or(PCWSTR::null()),
+        lpDirectory: directory
+            .as_ref()
+            .map(|value| PCWSTR(value.as_ptr()))
+            .unwrap_or(PCWSTR::null()),
         nShow: SW_SHOWNORMAL.0 as i32,
         ..Default::default()
     };
@@ -354,16 +1472,12 @@ fn shell_open(file: impl AsRef<std::ffi::OsStr>, directory: Option<&Path>, track
     }
 
     let raw = info.hProcess.0 as isize;
-    if raw == 0 {
-        Ok(None)
-    } else {
-        Ok(Some(raw))
-    }
+    if raw == 0 { Ok(None) } else { Ok(Some(raw)) }
 }
 
 fn wait_for_process(raw: isize) {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+    use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
 
     unsafe {
         let handle = HANDLE(raw as *mut core::ffi::c_void);
@@ -376,7 +1490,20 @@ fn wait_for_process(raw: isize) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load_shelf, save_shelf, remember_game, launch_game])
+        .invoke_handler(tauri::generate_handler![
+            load_shelf,
+            save_shelf,
+            scan_installed_games,
+            remember_game,
+            launch_game,
+            set_theme,
+            steamgriddb_status,
+            set_steamgriddb_key,
+            search_artwork,
+            apply_artwork,
+            clear_artwork,
+            artwork_image
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -393,6 +1520,8 @@ mod tests {
             blurb: "A road.".into(),
             exe: exe.into(),
             accent: "#E25B45".into(),
+            artwork: None,
+            artwork_credit: None,
         }
     }
 
@@ -405,6 +1534,214 @@ mod tests {
     }
 
     #[test]
+    fn steam_app_ids_are_read_from_launch_links() {
+        assert_eq!(
+            steam_app_id("steam://rungameid/620").as_deref(),
+            Some("620")
+        );
+        assert_eq!(
+            steam_app_id("STEAM://RUNGAMEID/2358720").as_deref(),
+            Some("2358720")
+        );
+        assert_eq!(
+            steam_app_id("steam://rungameid/620?foo"),
+            Some("620".into())
+        );
+        assert_eq!(steam_app_id("steam://store/620"), None);
+        assert_eq!(steam_app_id("C:\\Games\\Ridge\\Ridge.exe"), None);
+    }
+
+    #[test]
+    fn artwork_urls_are_limited_to_supported_sources() {
+        assert!(allowed_art_url(
+            &reqwest::Url::parse("https://cdn2.steamgriddb.com/grid/abc.png").unwrap()
+        ));
+        assert!(allowed_art_url(
+            &reqwest::Url::parse(
+                "https://cdn.akamai.steamstatic.com/steam/apps/620/library_600x900_2x.jpg"
+            )
+            .unwrap()
+        ));
+        assert!(!allowed_art_url(
+            &reqwest::Url::parse("http://cdn2.steamgriddb.com/grid/abc.png").unwrap()
+        ));
+        assert!(!allowed_art_url(
+            &reqwest::Url::parse("https://example.com/cover.png").unwrap()
+        ));
+        assert!(!allowed_art_url(
+            &reqwest::Url::parse("https://steamgriddb.com.evil.test/cover.png").unwrap()
+        ));
+    }
+
+    #[test]
+    fn artwork_names_must_match_the_game() {
+        assert!(valid_artwork_name("ridge", "ridge.jpg"));
+        assert!(!valid_artwork_name("ridge", "other.jpg"));
+        assert!(!valid_artwork_name("ridge", "../ridge.jpg"));
+        assert!(!valid_artwork_name("../ridge", "../ridge.jpg"));
+        assert!(!valid_game_id("../ridge"));
+        assert!(!valid_game_id(""));
+    }
+
+    #[test]
+    fn steamgriddb_search_results_parse() {
+        let payload = r#"{
+            "success": true,
+            "data": [
+                { "id": 2611, "name": "Portal 2", "types": ["steam"], "verified": true },
+                { "id": 2, "name": "Portal 2 Sixense", "types": ["steam"], "verified": false }
+            ]
+        }"#;
+        let envelope: SgdbEnvelope<Vec<SgdbGame>> = serde_json::from_str(payload).unwrap();
+        assert!(envelope.success);
+        let games = envelope.data.unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].id, 2611);
+        assert_eq!(games[0].name, "Portal 2");
+    }
+
+    #[test]
+    fn steamgriddb_grids_parse() {
+        let payload = r#"{
+            "success": true,
+            "data": [
+                {
+                    "id": 42,
+                    "url": "https://cdn2.steamgriddb.com/grid/abc.png",
+                    "thumb": "https://cdn2.steamgriddb.com/thumb/abc.png",
+                    "width": 600,
+                    "height": 900,
+                    "style": "alternate",
+                    "author": { "name": "artist", "steam64": "1" }
+                }
+            ]
+        }"#;
+        let envelope: SgdbEnvelope<Vec<SgdbGrid>> = serde_json::from_str(payload).unwrap();
+        let grids = envelope.data.unwrap();
+        assert_eq!(grids[0].id, 42);
+        assert_eq!(grids[0].width, 600);
+        assert_eq!(
+            grids[0].author.as_ref().map(|author| author.name.as_str()),
+            Some("artist")
+        );
+    }
+
+    #[test]
+    fn steam_library_vdf_paths_and_unicode_titles_parse() {
+        let folders = r#"
+            "libraryfolders"
+            {
+                "0" { "path" "C:\\Program Files (x86)\\Steam" }
+                "1" { "path" "D:\\Juegos" }
+            }
+        "#;
+        assert_eq!(
+            vdf_values(folders, "path"),
+            vec![
+                "C:\\Program Files (x86)\\Steam".to_string(),
+                "D:\\Juegos".to_string()
+            ]
+        );
+        let manifest = r#""AppState" { "name" "Café: 東京" "appid" "123" }"#;
+        assert_eq!(vdf_values(manifest, "name").first().unwrap(), "Café: 東京");
+        assert_eq!(vdf_values(manifest, "appid").first().unwrap(), "123");
+    }
+
+    #[test]
+    fn launcher_scan_ids_are_stable_and_safe() {
+        assert_eq!(stable_scan_id("steam", "620"), "steam-620");
+        assert_eq!(stable_scan_id("epic", "My.Game 2"), "epic-my-game-2");
+        assert!(valid_game_id(&stable_scan_id("gog", "123456")));
+    }
+
+    #[test]
+    fn launcher_scan_skips_known_ids_and_program_paths() {
+        let existing_ids = HashSet::from(["steam-620".to_string()]);
+        let existing_links = HashSet::from([normalized_link("C:\\Games\\Orbit\\Orbit.exe")]);
+        let mut found = Vec::new();
+
+        scan_candidate(
+            &mut found,
+            &existing_ids,
+            &existing_links,
+            "steam-620".into(),
+            "Portal 2".into(),
+            "steam://rungameid/620".into(),
+        );
+        scan_candidate(
+            &mut found,
+            &existing_ids,
+            &existing_links,
+            "epic-orbit".into(),
+            "Orbit".into(),
+            "c:/games/orbit/orbit.exe".into(),
+        );
+        scan_candidate(
+            &mut found,
+            &existing_ids,
+            &existing_links,
+            "epic-new".into(),
+            "New Game".into(),
+            String::new(),
+        );
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "epic-new");
+    }
+
+    #[test]
+    fn epic_manifest_fields_are_read() {
+        let payload = r#"{
+            "AppName": "OrbitGame",
+            "DisplayName": "Orbit Game",
+            "InstallLocation": "C:\\Games\\Orbit",
+            "LaunchExecutable": "Binaries\\Win64\\Orbit.exe",
+            "bIsApplication": true
+        }"#;
+        let manifest: EpicManifest = serde_json::from_str(payload).unwrap();
+        assert_eq!(manifest.app_name.as_deref(), Some("OrbitGame"));
+        assert_eq!(manifest.display_name.as_deref(), Some("Orbit Game"));
+        assert_eq!(manifest.is_application, Some(true));
+    }
+
+    #[test]
+    fn covers_are_normalized_to_portrait_jpeg() {
+        let source = image::RgbImage::from_fn(1200, 1200, |x, y| {
+            image::Rgb([(x % 255) as u8, (y % 255) as u8, 120])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(source)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let jpeg = cover_jpeg(&png.into_inner()).unwrap();
+        assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+        let decoded = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!(decoded.width(), ART_WIDTH);
+        assert_eq!(decoded.height(), ART_HEIGHT);
+    }
+
+    #[test]
+    fn version_one_libraries_load_without_artwork() {
+        let payload = r##"{
+            "version": 1,
+            "games": [
+                {
+                    "id": "ridge",
+                    "title": "Ridge",
+                    "developer": "Sample",
+                    "blurb": "A road.",
+                    "exe": "",
+                    "accent": "#E25B45"
+                }
+            ]
+        }"##;
+        let library: LibraryFile = serde_json::from_str(payload).unwrap();
+        assert_eq!(library.version, 1);
+        assert!(library.games[0].artwork.is_none());
+        assert!(library.games[0].artwork_credit.is_none());
+    }
+
+    #[test]
     fn library_rejects_bad_colors_and_scripts() {
         assert!(validate_game(&game("")).is_ok());
         assert!(validate_game(&game("steam://rungameid/400")).is_ok());
@@ -413,5 +1750,12 @@ mod tests {
         let mut broken = game("");
         broken.accent = "red".into();
         assert!(validate_game(&broken).is_err());
+    }
+
+    #[test]
+    fn unknown_themes_fall_back_to_night() {
+        assert_eq!(canonical_theme("skeu"), "skeu");
+        assert_eq!(canonical_theme("night"), "night");
+        assert_eq!(canonical_theme("gloss"), "night");
     }
 }

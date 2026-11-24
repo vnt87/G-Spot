@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 data/state.json
+data/artwork/
 dist
 dist-ssr
 *.local
