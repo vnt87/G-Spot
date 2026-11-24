@@ -547,22 +547,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "d-mote"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "image",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "windows 0.61.3",
- "winreg",
-]
-
-[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1026,6 +1010,22 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "g-spot"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "windows 0.61.3",
+ "winreg",
 ]
 
 [[package]]

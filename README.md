@@ -1,12 +1,18 @@
-# D-mote
+# G-Spot
 
-**A couch-first game launcher for Windows.**
+> **A couch-first game launcher for Windows.**
 
-D-mote turns a Windows PC into a living-room console. It presents a fullscreen, controller-friendly shelf of your games, launches the one you pick, gets out of the way, and comes back when you are done.
+G-Spot turns a Windows PC into a living-room console: browse a fullscreen game shelf, launch with a controller, and return to the shelf when you’re done.
 
-Built with Tauri 2, React 19, and TypeScript.
+<p align="center">
+  <img src="docs/images/g-spot-famicom.png" alt="G-Spot game shelf in its Famicom-inspired theme" width="100%">
+</p>
 
-> **Status:** early development (`0.1.0`). The core shelf, linking, launching, restore flow, both themes, and cover art are working. Editing and removing games, local image import, and richer library management are not implemented yet.
+<p align="center"><em>The Famicom-inspired theme, shown in the browser preview.</em></p>
+
+Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
+
+> **Status:** early development (`0.1.0`). The shelf, linking, launching, restore flow, three themes, cover art, and launcher autoscan are implemented. Editing/removing games, local image import, and richer library management are still planned.
 
 ---
 
@@ -15,7 +21,7 @@ Built with Tauri 2, React 19, and TypeScript.
 - [Features](#features)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
-- [Using D-mote](#using-d-mote)
+- [Using G-Spot](#using-g-spot)
 - [Controls](#controls)
 - [Themes](#themes)
 - [Data and storage](#data-and-storage)
@@ -35,10 +41,10 @@ Built with Tauri 2, React 19, and TypeScript.
 ## Features
 
 - **Ten-foot interface** — large type, a horizontal game shelf, a header clock, and a fullscreen 1920×1080 layout designed for a TV or couch PC.
-- **Link what you own** — point D-mote at a Windows `.exe` or `.lnk` shortcut. Titles and accent colors are generated automatically; no account or store integration is required.
+- **Link what you own** — point G-Spot at a Windows `.exe` or `.lnk` shortcut. Titles and accent colors are generated automatically; no account or store integration is required.
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
-- **Two themes** — **Night**, a dark, low-light shelf, and **Physical**, a skeuomorphic wood-and-metal build with a green CRT-style display.
+- **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **Cover art** — search SteamGridDB with your own API key, or automatically use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
 - **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
@@ -105,13 +111,13 @@ Installers and bundles are written under `src-tauri/target/release/bundle/`. The
 
 ---
 
-## Using D-mote
+## Using G-Spot
 
-D-mote opens fullscreen on the game shelf. The layout is roughly:
+G-Spot opens fullscreen on the game shelf. The layout is roughly:
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ ● D-mote                                      Settings  9:41 │
+│ ● G-Spot                                      Settings  9:41 │
 │                                                              │
 │ SAMPLE                                                       │
 │ Ridge                                                        │
@@ -134,9 +140,9 @@ D-mote opens fullscreen on the game shelf. The layout is roughly:
 
 1. Move to the **Add** card (`+`) and activate it.
 2. Pick an `.exe` or `.lnk` in the native file dialog.
-3. D-mote derives a title from the filename, assigns the next accent color, saves the game, and focuses it.
+3. G-Spot derives a title from the filename, assigns the next accent color, saves the game, and focuses it.
 
-D-mote also scans the local Steam libraries, Epic manifest folder, and GOG Windows registry entries on startup. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
+G-Spot also scans the local Steam libraries, Epic manifest folder, and GOG Windows registry entries on startup. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
 
 To attach or replace a program later:
 
@@ -146,9 +152,9 @@ To attach or replace a program later:
 ### Cover art
 
 1. Select a game and press **C** (or gamepad **Y**).
-2. If the game links to Steam (`steam://rungameid/...`), D-mote first offers Steam's own portrait art automatically.
+2. If the game links to Steam (`steam://rungameid/...`), G-Spot first offers Steam's own portrait art automatically.
 3. For anything else, add a personal SteamGridDB API key under **Settings → SteamGridDB**. Create one at [steamgriddb.com/profile/preferences](https://www.steamgriddb.com/profile/preferences) (a Steam login is required).
-4. Pick a cover with the arrow keys and press **Enter** (gamepad **A**). D-mote downloads it, verifies it is a readable image, crops it to 600×900, and stores it in the app's `artwork/` folder.
+4. Pick a cover with the arrow keys and press **Enter** (gamepad **A**). G-Spot downloads it, verifies it is a readable image, crops it to 600×900, and stores it in the app's `artwork/` folder.
 5. Choose **Remove art** to return to the monogram card.
 
 The API key is stored locally in `state.json` and is never sent back to the interface after saving.
@@ -185,12 +191,12 @@ Press **F11** in the desktop app to toggle fullscreen. The window starts fullscr
 | Cover art | `Esc` / `Backspace` | Close |
 | Settings | `←` / `→` | Change theme while the Appearance row is focused |
 | Settings | `↑` / `↓` | Move between rows |
-| Settings | `Enter` | Cycle theme, focus the key field, scan launchers, or activate Done |
+| Settings | `Enter` | Activate the focused control; submit the API key from its field |
 | Settings | `Esc` / `Backspace` | Close Settings |
 
 ### Gamepad
 
-D-mote reads standard gamepad mappings through the browser Gamepad API. Most XInput-compatible controllers expose this mapping in WebView2.
+G-Spot reads standard gamepad mappings through the browser Gamepad API. Most XInput-compatible controllers expose this mapping in WebView2.
 
 | Control | Action |
 | --- | --- |
@@ -214,13 +220,17 @@ The default. A dark background, warm paper-colored type, an amber signal color, 
 
 The `skeu` theme: a wood-toned shell with a metal frame, raised metal buttons, a glowing indicator LED, and a green CRT-style information panel. The selected game's accent still drives the artwork glow.
 
-Theme selection is persisted in `state.json`. CSS theme overrides are scoped under `html[data-theme="skeu"]`; the Night palette is the base in `:root`.
+### Famicom
+
+A retro console-inspired skeuomorphic theme: warm molded-plastic housing, red raised controls, cartridge-like game cards, and a dark LCD-style clock. It is drawn in CSS and does not require downloaded artwork. Choose it from **Settings → Appearance**, or use left/right on the Appearance row with a keyboard or gamepad.
+
+Theme selection is persisted in `state.json`. CSS overrides are scoped under `html[data-theme="skeu"]` and `html[data-theme="famicom"]`; the Night palette is the base in `:root`.
 
 ---
 
 ## Data and storage
 
-D-mote stores everything locally as JSON. There is no database and no cloud sync.
+G-Spot stores everything locally as JSON. There is no database and no cloud sync.
 
 | Run mode | Library | State | Artwork |
 | --- | --- | --- | --- |
@@ -228,7 +238,7 @@ D-mote stores everything locally as JSON. There is no database and no cloud sync
 | Installed build | `%APPDATA%\com.dmote.launcher\library.json` | `%APPDATA%\com.dmote.launcher\state.json` | `%APPDATA%\com.dmote.launcher\artwork\` |
 | `npm run dev` (browser) | `src/sampleLibrary.ts`, in memory | Not persisted | None |
 
-The installed path comes from Tauri's app data directory for the identifier `com.dmote.launcher`. Changing the identifier in `src-tauri/tauri.conf.json` moves the data.
+The installed path comes from Tauri's app data directory for the legacy identifier `com.dmote.launcher`, retained so existing libraries and settings survive the rename. Changing the identifier in `src-tauri/tauri.conf.json` moves the data.
 
 ### `library.json`
 
@@ -270,7 +280,7 @@ The installed path comes from Tauri's app data directory for the identifier `com
 ```
 
 - `last_id` restores the last selected game. If that game no longer exists, startup falls back to the first item.
-- `theme` is `night` or `skeu`; unknown values fall back to `night`.
+- `theme` is `night`, `skeu`, or `famicom`; unknown values fall back to `night`.
 - `steamgriddb_key` is optional. It is only written when you save a key in Settings, and the backend never returns it to the UI.
 - `data/state.json` is gitignored because it is local user state and may contain a secret.
 
@@ -293,7 +303,7 @@ The installed path comes from Tauri's app data directory for the identifier `com
 
 The backend accepts safe `steam://` launch URLs such as `steam://rungameid/400`. Steam autoscan adds installed Steam games using these links. The file picker itself still only offers `.exe` and `.lnk`; to add a custom Steam link manually, edit `library.json` and set `exe` to a valid `steam://` URL, then restart the app.
 
-Steam launches are fire-and-forget: D-mote minimizes, but there is no child process handle to watch, so the launcher stays minimized after the game starts.
+Steam launches are fire-and-forget: G-Spot minimizes, but there is no child process handle to watch, so the launcher stays minimized after the game starts.
 
 ---
 
@@ -333,7 +343,7 @@ React UI (src/)
 | `save_shelf` | `{ games: Game[] }` | `ShelfView` |
 | `remember_game` | `{ id: string }` | `void` |
 | `launch_game` | `{ id: string }` | `void` |
-| `set_theme` | `{ theme: "night" \| "skeu" }` | `void` |
+| `set_theme` | `{ theme: "night" \| "skeu" \| "famicom" }` | `void` |
 | `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
 
 Rust structs serialize with camelCase field names. Command errors are returned as user-facing strings and surfaced by the UI as toasts.
@@ -343,7 +353,7 @@ Rust structs serialize with camelCase field names. Command errors are returned a
 ## Project structure
 
 ```text
-D-mote/
+G-Spot/
 ├── AGENTS.md                  Project context and implementation guidance
 ├── README.md
 ├── ROADMAP.md                 Versioned plans, risks, and release gates
@@ -362,7 +372,7 @@ D-mote/
 │   ├── shelf.ts               Tauri IPC bridge and browser-preview fallback
 │   ├── types.ts               Game, GameDraft, Shelf, ThemeName
 │   ├── sampleLibrary.ts       Preview games and accent palette
-│   ├── App.css                All layout, Night theme, skeu overrides
+│   ├── App.css                All layout, Night base, Physical and Famicom overrides
 │   └── vite-env.d.ts
 └── src-tauri/
     ├── Cargo.toml             Rust dependencies and release profile
@@ -421,7 +431,7 @@ For changes that touch real desktop behavior, run `npm run tauri dev` and verify
 - Use 2-space indentation, double quotes, semicolons, and trailing commas in TypeScript.
 - Keep the UI dependency-light: React hooks and plain CSS only.
 - Preserve keyboard/gamepad parity and the existing ARIA roles.
-- Keep visual styles in `App.css`, using custom properties and `html[data-theme="skeu"]` overrides.
+- Keep visual styles in `App.css`, using custom properties and scoped `html[data-theme="..."]` overrides.
 - Keep native validation rules aligned with the frontend and never loosen the executable allowlist.
 - Do not edit generated or vendored paths such as `dist/`, `node_modules/`, `src-tauri/gen/schemas/`, or `src-tauri/target/`.
 - Read [AGENTS.md](AGENTS.md) for the full architecture and invariant checklist.
@@ -442,7 +452,7 @@ The main app configuration is `src-tauri/tauri.conf.json`.
 
 | Setting | Current value | Effect |
 | --- | --- | --- |
-| `productName` | `D-mote` | Display name in the app and installers. |
+| `productName` | `G-Spot` | Display name in the app and installers. |
 | `identifier` | `com.dmote.launcher` | Bundle identity; determines the production data directory. |
 | `build.devUrl` | `http://localhost:1420` | URL Tauri loads in development; must match the Vite port. |
 | `build.frontendDist` | `../dist` | Frontend output consumed by release builds. |
@@ -458,7 +468,7 @@ Vite is configured for port `1420` with `strictPort: true`, so another process o
 
 ## Security and privacy
 
-D-mote is local-first and collects no telemetry. Network access happens only after you explicitly open the cover-art picker: it queries SteamGridDB with your saved personal key and checks Steam CDN portrait URLs for Steam-linked games. A SteamGridDB key is optional, stored in local `state.json`, and never sent to the frontend.
+G-Spot is local-first and collects no telemetry. Network access happens only after you explicitly open the cover-art picker: it queries SteamGridDB with your saved personal key and checks Steam CDN portrait URLs for Steam-linked games. A SteamGridDB key is optional, stored in local `state.json`, and never sent to the frontend.
 
 Launch safety:
 
@@ -483,7 +493,7 @@ Notes:
 
 ### `Port 1420 is already in use`
 
-Vite uses a strict port. Close another D-mote/Vite instance, or change the port in both `vite.config.ts` and `build.devUrl` in `tauri.conf.json`.
+Vite uses a strict port. Close another G-Spot/Vite instance, or change the port in both `vite.config.ts` and `build.devUrl` in `tauri.conf.json`.
 
 ### Rust build fails: `link.exe` not found
 
@@ -508,8 +518,8 @@ The dialog permission is missing or the app is running in browser preview. Check
 
 ### The launcher does not come back after a game exits
 
-- Restore is tied to the process D-mote starts. If a game immediately hands off to another process and exits, D-mote may restore early.
-- Steam URLs are intentionally not tracked, so D-mote remains minimized.
+- Restore is tied to the process G-Spot starts. If a game immediately hands off to another process and exits, G-Spot may restore early.
+- Steam URLs are intentionally not tracked, so G-Spot remains minimized.
 - Use the taskbar or `Alt+Tab` to return, then relaunch/relink if needed.
 
 ### The theme does not persist
@@ -518,7 +528,7 @@ Check that the state file is writable. In development it is `data/state.json`; i
 
 ### Reset local data
 
-Close D-mote first, then back up and remove the relevant files:
+Close G-Spot first, then back up and remove the relevant files:
 
 - Remove `state.json` to reset the last selection and theme.
 - Remove `library.json` to reseed the sample library on the next run.

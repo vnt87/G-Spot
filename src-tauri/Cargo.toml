@@ -1,5 +1,5 @@
 [package]
-name = "d-mote"
+name = "g-spot"
 version = "0.1.0"
 description = "A TV game launcher for Windows"
 authors = ["Nam"]

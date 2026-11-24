@@ -10,7 +10,7 @@ export type Game = {
   ready: boolean;
 };
 
-export type ThemeName = "night" | "skeu";
+export type ThemeName = "night" | "skeu" | "famicom";
 
 export type Shelf = {
   games: Game[];

@@ -88,6 +88,8 @@ export default function App() {
   const activateRef = useRef<() => void>(() => {});
   const screenRef = useRef(screen);
   const themeRef = useRef(theme);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
   const pickerRef = useRef<Picker | null>(picker);
   const requestedArt = useRef(new Set<string>());
@@ -235,6 +237,17 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  useEffect(() => {
+    if (screen === "settings") {
+      settingsWasOpen.current = true;
+      return;
+    }
+    if (settingsWasOpen.current) {
+      settingsWasOpen.current = false;
+      settingsButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [screen]);
+
   const openSettings = useCallback(() => {
     screenRef.current = "settings";
     rowRef.current = 0;
@@ -263,13 +276,28 @@ export default function App() {
 
   const nudgeTheme = useCallback(
     (delta: number) => {
-      const order: ThemeName[] = ["night", "skeu"];
+      const order: ThemeName[] = ["night", "skeu", "famicom"];
       const current = order.indexOf(themeRef.current);
       const next = order[(current + delta + order.length) % order.length] ?? "night";
+      document.getElementById(`theme-${next}`)?.focus({ preventScroll: true });
       applyTheme(next);
     },
     [applyTheme],
   );
+
+  const focusSettingsRow = useCallback((row: number) => {
+    rowRef.current = row;
+    setSettingsRow(row);
+    const target =
+      row === 0
+        ? `theme-${themeRef.current}`
+        : row === 1
+          ? "sgdb-key"
+          : row === 2
+            ? "scan-launchers"
+            : "settings-done";
+    document.getElementById(target)?.focus();
+  }, []);
 
   const saveKey = useCallback(
     async (key: string): Promise<boolean> => {
@@ -488,8 +516,7 @@ export default function App() {
 
   useEffect(() => {
     const chooseRow = (row: number) => {
-      rowRef.current = row;
-      setSettingsRow(row);
+      focusSettingsRow(row);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "F11" && isDesktop()) {
@@ -527,6 +554,26 @@ export default function App() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
         if (event.key === "Escape") closeSettings();
+        else if (
+          screenRef.current === "settings" &&
+          target.tagName === "INPUT" &&
+          (event.key === "ArrowUp" || event.key === "ArrowDown")
+        ) {
+          event.preventDefault();
+          focusSettingsRow(
+            event.key === "ArrowUp"
+              ? Math.max(0, rowRef.current - 1)
+              : Math.min(3, rowRef.current + 1),
+          );
+        }
+        return;
+      }
+
+      if (
+        screenRef.current === "settings" &&
+        target?.tagName === "BUTTON" &&
+        (event.key === "Enter" || event.key === " ")
+      ) {
         return;
       }
 
@@ -572,7 +619,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [chooseArt, closeSettings, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
+  }, [chooseArt, closeSettings, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -639,12 +686,10 @@ export default function App() {
           if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
           if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
           if (up && !previousUp) {
-            rowRef.current = Math.max(0, rowRef.current - 1);
-            setSettingsRow(rowRef.current);
+            focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            rowRef.current = Math.min(3, rowRef.current + 1);
-            setSettingsRow(rowRef.current);
+            focusSettingsRow(Math.min(3, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
@@ -687,7 +732,7 @@ export default function App() {
 
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [chooseArt, closeSettings, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
+  }, [chooseArt, closeSettings, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -726,15 +771,18 @@ export default function App() {
       <div className="glow" />
       <header className="top">
         <div className="brand">
-          <span className="led" aria-hidden="true" />
-          <span className="wordmark">D-mote</span>
+          <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
+          <span className="wordmark">G-Spot</span>
           {!desktop && <span className="preview-flag">Browser preview</span>}
         </div>
         <div className="top-tools">
           <button
+            ref={settingsButtonRef}
             type="button"
             className={settingsOpen ? "menu-button is-open" : "menu-button"}
             aria-expanded={settingsOpen}
+            aria-controls={settingsOpen ? "settings-panel" : undefined}
+            aria-label={settingsOpen ? "Close settings" : "Open settings"}
             onClick={() => (settingsOpen ? closeSettings() : openSettings())}
           >
             Settings
@@ -748,7 +796,7 @@ export default function App() {
         onClick={() => {
           if (!settingsOpen) activateRef.current();
         }}
-        aria-live="polite"
+        aria-live={settingsOpen ? undefined : "polite"}
       >
         {settingsOpen ? (
           <Settings
@@ -782,7 +830,7 @@ export default function App() {
         )}
       </section>
 
-      <div className="shelf" ref={shelfRef}>
+      <div className="shelf" ref={shelfRef} aria-hidden={settingsOpen} inert={settingsOpen}>
         <div
           className="track"
           ref={trackRef}
@@ -844,7 +892,7 @@ export default function App() {
         </div>
       </div>
 
-      <footer className="hints">
+      <footer className="hints" aria-label={settingsOpen ? "Settings controls" : "Shelf controls"}>
         {settingsOpen ? (
           <>
             <p>

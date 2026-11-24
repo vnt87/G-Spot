@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ThemeName } from "./types";
 
 type SettingsProps = {
@@ -13,6 +13,18 @@ type SettingsProps = {
   onScan: () => Promise<number>;
 };
 
+const THEMES: { id: ThemeName; label: string; detail: string }[] = [
+  { id: "night", label: "Night", detail: "Dark and easy on the eyes" },
+  { id: "skeu", label: "Physical", detail: "Wood, metal, and CRT" },
+  { id: "famicom", label: "Famicom", detail: "Warm plastic and red controls" },
+];
+
+const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
+  night: "A dark shelf, designed for relaxed viewing from the couch.",
+  skeu: "A tactile wood-and-metal console with a glowing CRT display.",
+  famicom: "Warm molded plastic, red controls, and cartridge-era details.",
+};
+
 export default function Settings({
   theme,
   row,
@@ -24,10 +36,14 @@ export default function Settings({
   onClearKey,
   onScan,
 }: SettingsProps) {
-  const physical = theme === "skeu";
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [scanMessage, setScanMessage] = useState("");
+
+  useEffect(() => {
+    document.getElementById(`theme-${theme}`)?.focus({ preventScroll: true });
+  }, []);
 
   const save = async () => {
     if (busy || !keyDraft.trim()) return;
@@ -50,142 +66,229 @@ export default function Settings({
     }
   };
 
-  return (
-    <div className="settings" role="dialog" aria-label="Settings">
-      <p className="eyebrow">Device</p>
-      <h1>Settings</h1>
-      <div className={row === 0 ? "setting is-focused" : "setting"}>
-        <div className="setting-copy">
-          <h2>Appearance</h2>
-          <p>
-            {physical
-              ? "Wood, metal, and a cartridge that lifts off the shelf."
-              : "A dark shelf, meant to be read from the couch."}
-          </p>
-        </div>
-        <div className="theme-switch" role="radiogroup" aria-label="Appearance">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!physical}
-            className={physical ? "theme-option" : "theme-option is-on"}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRow(0);
-              onTheme("night");
-            }}
-          >
-            Night
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={physical}
-            className={physical ? "theme-option is-on" : "theme-option"}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRow(0);
-              onTheme("skeu");
-            }}
-          >
-            Physical
-          </button>
-        </div>
-      </div>
+  const scan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    setScanMessage("");
+    try {
+      const added = await onScan();
+      setScanMessage(
+        added > 0
+          ? `Scan complete. Added ${added} game${added === 1 ? "" : "s"}.`
+          : added === 0
+            ? "Scan complete. No new games found."
+            : "Scan finished. See the notification for details.",
+      );
+    } finally {
+      setScanning(false);
+    }
+  };
 
-      <div className={row === 1 ? "setting is-focused" : "setting"}>
-        <div className="setting-copy">
-          <h2>SteamGridDB</h2>
-          <p>
-            {sgdbConfigured
-              ? "Key saved on this PC. Cover art search is ready."
-              : "Optional. Paste a personal API key to search for cover art."}
+  return (
+    <section
+      id="settings-panel"
+      className="settings"
+      aria-labelledby="settings-title"
+      aria-describedby="settings-intro"
+    >
+      <header className="settings-head">
+        <div>
+          <p className="eyebrow">Device</p>
+          <h1 id="settings-title">Settings</h1>
+          <p id="settings-intro" className="settings-intro">
+            Personalize your shelf and manage installed games.
           </p>
         </div>
-        <form
-          className="key-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onRow(1);
-            void save();
-          }}
+        <span className="settings-count" aria-label="Three settings">
+          03
+        </span>
+      </header>
+
+      <div className="settings-list">
+        <section
+          className={row === 0 ? "setting is-focused" : "setting"}
+          aria-labelledby="appearance-title"
+          aria-describedby="appearance-description"
         >
-          <label className="key-field">
-            <span>API key</span>
-            <input
-              id="sgdb-key"
-              type="password"
-              value={keyDraft}
-              placeholder={sgdbConfigured ? "Saved — paste a new key to replace" : "Paste your key"}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setKeyDraft(event.target.value)}
-              onFocus={() => onRow(1)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void save();
-                }
-              }}
-            />
-          </label>
-          <div className="key-actions">
-            <button type="submit" className="key-button" disabled={busy || !keyDraft.trim()}>
-              {sgdbConfigured ? "Replace" : "Save"}
-            </button>
-            {sgdbConfigured && (
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">
+              01
+            </span>
+            <div>
+              <h2 id="appearance-title">Appearance</h2>
+              <p id="appearance-description">{THEME_DESCRIPTIONS[theme]}</p>
+            </div>
+          </div>
+          <div
+            className="theme-switch"
+            role="radiogroup"
+            aria-labelledby="appearance-title"
+            aria-describedby="appearance-description"
+          >
+            {THEMES.map((option) => (
               <button
+                id={`theme-${option.id}`}
+                key={option.id}
                 type="button"
-                className="key-button is-quiet"
-                disabled={busy}
+                role="radio"
+                aria-checked={theme === option.id}
+                tabIndex={theme === option.id ? 0 : -1}
+                className={theme === option.id ? "theme-option is-on" : "theme-option"}
+                onFocus={() => onRow(0)}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onRow(1);
-                  void clear();
+                  onRow(0);
+                  onTheme(option.id);
                 }}
               >
-                Remove
+                <span className={`theme-swatch theme-swatch-${option.id}`} aria-hidden="true" />
+                <span className="theme-option-copy">
+                  <span className="theme-option-title">{option.label}</span>
+                  <span className="theme-option-detail">{option.detail}</span>
+                </span>
+                <span className="theme-check" aria-hidden="true">
+                  {theme === option.id ? "Selected" : ""}
+                </span>
               </button>
-            )}
+            ))}
           </div>
-        </form>
-          <p className="key-help">
-            Get a key at steamgriddb.com/profile/preferences (Steam login). Access is opt-in; SteamGridDB’s terms
-            limit use to personal, non-commercial purposes.
-          </p>
+        </section>
+
+        <section
+          className={row === 1 ? "setting setting-key is-focused" : "setting setting-key"}
+          aria-labelledby="steamgriddb-title"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">
+              02
+            </span>
+            <div>
+              <h2 id="steamgriddb-title">SteamGridDB</h2>
+              <p>
+                {sgdbConfigured
+                  ? "Your key is saved on this device. Cover search is ready."
+                  : "Optional: add your personal API key to search for game cover art."}
+              </p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <form
+              className="key-form"
+              aria-label="SteamGridDB API key"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onRow(1);
+                void save();
+              }}
+            >
+              <label className="key-field">
+                <span>SteamGridDB API key</span>
+                <input
+                  id="sgdb-key"
+                  type="password"
+                  value={keyDraft}
+                  placeholder={sgdbConfigured ? "Paste a new key to replace the saved key" : "Paste your key"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby="sgdb-help"
+                  onChange={(event) => setKeyDraft(event.target.value)}
+                  onFocus={() => onRow(1)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void save();
+                    }
+                  }}
+                />
+              </label>
+              <div className="key-actions">
+                <button
+                  type="submit"
+                  className="key-button"
+                  disabled={busy || !keyDraft.trim()}
+                  onFocus={() => onRow(1)}
+                >
+                  {busy ? "Saving…" : sgdbConfigured ? "Replace key" : "Save key"}
+                </button>
+                {sgdbConfigured && (
+                  <button
+                    type="button"
+                    className="key-button is-quiet"
+                    disabled={busy}
+                    onFocus={() => onRow(1)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRow(1);
+                      void clear();
+                    }}
+                  >
+                    Remove key
+                  </button>
+                )}
+              </div>
+            </form>
+            <p id="sgdb-help" className="key-help">
+              Stored locally and never returned to the interface. Get a key at steamgriddb.com/profile/preferences;
+              access is opt-in and for personal, non-commercial use.
+            </p>
+          </div>
+        </section>
+
+        <section
+          className={row === 2 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          aria-labelledby="launchers-title"
+          aria-describedby="launchers-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">
+              03
+            </span>
+            <div>
+              <h2 id="launchers-title">Installed launchers</h2>
+              <p id="launchers-description">
+                Check Steam, Epic Games, and GOG for newly installed titles.
+              </p>
+            </div>
+          </div>
+          <div className="setting-content scan-content">
+            <button
+              id="scan-launchers"
+              type="button"
+              className="key-button scan-button"
+              disabled={scanning}
+              aria-busy={scanning}
+              aria-describedby="launchers-description scan-status"
+              onFocus={() => onRow(2)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(2);
+                void scan();
+              }}
+            >
+              {scanning ? "Scanning…" : "Scan now"}
+            </button>
+            <p id="scan-status" className="scan-status" role="status" aria-live="polite">
+              {scanning ? "Scanning installed launchers…" : scanMessage}
+            </p>
+          </div>
+        </section>
       </div>
 
-      <div className={row === 2 ? "setting is-focused" : "setting"}>
-        <div className="setting-copy">
-          <h2>Installed launchers</h2>
-          <p>Automatically checks Steam, Epic Games, and GOG when D-mote starts. Scan again for new installs.</p>
-        </div>
+      <footer className="settings-footer">
+        <p>Changes are saved on this device.</p>
         <button
-          id="scan-launchers"
+          id="settings-done"
           type="button"
-          className="key-button scan-button"
-          disabled={scanning}
+          className={row === 3 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(3)}
           onClick={(event) => {
             event.stopPropagation();
-            onRow(2);
-            setScanning(true);
-            void onScan().finally(() => setScanning(false));
+            onClose();
           }}
         >
-          {scanning ? "Scanning…" : "Scan now"}
+          Done
         </button>
-      </div>
-
-      <button
-        type="button"
-        className={row === 3 ? "setting-done is-focused" : "setting-done"}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClose();
-        }}
-      >
-        Done
-      </button>
-    </div>
+      </footer>
+    </section>
   );
 }

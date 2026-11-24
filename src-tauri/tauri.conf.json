@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "D-mote",
+  "productName": "G-Spot",
   "version": "0.1.0",
   "identifier": "com.dmote.launcher",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "D-mote",
+        "title": "G-Spot",
         "width": 1920,
         "height": 1080,
         "minWidth": 960,

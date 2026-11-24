@@ -1,6 +1,6 @@
-# D-mote Roadmap
+# G-Spot Roadmap
 
-This roadmap describes the intended direction of D-mote. It is organized by release rather than by date: the project is small, and ordering may change as real usage and feedback come in.
+This roadmap describes the intended direction of G-Spot. It is organized by release rather than by date: the project is small, and ordering may change as real usage and feedback come in.
 
 The roadmap is a planning tool, not a promise. Items can move between releases, and scope can be cut to protect quality.
 
@@ -29,7 +29,7 @@ The roadmap is a planning tool, not a promise. Items can move between releases, 
 - **S / M / L / XL** — rough effort: under a day, a few days, one to two weeks, or larger/research-heavy.
 - **Status** — Planned, In progress, Complete, Deferred, or Research.
 
-The current baseline is **0.1.0**: a working fullscreen shelf with linking, launching, restore, two themes, persistent state, and keyboard/gamepad navigation.
+The current baseline is **0.1.0**: a working fullscreen shelf with linking, launching, restore, three themes, persistent state, and keyboard/gamepad navigation.
 
 ## Guiding principles
 
@@ -45,7 +45,7 @@ The current baseline is **0.1.0**: a working fullscreen shelf with linking, laun
 
 | Version | Theme | Primary outcome | Status |
 | --- | --- | --- | --- |
-| 0.1 | Foundation | Shelf, linking, launch/restore, Night/Physical themes | Complete |
+| 0.1 | Foundation | Shelf, linking, launch/restore, Night/Physical/Famicom themes | Complete |
 | 0.2 | Library control | Edit, delete, reorder, durable saves | Next |
 | 0.3 | Artwork | Cover art and a stronger visual identity | Planned |
 | 0.4 | Launch confidence | Reliable restore, Steam entry, launch guard | Planned |
@@ -64,7 +64,7 @@ The current baseline is **0.1.0**: a working fullscreen shelf with linking, laun
 - Fullscreen 1920×1080 shelf with a horizontal game carousel and Add card.
 - Link `.exe` and `.lnk` programs; derive titles and accent colors.
 - Launch executable/shortcut, minimize the launcher, wait for exit, restore the window.
-- Night and Physical (`skeu`) themes, persisted across launches.
+- Night, Physical (`skeu`), and Famicom themes, persisted across launches.
 - Last selected game persisted and restored.
 - Keyboard and standard-mapping gamepad navigation.
 - Fullscreen toggle with F11.
@@ -139,7 +139,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 
 ### Design questions
 
-- SteamGridDB is opt-in and uses a user-supplied key; D-mote does not ship a shared key.
+- SteamGridDB is opt-in and uses a user-supplied key; G-Spot does not ship a shared key.
 - Store originals or generate one normalized derivative? A normalized derivative reduces decode risk and disk use.
 - Fixed aspect ratio crop, or preserve the source and letterbox? The shelf and hero may need different treatments.
 - What is the storage quota and behavior when it is exceeded?
@@ -235,7 +235,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 
 ## 0.6 — Comfort, input, and accessibility
 
-**Goal:** make D-mote usable by more people, on more controllers, from more seating positions.
+**Goal:** make G-Spot usable by more people, on more controllers, from more seating positions.
 
 **Status:** Planned
 
@@ -260,7 +260,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 - How are remaps persisted and migrated without making a bad binding impossible to recover from? Always provide a reset path.
 - Does the theme system grow into token-based variants, or stay as scoped CSS overrides?
 - Are audio cues purely decorative, with every cue also represented visually?
-- Is multi-monitor selection worth the complexity, or should D-mote rely on the user's main display setting?
+- Is multi-monitor selection worth the complexity, or should G-Spot rely on the user's main display setting?
 
 ### Acceptance criteria
 
@@ -270,7 +270,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 - A screen-reader pass finds no critical issues; focus is visible and order is logical.
 - The UI remains usable at 150% and 200% Windows scaling and at 4K.
 - Audio can be muted, and no information is conveyed by sound alone.
-- Reduced motion and high contrast are respected across both themes.
+- Reduced motion and high contrast are respected across all three themes.
 - Personalization is persisted and restorable.
 
 ---
@@ -336,7 +336,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 - CSP is enabled with no inline/eval requirements from the bundled UI.
 - Installer upgrade preserves the library; uninstall behavior is documented and tested.
 - Signed artifacts are built from a tagged commit and verified on a clean Windows VM.
-- Manual matrix passes on Windows 10 and 11, 1080p and 4K, keyboard and gamepad, with both themes.
+- Manual matrix passes on Windows 10 and 11, 1080p and 4K, keyboard and gamepad, with all three themes.
 - No high or critical dependency advisories at release time.
 
 ---
@@ -454,7 +454,7 @@ Every release should satisfy these unless a written exception is recorded.
 - [ ] Save failure and corruption-recovery paths are tested.
 - [ ] `npm run build`, `npx tsc --noEmit`, `cargo fmt --check`, `cargo clippy -- -D warnings`, and `cargo test` pass.
 - [ ] Dependency audits are reviewed.
-- [ ] Manual matrix passes: Windows 10/11, 1080p/4K, keyboard/gamepad, both themes.
+- [ ] Manual matrix passes: Windows 10/11, 1080p/4K, keyboard/gamepad, all three themes.
 - [ ] Installer upgrade preserves existing data; uninstall behavior is documented.
 - [ ] Builds are signed and checksummed for public releases.
 - [ ] Screenshots and in-app help match the shipped UI.
@@ -464,7 +464,7 @@ Every release should satisfy these unless a written exception is recorded.
 
 ## Success measures
 
-Because D-mote does not collect telemetry, success is measured through explicit tests, issue reports, and manual evaluation.
+Because G-Spot does not collect telemetry, success is measured through explicit tests, issue reports, and manual evaluation.
 
 - **Data safety:** no reported library loss across supported migrations; backup/restore verified every release.
 - **Reliability:** the documented launch matrix passes; no known path strands the user in a minimized launcher without explanation.
@@ -495,7 +495,7 @@ These need a decision before the related milestone is finalized.
 
 ## Non-goals
 
-For now, D-mote is not trying to be:
+For now, G-Spot is not trying to be:
 
 - A DRM bypass or a way to launch games you do not own.
 - A storefront client, downloader, or account manager.
@@ -553,7 +553,7 @@ Describe:
 - Add `CHANGELOG.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
 - Add frontend tests for `titleFromPath`, `inkFor`, and draft creation.
 - Extract the shared sample library into one source of truth.
-- Audit focus visibility and reduced-motion coverage in both themes.
+- Audit focus visibility and reduced-motion coverage in all three themes.
 - Add screenshots or a short demo clip to the README.
 - Improve empty and error states with actionable next steps.
 - Add Rust tests around accent validation and duplicate ids.

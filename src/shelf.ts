@@ -8,7 +8,7 @@ let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
 
 export function asTheme(value: string | null | undefined): ThemeName {
-  return value === "skeu" ? "skeu" : "night";
+  return value === "skeu" || value === "famicom" ? value : "night";
 }
 
 export function isDesktop(): boolean {

@@ -16,7 +16,7 @@ const LIBRARY_VERSION: u32 = 2;
 const ART_WIDTH: u32 = 600;
 const ART_HEIGHT: u32 = 900;
 const MAX_ART_BYTES: usize = 12 * 1024 * 1024;
-const USER_AGENT: &str = "D-mote/0.1 (Windows)";
+const USER_AGENT: &str = "G-Spot/0.1 (Windows)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,10 +64,9 @@ impl Default for StateFile {
 }
 
 fn canonical_theme(value: &str) -> String {
-    if value == "skeu" {
-        "skeu".into()
-    } else {
-        "night".into()
+    match value {
+        "skeu" | "famicom" => value.into(),
+        _ => "night".into(),
     }
 }
 
@@ -606,7 +605,7 @@ fn read_library(path: &Path) -> Result<LibraryFile, String> {
     let library: LibraryFile = serde_json::from_str(&text)
         .map_err(|error| format!("Couldn't read {}. {error}", path.display()))?;
     if library.version > LIBRARY_VERSION {
-        return Err("This shelf was made by a newer D-mote.".into());
+        return Err("This shelf was made by a newer G-Spot.".into());
     }
     Ok(library)
 }
@@ -816,7 +815,7 @@ fn prune_artwork(app: &AppHandle, games: &[Game]) {
 
 #[tauri::command]
 fn set_theme(app: AppHandle, theme: String) -> Result<(), String> {
-    if theme != "night" && theme != "skeu" {
+    if theme != "night" && theme != "skeu" && theme != "famicom" {
         return Err("That theme is not on this device.".into());
     }
     with_shelf(|| {
@@ -1020,7 +1019,7 @@ async fn sgdb_get<T: DeserializeOwned>(
             let envelope = response
                 .json::<SgdbEnvelope<T>>()
                 .await
-                .map_err(|_| "SteamGridDB sent an answer D-mote couldn't read.".to_string())?;
+                .map_err(|_| "SteamGridDB sent an answer G-Spot couldn't read.".to_string())?;
             if !envelope.success {
                 let detail = envelope
                     .errors
@@ -1199,7 +1198,7 @@ fn cover_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     reader.limits(limits);
     let image = reader
         .decode()
-        .map_err(|_| "That image is invalid or exceeds D-mote's image limits.".to_string())?;
+        .map_err(|_| "That image is invalid or exceeds G-Spot's image limits.".to_string())?;
     let cover = image
         .resize_to_fill(ART_WIDTH, ART_HEIGHT, image::imageops::FilterType::Lanczos3)
         .to_rgb8();
@@ -1755,6 +1754,7 @@ mod tests {
     #[test]
     fn unknown_themes_fall_back_to_night() {
         assert_eq!(canonical_theme("skeu"), "skeu");
+        assert_eq!(canonical_theme("famicom"), "famicom");
         assert_eq!(canonical_theme("night"), "night");
         assert_eq!(canonical_theme("gloss"), "night");
     }

@@ -100,6 +100,14 @@ a {
   gap: 0.7em;
 }
 
+.brand-logo {
+  display: block;
+  flex: 0 0 auto;
+  width: clamp(32px, 2.6vw, 48px);
+  height: clamp(32px, 2.6vw, 48px);
+  border-radius: 23%;
+}
+
 .led {
   width: 0.62em;
   height: 0.62em;
@@ -472,33 +480,136 @@ kbd {
 }
 
 .shell.is-settings .hero {
+  align-items: center;
+  min-height: 0;
+  padding-top: clamp(12px, 2vh, 24px);
+  padding-bottom: clamp(12px, 2vh, 24px);
   cursor: default;
 }
 
 .shell.is-settings .shelf {
-  opacity: 0.45;
-  pointer-events: none;
+  display: none;
 }
 
 .settings {
-  width: min(920px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 1.5vh, 20px);
+  width: min(1120px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(18px, 2.3vw, 30px);
+  border: 1px solid rgba(244, 241, 234, 0.16);
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 24%),
+    rgba(15, 17, 21, 0.96);
+  box-shadow:
+    0 22px 52px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: rise 340ms var(--ease);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 241, 234, 0.34) transparent;
+}
+
+.settings::-webkit-scrollbar {
+  width: 10px;
+}
+
+.settings::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.settings::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(244, 241, 234, 0.34);
+  background-clip: padding-box;
+}
+
+.settings-head,
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.settings-head .eyebrow {
+  margin-bottom: 0.28em;
 }
 
 .settings h1 {
   max-width: none;
   margin: 0;
   font-family: var(--display);
-  font-size: clamp(42px, 4.2vw, 72px);
+  font-size: clamp(36px, 3.4vw, 58px);
   font-weight: 650;
-  line-height: 0.96;
+  line-height: 1;
   letter-spacing: -0.03em;
 }
 
+.settings-intro {
+  margin: 0.35em 0 0;
+  color: var(--muted);
+  font-size: clamp(16px, 1.2vw, 21px);
+  line-height: 1.4;
+}
+
+.settings-count,
+.setting-index {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2.4em;
+  height: 2.4em;
+  border: 1px solid rgba(244, 241, 234, 0.2);
+  border-radius: 50%;
+  color: var(--quiet);
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-list {
+  display: grid;
+  gap: clamp(10px, 1.1vh, 15px);
+}
+
 .setting {
-  margin-top: 1.1em;
-  padding: 0.9em 0 0.2em;
-  border-top: 1px solid rgba(244, 241, 234, 0.16);
+  display: grid;
+  grid-template-columns: minmax(220px, 0.78fr) minmax(0, 1.22fr);
+  align-items: center;
+  gap: 18px;
+  margin: 0;
+  padding: clamp(14px, 1.5vw, 20px);
+  border: 1px solid rgba(244, 241, 234, 0.14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.setting.is-focused {
+  border-color: color-mix(in srgb, var(--signal) 72%, transparent);
+  background: color-mix(in srgb, var(--signal) 7%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal) 32%, transparent);
+}
+
+.setting-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.setting-copy > div {
+  min-width: 0;
 }
 
 .setting-copy h2,
@@ -506,127 +617,192 @@ kbd {
   margin: 0;
 }
 
+.setting-index {
+  width: 2em;
+  height: 2em;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
 .setting-copy h2 {
   font-family: var(--display);
-  font-size: clamp(26px, 2vw, 36px);
+  font-size: clamp(21px, 1.65vw, 29px);
   font-weight: 650;
-  letter-spacing: -0.02em;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
 }
 
 .setting-copy p {
-  max-width: 36ch;
-  margin-top: 0.35em;
+  max-width: 42ch;
+  margin-top: 0.4em;
   color: var(--muted);
-  font-size: clamp(18px, 1.4vw, 26px);
+  font-size: clamp(15px, 1.05vw, 19px);
   line-height: 1.35;
 }
 
 .theme-switch {
-  display: flex;
-  gap: 0.7em;
-  margin-top: 0.9em;
-}
-
-.theme-option,
-.setting-done {
-  min-height: 3.4em;
-  border: 1.5px solid rgba(244, 241, 234, 0.32);
-  border-radius: 16px;
-  font-family: var(--display);
-  font-size: clamp(20px, 1.5vw, 28px);
-  font-weight: 680;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  min-width: 0;
 }
 
 .theme-option {
-  flex: 1;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 86px;
+  padding: 10px;
+  border: 1.5px solid rgba(244, 241, 234, 0.22);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.12);
+  text-align: left;
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.theme-option:focus-visible,
+.key-button:focus-visible,
+.setting-done:focus-visible,
+.key-field input:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 3px;
+}
+
+.theme-option-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.theme-option-title {
+  font-family: var(--display);
+  font-size: clamp(17px, 1.2vw, 21px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.theme-option-detail {
+  color: var(--muted);
+  font-size: clamp(14px, 0.92vw, 17px);
+  line-height: 1.25;
+}
+
+.theme-swatch {
+  grid-row: 1 / span 2;
+  width: 30px;
+  height: 30px;
+  border: 2px solid rgba(244, 241, 234, 0.48);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.24),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.theme-swatch-night {
+  background: linear-gradient(145deg, #25272a 0 55%, #e0a92b 56%);
+}
+
+.theme-swatch-skeu {
+  background: linear-gradient(145deg, #a56b42 0 52%, #b8d18c 53%);
+}
+
+.theme-swatch-famicom {
+  background: linear-gradient(145deg, #e6d8bd 0 50%, #ce3532 51%);
+}
+
+.theme-check {
+  grid-column: 2;
+  min-height: 1em;
+  color: var(--signal);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .theme-option.is-on {
-  background: rgba(240, 180, 41, 0.16);
   border-color: var(--signal);
-  box-shadow: inset 0 0 0 2px var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, rgba(0, 0, 0, 0.15));
+  box-shadow:
+    inset 0 0 0 1px var(--signal),
+    0 4px 12px rgba(0, 0, 0, 0.18);
 }
 
-.setting.is-focused .theme-switch {
-  outline: 4px solid var(--signal);
-  outline-offset: 8px;
-  border-radius: 20px;
+.theme-option:hover {
+  transform: translateY(-2px);
+  border-color: var(--signal);
 }
 
-.setting-done {
-  margin-top: 1.1em;
-  padding: 0 1.3em;
-  border-bottom-width: 4px;
-}
-
-.setting-done.is-focused {
-  box-shadow: 0 0 0 4px var(--signal);
+.setting-content {
+  min-width: 0;
 }
 
 .key-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6em;
   align-items: flex-end;
-  margin-top: 0.9em;
+  gap: 10px;
+  margin: 0;
 }
 
 .key-field {
   display: flex;
-  flex: 1 1 280px;
+  flex: 1 1 260px;
   flex-direction: column;
-  gap: 0.35em;
+  gap: 6px;
+  min-width: 0;
 }
 
 .key-field span {
   color: var(--quiet);
-  font-size: clamp(13px, 0.95vw, 17px);
+  font-size: clamp(14px, 0.95vw, 17px);
   font-weight: 650;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
 .key-field input {
-  min-height: 3em;
+  min-height: 50px;
   width: 100%;
-  padding: 0 0.85em;
+  padding: 0 0.9em;
   border: 1.5px solid rgba(244, 241, 234, 0.3);
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(0, 0, 0, 0.3);
   color: var(--paper);
   font: inherit;
-  font-size: clamp(18px, 1.3vw, 24px);
+  font-size: clamp(16px, 1.05vw, 20px);
   user-select: text;
 }
 
 .key-field input::placeholder {
   color: var(--quiet);
-  opacity: 0.75;
-}
-
-.key-field input:focus {
-  outline: 3px solid var(--signal);
-  outline-offset: 3px;
-}
-
-.setting.is-focused .key-field input {
-  outline: 3px solid var(--signal);
-  outline-offset: 4px;
+  opacity: 0.9;
 }
 
 .key-actions {
   display: flex;
-  gap: 0.5em;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .key-button {
-  min-height: 3em;
-  padding: 0 1.2em;
+  min-height: 48px;
+  padding: 0 1em;
   border: 1.5px solid rgba(244, 241, 234, 0.35);
-  border-radius: 12px;
+  border-radius: 10px;
   font-family: var(--display);
-  font-size: clamp(16px, 1.2vw, 22px);
+  font-size: clamp(15px, 1vw, 19px);
   font-weight: 680;
+}
+
+.key-button:hover:not(:disabled),
+.setting-done:hover {
+  border-color: var(--signal);
 }
 
 .key-button:disabled {
@@ -639,17 +815,92 @@ kbd {
 }
 
 .scan-button {
-  margin-top: 0.75em;
+  min-width: 160px;
 }
 
-.setting.is-focused .scan-button {
-  box-shadow: 0 0 0 4px var(--signal);
+.scan-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
 }
 
 .key-help {
-  margin: 0.55em 0 0;
+  margin: 8px 0 0;
   color: var(--quiet);
-  font-size: clamp(13px, 0.95vw, 17px);
+  font-size: clamp(14px, 0.95vw, 17px);
+  line-height: 1.35;
+}
+
+.scan-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(14px, 0.95vw, 17px);
+  line-height: 1.35;
+}
+
+.settings-footer {
+  position: sticky;
+  bottom: -1px;
+  z-index: 2;
+  padding-top: 2px;
+  background: linear-gradient(180deg, transparent, #0f1115 24%);
+}
+
+.settings-footer p {
+  margin: 0;
+  color: var(--quiet);
+  font-size: clamp(14px, 0.95vw, 17px);
+}
+
+.setting-done {
+  min-width: 132px;
+  min-height: 48px;
+  padding: 0 1.2em;
+  border: 1.5px solid rgba(244, 241, 234, 0.32);
+  border-radius: 12px;
+  font-family: var(--display);
+  font-size: clamp(17px, 1.15vw, 21px);
+  font-weight: 700;
+}
+
+.setting-done.is-focused {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 40%, transparent);
+}
+
+@media (max-width: 900px) {
+  .setting {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .setting-copy p {
+    max-width: 60ch;
+  }
+}
+
+@media (max-width: 620px) {
+  .settings {
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  .theme-switch {
+    grid-template-columns: 1fr;
+  }
+
+  .theme-option {
+    min-height: 64px;
+  }
+
+  .settings-count {
+    display: none;
+  }
+
+  .settings-footer {
+    align-items: flex-end;
+  }
 }
 
 .art-picker {
@@ -855,6 +1106,10 @@ html[data-theme="skeu"] .wordmark {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
+html[data-theme="skeu"] .preview-flag {
+  color: #5a4b3c;
+}
+
 html[data-theme="skeu"] .led {
   background: radial-gradient(circle at 35% 30%, #ffe7bc, #e07a28 58%, #8a3414);
   box-shadow:
@@ -1004,6 +1259,31 @@ html[data-theme="skeu"] .setting.is-focused .theme-switch {
   outline-color: #f0d48a;
 }
 
+html[data-theme="skeu"] .settings,
+html[data-theme="famicom"] .settings {
+  max-width: 1120px;
+}
+
+html[data-theme="skeu"] .settings-footer {
+  background: linear-gradient(180deg, transparent, #10160e 24%);
+}
+
+html[data-theme="skeu"] .theme-option-detail {
+  color: #50483c;
+}
+
+html[data-theme="skeu"] .theme-check {
+  color: #76531b;
+}
+
+html[data-theme="skeu"] .theme-option.is-on .theme-option-detail {
+  color: #c5d7ae;
+}
+
+html[data-theme="skeu"] .theme-option.is-on .theme-check {
+  color: #f0d48a;
+}
+
 html[data-theme="skeu"] .hints {
   color: #f6efe4;
 }
@@ -1015,4 +1295,322 @@ html[data-theme="skeu"] .toast {
   box-shadow:
     0 8px 0 rgba(62, 36, 16, 0.18),
     0 16px 22px rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme="famicom"],
+html[data-theme="famicom"] body {
+  background: #48312d;
+  color: #4a302d;
+}
+
+html[data-theme="famicom"] {
+  --paper: #49322e;
+  --muted: #664944;
+  --quiet: #80645b;
+  --signal: #d84136;
+}
+
+html[data-theme="famicom"] .shell {
+  border: 16px solid #e1d5bf;
+  border-radius: 34px;
+  background:
+    linear-gradient(90deg, transparent 0 8%, rgba(255, 255, 255, 0.16) 8.2% 8.5%, transparent 8.7%),
+    radial-gradient(90% 45% at 50% 0%, rgba(255, 255, 255, 0.72), transparent 68%),
+    linear-gradient(180deg, #d9c9aa 0%, #cbb895 56%, #b8a17e 100%);
+  box-shadow:
+    inset 0 2px 0 #fff8e9,
+    inset 0 -6px 12px rgba(95, 60, 43, 0.24),
+    0 0 0 3px #7c6254,
+    0 22px 40px rgba(0, 0, 0, 0.38);
+}
+
+html[data-theme="famicom"] .glow {
+  opacity: 0.12;
+  mix-blend-mode: multiply;
+}
+
+html[data-theme="famicom"] .brand,
+html[data-theme="famicom"] .menu-button,
+html[data-theme="famicom"] .theme-option,
+html[data-theme="famicom"] .setting-done,
+html[data-theme="famicom"] kbd {
+  color: #fff4df;
+  background: linear-gradient(180deg, #ed6250 0%, #c82f2d 56%, #a82225 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 4px rgba(91, 20, 22, 0.3),
+    0 4px 0 #762b2b,
+    0 7px 10px rgba(69, 35, 29, 0.18);
+}
+
+html[data-theme="famicom"] .brand {
+  padding: 0.28em 0.85em 0.22em;
+  border-radius: 999px;
+}
+
+html[data-theme="famicom"] .wordmark {
+  color: #fff4df;
+  text-shadow: 0 1px 2px rgba(89, 27, 28, 0.45);
+}
+
+html[data-theme="famicom"] .preview-flag {
+  color: #f8d7c8;
+}
+
+html[data-theme="famicom"] .led {
+  background: radial-gradient(circle at 35% 28%, #fff4bd, #ff5644 52%, #8f1822 100%);
+  box-shadow:
+    inset 0 -2px 3px rgba(70, 12, 16, 0.48),
+    0 0 11px rgba(231, 54, 42, 0.72);
+}
+
+html[data-theme="famicom"] .clock {
+  padding: 0.18em 0.55em 0.12em;
+  border: 2px solid #7f6557;
+  border-radius: 9px;
+  color: #dfd89d;
+  background: linear-gradient(180deg, #3b4034, #262a24);
+  box-shadow:
+    inset 0 4px 8px rgba(0, 0, 0, 0.58),
+    0 2px 0 rgba(255, 255, 255, 0.6);
+  text-shadow: 0 0 7px rgba(220, 213, 147, 0.38);
+}
+
+html[data-theme="famicom"] .menu-button {
+  border: 0;
+  letter-spacing: 0.08em;
+}
+
+html[data-theme="famicom"] .menu-button.is-open {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 4px 7px rgba(83, 18, 23, 0.38),
+    0 1px 0 #762b2b;
+}
+
+html[data-theme="famicom"] .hero-copy,
+html[data-theme="famicom"] .settings {
+  max-width: min(920px, 100%);
+  padding: 0.85em 1.15em 1em;
+  border: 2px solid rgba(111, 77, 60, 0.32);
+  border-radius: 20px;
+  color: #49312d;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.68), transparent 24%),
+    linear-gradient(180deg, #efe4cf, #d8c7a8);
+  box-shadow:
+    inset 0 2px 0 #fff9eb,
+    inset 0 -4px 7px rgba(101, 67, 48, 0.16),
+    0 7px 0 rgba(105, 75, 58, 0.45),
+    0 14px 22px rgba(47, 28, 24, 0.2);
+}
+
+html[data-theme="famicom"] .settings {
+  max-width: 1120px;
+}
+
+html[data-theme="famicom"] .settings-footer {
+  background: linear-gradient(180deg, transparent, #d8c7a8 24%);
+}
+
+html[data-theme="famicom"] .hero h1,
+html[data-theme="famicom"] .settings h1,
+html[data-theme="famicom"] .blurb,
+html[data-theme="famicom"] .status,
+html[data-theme="famicom"] .setting-copy h2,
+html[data-theme="famicom"] .setting-copy p {
+  color: #49312d;
+}
+
+html[data-theme="famicom"] .hero h1 {
+  font-size: clamp(52px, 5.4vw, 92px);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.62);
+}
+
+html[data-theme="famicom"] .settings h1 {
+  font-size: clamp(42px, 4.2vw, 72px);
+}
+
+html[data-theme="famicom"] .eyebrow {
+  color: #b42d2b;
+}
+
+html[data-theme="famicom"] .status,
+html[data-theme="famicom"] .setting-copy p {
+  color: #74584c;
+}
+
+html[data-theme="famicom"] .setting {
+  border-top-color: rgba(92, 61, 49, 0.24);
+}
+
+html[data-theme="famicom"] .card {
+  overflow: hidden;
+  border: 2px solid #8e7963;
+  border-radius: 18px 18px 26px 26px;
+  color: #49312d;
+  opacity: 1;
+  transform: translateY(8px) scale(0.96);
+  background: linear-gradient(180deg, #f1e7d4, #cbbda5);
+  box-shadow:
+    inset 0 2px 0 #fff9ec,
+    inset 0 -9px 13px rgba(78, 53, 40, 0.16),
+    0 7px 0 #88735f,
+    0 14px 18px rgba(54, 36, 30, 0.24);
+}
+
+html[data-theme="famicom"] .card::before {
+  position: absolute;
+  top: 0;
+  right: 20%;
+  left: 20%;
+  height: 10px;
+  border-radius: 0 0 5px 5px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(108, 87, 70, 0.44) 0 3px,
+    rgba(255, 250, 239, 0.62) 3px 6px
+  );
+  box-shadow: 0 2px 2px rgba(80, 54, 41, 0.24);
+  content: "";
+}
+
+html[data-theme="famicom"] .card.is-focused {
+  transform: translateY(-14px) scale(1.04);
+  box-shadow:
+    inset 0 2px 0 #fff9ec,
+    inset 0 -9px 13px rgba(78, 53, 40, 0.16),
+    0 0 0 4px #c93130,
+    0 12px 0 #88735f,
+    0 25px 22px rgba(54, 36, 30, 0.3);
+}
+
+html[data-theme="famicom"] .card-copy {
+  right: 14px;
+  bottom: 14px;
+  left: 14px;
+  padding: 12px 14px 10px;
+  border: 2px solid rgba(91, 61, 47, 0.3);
+  border-radius: 10px;
+  color: var(--ink, #49312d);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5), transparent 45%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 86%, white),
+      color-mix(in srgb, var(--accent) 72%, #c6b59a)
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 2px 3px rgba(70, 47, 36, 0.16);
+}
+
+html[data-theme="famicom"] .card.has-art .card-copy {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 64px 22px 18px;
+  border: 0;
+  border-radius: 0;
+  color: #fffaf3;
+  background: linear-gradient(180deg, transparent, rgba(6, 8, 10, 0.84));
+  box-shadow: none;
+}
+
+html[data-theme="famicom"] .card-pill {
+  color: #5c3933;
+  border-color: #8b6e5e;
+  background: linear-gradient(180deg, #f8efdf, #cdbd9e);
+  box-shadow:
+    inset 0 1px 0 #fff9eb,
+    0 2px 0 rgba(89, 63, 48, 0.28);
+}
+
+html[data-theme="famicom"] .card.has-art .card-pill {
+  color: #fffaf3;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme="famicom"] .card-mark {
+  color: rgba(102, 75, 58, 0.12);
+}
+
+html[data-theme="famicom"] .card.is-add {
+  color: #5a3a33;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 10px, rgba(111, 85, 65, 0.08) 10px 12px),
+    linear-gradient(180deg, #e8ddc7, #c5b394);
+}
+
+html[data-theme="famicom"] .card.is-add.is-focused {
+  box-shadow:
+    inset 0 2px 0 #fff9ec,
+    0 0 0 4px #c93130,
+    0 12px 0 #88735f,
+    0 25px 22px rgba(54, 36, 30, 0.3);
+}
+
+html[data-theme="famicom"] .theme-option,
+html[data-theme="famicom"] .setting-done,
+html[data-theme="famicom"] kbd {
+  border: 0;
+  border-radius: 14px;
+}
+
+html[data-theme="famicom"] .theme-option.is-on,
+html[data-theme="famicom"] .setting-done.is-focused {
+  color: #fff4df;
+  background: linear-gradient(180deg, #5a3c37, #382825);
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 4px 8px rgba(0, 0, 0, 0.38),
+    0 0 0 3px #f0c47f;
+}
+
+html[data-theme="famicom"] .setting.is-focused .theme-switch {
+  outline-color: #c93130;
+}
+
+html[data-theme="famicom"] .theme-option-detail {
+  color: #fff0df;
+}
+
+html[data-theme="famicom"] .theme-check {
+  color: #fff0c5;
+}
+
+html[data-theme="famicom"] .theme-option.is-on .theme-option-detail {
+  color: #f5dbc5;
+}
+
+html[data-theme="famicom"] .theme-option.is-on .theme-check {
+  color: #ffc880;
+}
+
+html[data-theme="famicom"] .hints {
+  color: #4d3430;
+}
+
+html[data-theme="famicom"] kbd {
+  min-width: 1.8em;
+  color: #fff4df;
+  background: linear-gradient(180deg, #534641, #302a28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 0 #201c1a;
+}
+
+html[data-theme="famicom"] .key-field input {
+  border-color: rgba(91, 61, 47, 0.38);
+  color: #49312d;
+  background: rgba(255, 250, 239, 0.62);
+}
+
+html[data-theme="famicom"] .toast {
+  color: #fff4df;
+  border: 1px solid #8f302c;
+  background: linear-gradient(180deg, #d74b3d, #a92828);
+  box-shadow:
+    0 5px 0 #742522,
+    0 14px 22px rgba(47, 28, 24, 0.28);
 }
