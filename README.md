@@ -45,6 +45,7 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
+- **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
 - **Uninstall from the couch** — removes GOG, Steam, Epic, and registered Windows games with a confirmation dialog that defaults to Cancel. GOG and Windows uninstallers use their quiet mode, so no keyboard-only wizard appears.
@@ -182,12 +183,13 @@ The API key is stored locally in `state.json` and is never sent back to the inte
 
 Open Settings with the header button, **↑** on the shelf, or gamepad **Start**.
 
-- Switch between **Night** and **Physical**.
+- Switch between **Night**, **Physical**, and **Famicom**.
+- Choose **English** or **Tiếng Việt**; the interface language applies immediately and is saved on this device.
 - Toggle **Cover labels** to hide game names and developers on cards with cover art. The selected game's title remains visible in the hero.
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
-- The theme is applied immediately and saved to the local state file.
+- The theme and language are applied immediately and saved to the local state file.
 - The cover-label preference is saved on this device.
 
 ### Fullscreen

@@ -836,6 +836,18 @@ kbd {
   min-width: 0;
 }
 
+.language-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.language-option.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, rgba(0, 0, 0, 0.15));
+  box-shadow: inset 0 0 0 1px var(--signal);
+}
+
 .theme-option {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
-import type { ThemeName } from "./types";
+import { translate } from "./i18n";
+import type { Language, ThemeName } from "./types";
 
 type SettingsProps = {
   theme: ThemeName;
+  language: Language;
   hideCoverLabels: boolean;
   row: number;
   sgdbConfigured: boolean;
   onTheme: (theme: ThemeName) => void;
+  onLanguage: (language: Language) => void;
   onHideCoverLabels: (hide: boolean) => void;
   onRow: (row: number) => void;
   onClose: () => void;
@@ -15,24 +18,20 @@ type SettingsProps = {
   onScan: () => Promise<number>;
 };
 
-const THEMES: { id: ThemeName; label: string; detail: string }[] = [
-  { id: "night", label: "Night", detail: "Dark and easy on the eyes" },
-  { id: "skeu", label: "Physical", detail: "Wood, metal, and CRT" },
-  { id: "famicom", label: "Famicom", detail: "Warm plastic and red controls" },
+const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: "nightDetail" | "physicalDetail" | "famicomDetail" }[] = [
+  { id: "night", label: "night", detail: "nightDetail" },
+  { id: "skeu", label: "physical", detail: "physicalDetail" },
+  { id: "famicom", label: "famicom", detail: "famicomDetail" },
 ];
-
-const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
-  night: "A dark shelf, designed for relaxed viewing from the couch.",
-  skeu: "A tactile wood-and-metal console with a glowing CRT display.",
-  famicom: "Warm molded plastic, red controls, and cartridge-era details.",
-};
 
 export default function Settings({
   theme,
+  language,
   hideCoverLabels,
   row,
   sgdbConfigured,
   onTheme,
+  onLanguage,
   onHideCoverLabels,
   onRow,
   onClose,
@@ -40,6 +39,8 @@ export default function Settings({
   onClearKey,
   onScan,
 }: SettingsProps) {
+  const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
+    translate(language, key, values);
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -78,10 +79,12 @@ export default function Settings({
       const added = await onScan();
       setScanMessage(
         added > 0
-          ? `Scan complete. Added ${added} game${added === 1 ? "" : "s"}.`
+          ? added === 1
+            ? t("scanCompleteAddedOne")
+            : t("scanCompleteAddedMany", { count: added })
           : added === 0
-            ? "Scan complete. No new games found."
-            : "Scan finished. See the notification for details.",
+            ? t("scanCompleteNone")
+            : t("scanFinishedNotification"),
       );
     } finally {
       setScanning(false);
@@ -97,14 +100,14 @@ export default function Settings({
     >
       <header className="settings-head">
         <div>
-          <p className="eyebrow">Device</p>
-          <h1 id="settings-title">Settings</h1>
+          <p className="eyebrow">{t("settingsEyebrow")}</p>
+          <h1 id="settings-title">{t("settingsTitle")}</h1>
           <p id="settings-intro" className="settings-intro">
-            Personalize your shelf and manage installed games.
+            {t("settingsIntro")}
           </p>
         </div>
-        <span className="settings-count" aria-label="Four settings">
-          04
+        <span className="settings-count" aria-label={t("settingCount")}>
+          05
         </span>
       </header>
 
@@ -119,8 +122,10 @@ export default function Settings({
               01
             </span>
             <div>
-              <h2 id="appearance-title">Appearance</h2>
-              <p id="appearance-description">{THEME_DESCRIPTIONS[theme]}</p>
+              <h2 id="appearance-title">{t("appearance")}</h2>
+              <p id="appearance-description">
+                {t(theme === "night" ? "themeNightDescription" : theme === "skeu" ? "themePhysicalDescription" : "themeFamicomDescription")}
+              </p>
             </div>
           </div>
           <div
@@ -147,11 +152,11 @@ export default function Settings({
               >
                 <span className={`theme-swatch theme-swatch-${option.id}`} aria-hidden="true" />
                 <span className="theme-option-copy">
-                  <span className="theme-option-title">{option.label}</span>
-                  <span className="theme-option-detail">{option.detail}</span>
+                  <span className="theme-option-title">{t(option.label)}</span>
+                  <span className="theme-option-detail">{t(option.detail)}</span>
                 </span>
                 <span className="theme-check" aria-hidden="true">
-                  {theme === option.id ? "Selected" : ""}
+                  {theme === option.id ? t("selected") : ""}
                 </span>
               </button>
             ))}
@@ -159,44 +164,79 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 1 ? "setting setting-key is-focused" : "setting setting-key"}
+          className={row === 1 ? "setting setting-language is-focused" : "setting setting-language"}
+          aria-labelledby="language-title"
+          aria-describedby="language-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">02</span>
+            <div>
+              <h2 id="language-title">{t("language")}</h2>
+              <p id="language-description">{t("languageDescription")}</p>
+            </div>
+          </div>
+          <div className="language-switch" role="radiogroup" aria-labelledby="language-title">
+            {(["en", "vi"] as const).map((option) => (
+              <button
+                id={`language-${option}`}
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={language === option}
+                tabIndex={language === option ? 0 : -1}
+                className={language === option ? "key-button language-option is-on" : "key-button language-option"}
+                onFocus={() => onRow(1)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRow(1);
+                  onLanguage(option);
+                }}
+              >
+                {option === "en" ? t("english") : t("vietnamese")}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section
+          className={row === 2 ? "setting setting-key is-focused" : "setting setting-key"}
           aria-labelledby="steamgriddb-title"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              02
+              03
             </span>
             <div>
               <h2 id="steamgriddb-title">SteamGridDB</h2>
               <p>
                 {sgdbConfigured
-                  ? "Your key is saved on this device. Cover search is ready."
-                  : "Optional: add your personal API key to search for game cover art."}
+                  ? t("keySavedReady")
+                  : t("keyOptional")}
               </p>
             </div>
           </div>
           <div className="setting-content">
             <form
               className="key-form"
-              aria-label="SteamGridDB API key"
+              aria-label={t("apiKey")}
               onSubmit={(event) => {
                 event.preventDefault();
-                onRow(1);
+                onRow(2);
                 void save();
               }}
             >
               <label className="key-field">
-                <span>SteamGridDB API key</span>
+                <span>{t("apiKey")}</span>
                 <input
                   id="sgdb-key"
                   type="password"
                   value={keyDraft}
-                  placeholder={sgdbConfigured ? "Paste a new key to replace the saved key" : "Paste your key"}
+                  placeholder={sgdbConfigured ? t("replaceSavedKey") : t("pasteKey")}
                   autoComplete="off"
                   spellCheck={false}
                   aria-describedby="sgdb-help"
                   onChange={(event) => setKeyDraft(event.target.value)}
-                  onFocus={() => onRow(1)}
+                  onFocus={() => onRow(2)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
@@ -210,47 +250,46 @@ export default function Settings({
                   type="submit"
                   className="key-button"
                   disabled={busy || !keyDraft.trim()}
-                  onFocus={() => onRow(1)}
+                  onFocus={() => onRow(2)}
                 >
-                  {busy ? "Saving…" : sgdbConfigured ? "Replace key" : "Save key"}
+                  {busy ? t("saving") : sgdbConfigured ? t("replaceKey") : t("saveKey")}
                 </button>
                 {sgdbConfigured && (
                   <button
                     type="button"
                     className="key-button is-quiet"
                     disabled={busy}
-                    onFocus={() => onRow(1)}
+                    onFocus={() => onRow(2)}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onRow(1);
+                      onRow(2);
                       void clear();
                     }}
                   >
-                    Remove key
+                    {t("removeKey")}
                   </button>
                 )}
               </div>
             </form>
             <p id="sgdb-help" className="key-help">
-              Stored locally and never returned to the interface. Get a key at steamgriddb.com/profile/preferences;
-              access is opt-in and for personal, non-commercial use.
+              {t("storedLocallyKeyHelp")}
             </p>
           </div>
         </section>
 
         <section
-          className={row === 2 ? "setting setting-labels is-focused" : "setting setting-labels"}
+          className={row === 3 ? "setting setting-labels is-focused" : "setting setting-labels"}
           aria-labelledby="cover-labels-title"
           aria-describedby="cover-labels-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              03
+              04
             </span>
             <div>
-              <h2 id="cover-labels-title">Cover labels</h2>
+              <h2 id="cover-labels-title">{t("coverLabels")}</h2>
               <p id="cover-labels-description">
-                Hide game names and developers on cards that have cover art.
+                {t("coverLabelsDescription")}
               </p>
             </div>
           </div>
@@ -263,32 +302,32 @@ export default function Settings({
               aria-checked={hideCoverLabels}
               aria-labelledby="cover-labels-title"
               aria-describedby="cover-labels-description"
-              onFocus={() => onRow(2)}
+              onFocus={() => onRow(3)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(2);
+                onRow(3);
                 onHideCoverLabels(!hideCoverLabels);
               }}
             >
               <span className="preference-toggle-indicator" aria-hidden="true" />
-              <span>{hideCoverLabels ? "Labels hidden" : "Labels visible"}</span>
+              <span>{hideCoverLabels ? t("labelsHidden") : t("labelsVisible")}</span>
             </button>
           </div>
         </section>
 
         <section
-          className={row === 3 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          className={row === 4 ? "setting setting-scan is-focused" : "setting setting-scan"}
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              04
+              05
             </span>
             <div>
-              <h2 id="launchers-title">Installed launchers</h2>
+              <h2 id="launchers-title">{t("installedLaunchers")}</h2>
               <p id="launchers-description">
-                Check Steam, Epic Games, and GOG for newly installed titles.
+                {t("launchersDescription")}
               </p>
             </div>
           </div>
@@ -300,35 +339,35 @@ export default function Settings({
               disabled={scanning}
               aria-busy={scanning}
               aria-describedby="launchers-description scan-status"
-              onFocus={() => onRow(3)}
+              onFocus={() => onRow(4)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(3);
+                onRow(4);
                 void scan();
               }}
             >
-              {scanning ? "Scanning…" : "Scan now"}
+              {scanning ? t("scanning") : t("scanNow")}
             </button>
             <p id="scan-status" className="scan-status" role="status" aria-live="polite">
-              {scanning ? "Scanning installed launchers…" : scanMessage}
+              {scanning ? t("scanningLaunchers") : scanMessage}
             </p>
           </div>
         </section>
       </div>
 
       <footer className="settings-footer">
-        <p>Changes are saved on this device.</p>
+        <p>{t("changesSaved")}</p>
         <button
           id="settings-done"
           type="button"
-          className={row === 4 ? "setting-done is-focused" : "setting-done"}
-          onFocus={() => onRow(4)}
+          className={row === 5 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(5)}
           onClick={(event) => {
             event.stopPropagation();
             onClose();
           }}
         >
-          Done
+          {t("done")}
         </button>
       </footer>
     </section>

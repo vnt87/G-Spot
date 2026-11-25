@@ -5,6 +5,7 @@ import type {
   ArtSearch,
   Game,
   GameDraft,
+  Language,
   Shelf,
   ThemeName,
   UninstallOutcome,
@@ -15,9 +16,14 @@ let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
 let previewHideCoverLabels = false;
+let previewLanguage: Language = "en";
 
 export function asTheme(value: string | null | undefined): ThemeName {
   return value === "skeu" || value === "famicom" ? value : "night";
+}
+
+export function asLanguage(value: string | null | undefined): Language {
+  return value === "vi" ? "vi" : "en";
 }
 
 export function isDesktop(): boolean {
@@ -38,10 +44,11 @@ export async function loadShelf(): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      language: previewLanguage,
     };
   }
   const shelf = await invoke<Shelf>("load_shelf");
-  return { ...shelf, theme: asTheme(shelf.theme) };
+  return { ...shelf, theme: asTheme(shelf.theme), language: asLanguage(shelf.language) };
 }
 
 export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
@@ -59,10 +66,11 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      language: previewLanguage,
     };
   }
   const shelf = await invoke<Shelf>("save_shelf", { games });
-  return { ...shelf, theme: asTheme(shelf.theme) };
+  return { ...shelf, theme: asTheme(shelf.theme), language: asLanguage(shelf.language) };
 }
 
 export async function scanInstalledGames(): Promise<GameDraft[]> {
@@ -84,6 +92,14 @@ export async function saveHideCoverLabels(hide: boolean): Promise<void> {
     return;
   }
   await invoke("set_hide_cover_labels", { hide });
+}
+
+export async function saveLanguage(language: Language): Promise<void> {
+  if (!isDesktop()) {
+    previewLanguage = language;
+    return;
+  }
+  await invoke("set_language", { language });
 }
 
 export async function rememberGame(id: string): Promise<void> {

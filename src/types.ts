@@ -12,12 +12,14 @@ export type Game = {
 };
 
 export type ThemeName = "night" | "skeu" | "famicom";
+export type Language = "en" | "vi";
 
 export type Shelf = {
   games: Game[];
   lastId: string | null;
   theme: ThemeName;
   hideCoverLabels: boolean;
+  language: Language;
 };
 
 export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit" | "dlcCount">;

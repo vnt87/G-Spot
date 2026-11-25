@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Settings from "./Settings";
+import { localizedError, translate, type TranslationKey } from "./i18n";
 import {
   applyArtwork,
   autoArtwork,
@@ -13,6 +14,7 @@ import {
   rememberGame,
   saveShelf,
   saveHideCoverLabels,
+  saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
   scanInstalledGames,
@@ -22,7 +24,7 @@ import {
   uninstallGame,
   uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, Game, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, Game, Language, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
 
 const ADD_ACCENT = "#F0B429";
@@ -44,16 +46,16 @@ type ControllerInfo = {
   battery: string;
 };
 
-function controllerInfo(pad: Gamepad): ControllerInfo {
+function controllerInfo(pad: Gamepad, language: Language): ControllerInfo {
   const battery = (pad as Gamepad & { battery?: { level?: number; charging?: boolean } }).battery;
   const level = battery?.level;
   const batteryText = typeof level === "number" && Number.isFinite(level) && level >= 0 && level <= 1
-    ? `${Math.round(level * 100)}%${battery?.charging ? " · charging" : ""}`
-    : "Not available";
+    ? `${Math.round(level * 100)}%${battery?.charging ? ` · ${translate(language, "charging")}` : ""}`
+    : translate(language, "notAvailable");
   return {
     index: pad.index,
-    name: pad.id.trim() || "Unknown controller",
-    mapping: pad.mapping === "standard" ? "Standard" : pad.mapping || "Unspecified",
+    name: pad.id.trim() || translate(language, "unknownController"),
+    mapping: pad.mapping === "standard" ? translate(language, "standard") : pad.mapping || translate(language, "unspecified"),
     battery: batteryText,
   };
 }
@@ -72,11 +74,20 @@ function markFor(title: string): string {
   return Array.from(title)[0] ?? "•";
 }
 
-function messageFor(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function messageFor(error: unknown, preferredLanguage?: Language): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const language =
+    preferredLanguage ??
+    (typeof document !== "undefined" && document.documentElement.lang === "vi" ? "vi" : "en");
+  return localizedError(language, message);
 }
 
-function Clock() {
+function localizedCredit(credit: string, language: Language): string {
+  const author = /^Art by (.+) · SteamGridDB$/.exec(credit)?.[1];
+  return author ? translate(language, "artBy", { author }) : credit;
+}
+
+function Clock({ language }: { language: Language }) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -86,7 +97,7 @@ function Clock() {
 
   return (
     <time dateTime={now.toISOString()} className="clock">
-      {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+      {now.toLocaleTimeString(language === "vi" ? "vi-VN" : "en-US", { hour: "numeric", minute: "2-digit" })}
     </time>
   );
 }
@@ -127,6 +138,7 @@ export default function App() {
   const [starting, setStarting] = useState(false);
   const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
   const [theme, setTheme] = useState<ThemeName>("night");
+  const [language, setLanguage] = useState<Language>("en");
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
@@ -168,6 +180,7 @@ export default function App() {
   const activateRef = useRef<() => void>(() => {});
   const screenRef = useRef(screen);
   const themeRef = useRef(theme);
+  const languageRef = useRef(language);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
@@ -180,6 +193,7 @@ export default function App() {
   indexRef.current = index;
   screenRef.current = screen;
   themeRef.current = theme;
+  languageRef.current = language;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
   uninstallPlanRef.current = uninstallPlan;
@@ -227,10 +241,15 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
 
+  const t = useCallback(
+    (key: TranslationKey, values?: Record<string, string | number>) =>
+      translate(languageRef.current, key, values),
+    [],
+  );
   const confirmExit = useCallback(async () => {
     if (!isDesktop()) {
       cancelExit();
-      showToast("Exit is available in the desktop app.");
+      showToast(t("exitDesktopOnly"));
       return;
     }
     try {
@@ -341,7 +360,7 @@ export default function App() {
       uninstallOpenRef.current = false;
       uninstallGameIdRef.current = null;
       setUninstallOpen(false);
-      showToast(outcome.message);
+        showToast(t("uninstalledToast", { title: plan.title }));
     } catch (error: unknown) {
       const message = messageFor(error);
       uninstallErrorRef.current = message;
@@ -378,14 +397,14 @@ export default function App() {
           failed = true;
         }
       }
-      if (failed) showToast("Some automatic cover searches failed. You can choose cover art manually.");
+      if (failed) showToast(t("autoArtworkFailed"));
     });
   }, [desktop, showToast]);
 
   const scanLaunchers = useCallback(
     async (notifyWhenEmpty = true): Promise<number> => {
       if (!desktop) {
-        if (notifyWhenEmpty) showToast("Launcher scanning runs in the desktop app.");
+        if (notifyWhenEmpty) showToast(t("scanDesktopOnly"));
         return 0;
       }
       if (scanPromise.current) return scanPromise.current;
@@ -404,7 +423,7 @@ export default function App() {
         );
 
         if (additions.length === 0) {
-          if (notifyWhenEmpty) showToast("No new Steam, Epic, or GOG games found.");
+          if (notifyWhenEmpty) showToast(t("noNewGames"));
           return 0;
         }
 
@@ -412,7 +431,11 @@ export default function App() {
         const shelf = await saveShelf([...currentGames.map(toDraft), ...additions]);
         applyShelf(shelf.games, selectedId);
         queueAutomaticArtwork(additions.map((game) => game.id));
-        showToast(`Added ${additions.length} new game${additions.length === 1 ? "" : "s"} from your launchers.`);
+        showToast(
+          additions.length === 1
+            ? t("addedOneGame")
+            : t("addedManyGames", { count: additions.length }),
+        );
         return additions.length;
       })();
 
@@ -438,6 +461,8 @@ export default function App() {
         setGames(shelf.games);
         setTheme(shelf.theme);
         setHideCoverLabels(shelf.hideCoverLabels);
+        languageRef.current = shelf.language;
+        setLanguage(shelf.language);
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
         setIndex(found >= 0 ? found : 0);
         setLoaded(true);
@@ -501,7 +526,8 @@ export default function App() {
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.lang = language === "vi" ? "vi" : "en";
+  }, [theme, language]);
 
   useEffect(() => {
     if (screen === "settings") {
@@ -551,6 +577,20 @@ export default function App() {
     [showToast],
   );
 
+  const applyLanguage = useCallback(
+    (next: Language) => {
+      const previous = languageRef.current;
+      languageRef.current = next;
+      setLanguage(next);
+      void saveLanguage(next).catch((error: unknown) => {
+        languageRef.current = previous;
+        setLanguage(previous);
+        showToast(messageFor(error, previous));
+      });
+    },
+    [showToast],
+  );
+
   const nudgeTheme = useCallback(
     (delta: number) => {
       const order: ThemeName[] = ["night", "skeu", "famicom"];
@@ -562,6 +602,15 @@ export default function App() {
     [applyTheme],
   );
 
+  const nudgeLanguage = useCallback(
+    () => {
+      const next: Language = languageRef.current === "en" ? "vi" : "en";
+      document.getElementById(`language-${next}`)?.focus({ preventScroll: true });
+      applyLanguage(next);
+    },
+    [applyLanguage],
+  );
+
   const focusSettingsRow = useCallback((row: number) => {
     rowRef.current = row;
     setSettingsRow(row);
@@ -569,12 +618,14 @@ export default function App() {
       row === 0
         ? `theme-${themeRef.current}`
         : row === 1
-          ? "sgdb-key"
+          ? `language-${languageRef.current}`
           : row === 2
-            ? "hide-cover-labels"
+            ? "sgdb-key"
             : row === 3
-              ? "scan-launchers"
-              : "settings-done";
+              ? "hide-cover-labels"
+              : row === 4
+                ? "scan-launchers"
+                : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -583,7 +634,7 @@ export default function App() {
       try {
         const configured = await saveSteamGridDbKey(key);
         setSgdbConfigured(configured);
-        showToast(configured ? "SteamGridDB key saved." : "SteamGridDB key removed.");
+        showToast(configured ? t("keySaved") : t("keyRemoved"));
         return configured;
       } catch (error: unknown) {
         showToast(messageFor(error));
@@ -597,7 +648,7 @@ export default function App() {
     try {
       const configured = await saveSteamGridDbKey(null);
       setSgdbConfigured(configured);
-      showToast("SteamGridDB key removed.");
+      showToast(t("keyRemoved"));
       return configured;
     } catch (error: unknown) {
       showToast(messageFor(error));
@@ -632,7 +683,7 @@ export default function App() {
       if (!desktop) {
         const added = {
           id: crypto.randomUUID(),
-          title: "New game",
+          title: t("newGame"),
           developer: "",
           blurb: "",
           exe: "",
@@ -658,7 +709,7 @@ export default function App() {
     }
 
     if (!desktop) {
-      showToast("Browser preview. Run the desktop app to link and launch games.");
+      showToast(t("previewLinkLaunch"));
       return;
     }
 
@@ -695,7 +746,7 @@ export default function App() {
     if (!game || uninstallOpenRef.current) return;
     autoArtworkSkipped.current.add(game.id);
     if (!desktop) {
-      showToast("Cover art search runs in the desktop app.");
+      showToast(t("previewArtwork"));
       return;
     }
 
@@ -775,7 +826,7 @@ export default function App() {
         return next;
       });
       setPicker(null);
-      showToast("Cover art saved.");
+      showToast(t("artSaved"));
     } catch (error: unknown) {
       setPicker((active) => (active ? { ...active, loading: false, error: messageFor(error) } : active));
     }
@@ -796,7 +847,7 @@ export default function App() {
         return next;
       });
       setPicker(null);
-      showToast("Cover art removed.");
+      showToast(t("artRemoved"));
     } catch (error: unknown) {
       setPicker((active) => (active ? { ...active, loading: false, error: messageFor(error) } : active));
     }
@@ -895,7 +946,7 @@ export default function App() {
           focusSettingsRow(
             event.key === "ArrowUp"
               ? Math.max(0, rowRef.current - 1)
-              : Math.min(4, rowRef.current + 1),
+              : Math.min(5, rowRef.current + 1),
           );
         }
         return;
@@ -913,18 +964,20 @@ export default function App() {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
+          else if (rowRef.current === 1) nudgeLanguage();
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(4, rowRef.current + 1));
+          chooseRow(Math.min(5, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
-          else if (rowRef.current === 1) document.getElementById("sgdb-key")?.focus();
-          else if (rowRef.current === 2) document.getElementById("hide-cover-labels")?.click();
-          else if (rowRef.current === 3) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 1) nudgeLanguage();
+          else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
+          else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
+          else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -961,7 +1014,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1015,7 +1068,7 @@ export default function App() {
           if (!pad) continue;
           if (!pad.connected) continue;
           connected = true;
-          availableControllers.push(controllerInfo(pad));
+            availableControllers.push(controllerInfo(pad, languageRef.current));
           left = left || Boolean(pad.buttons[14]?.pressed) || pad.axes[0] < -0.55;
           right = right || Boolean(pad.buttons[15]?.pressed) || pad.axes[0] > 0.55;
           up = up || Boolean(pad.buttons[12]?.pressed) || pad.axes[1] < -0.55;
@@ -1068,21 +1121,23 @@ export default function App() {
         } else if (screenRef.current === "settings") {
           held.clear();
           if (buttonX && !previousX) openControllerDetails();
-          if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
-          if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
+            if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
+            if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
+            if ((left && !previousLeft || right && !previousRight) && rowRef.current === 1) nudgeLanguage();
           if (up && !previousUp) {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(4, rowRef.current + 1));
+            focusSettingsRow(Math.min(5, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
           if (buttonA && !previousA) {
             if (rowRef.current === 0) nudgeTheme(1);
-            else if (rowRef.current === 1) document.getElementById("sgdb-key")?.focus();
-            else if (rowRef.current === 2) document.getElementById("hide-cover-labels")?.click();
-            else if (rowRef.current === 3) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 1) nudgeLanguage();
+            else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
+            else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
+            else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
             else closeSettings();
           }
         } else {
@@ -1129,7 +1184,7 @@ export default function App() {
 
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -1155,10 +1210,16 @@ export default function App() {
 
   const selected = games[index];
   const adding = !selected;
-  const title = selected?.title ?? "Add a game";
+  const title = selected?.title ?? t("addGame");
   const accent = selected?.accent ?? ADD_ACCENT;
-  const actionLabel = starting ? "Starting" : selected ? (selected.ready ? "Play" : "Link a program") : "Add";
-  const statusLabel = !selected ? "Pick an .exe or a shortcut" : selected.ready ? "On this PC" : selected.exe ? "Program missing" : "Not linked yet";
+  const actionLabel = starting ? t("starting") : selected ? (selected.ready ? t("play") : t("linkProgram")) : t("add");
+  const statusLabel = !selected
+    ? t("pickProgram")
+    : selected.ready
+      ? t("onThisPc")
+      : selected.exe
+        ? t("programMissing")
+        : t("notLinked");
 
   const settingsOpen = screen === "settings";
   const pickerGame = picker ? games.find((game) => game.id === picker.gameId) ?? null : null;
@@ -1172,7 +1233,7 @@ export default function App() {
         <div className="brand">
           <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
           <span className="wordmark">G-Spot</span>
-          {!desktop && <span className="preview-flag">Browser preview</span>}
+          {!desktop && <span className="preview-flag">{t("browserPreview")}</span>}
         </div>
         <div className="top-tools">
           <div role="status" aria-live="polite" aria-atomic="true">
@@ -1202,7 +1263,7 @@ export default function App() {
               <span className="input-status-dot" />
             </span>
             <span className="input-status-copy">
-              <span className="input-status-mode">{controllerConnected ? "Controller mode" : "Keyboard mode"}</span>
+              <span className="input-status-mode">{controllerConnected ? t("controllerMode") : t("keyboardMode")}</span>
             </span>
             </button>
           </div>
@@ -1212,12 +1273,12 @@ export default function App() {
             className={settingsOpen ? "menu-button is-open" : "menu-button"}
             aria-expanded={settingsOpen}
             aria-controls={settingsOpen ? "settings-panel" : undefined}
-            aria-label={settingsOpen ? "Close settings" : "Open settings"}
+            aria-label={settingsOpen ? t("closeSettings") : t("openSettings")}
             onClick={() => (settingsOpen ? closeSettings() : openSettings())}
           >
-            Settings
+            {t("settings")}
           </button>
-          <Clock />
+          <Clock language={language} />
         </div>
       </header>
 
@@ -1232,10 +1293,12 @@ export default function App() {
         {settingsOpen ? (
           <Settings
             theme={theme}
+            language={language}
             hideCoverLabels={hideCoverLabels}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
+            onLanguage={applyLanguage}
             onHideCoverLabels={applyHideCoverLabels}
             onRow={(row) => {
               rowRef.current = row;
@@ -1249,20 +1312,20 @@ export default function App() {
         ) : (
           loaded && (
             <div className="hero-copy" key={selected?.id ?? "add"}>
-              {(selected?.developer || adding) && <p className="eyebrow">{selected?.developer || "Shelf"}</p>}
+              {(selected?.developer || adding) && <p className="eyebrow">{selected?.developer || t("shelf")}</p>}
               <h1 style={{ "--title-length": title.length } as CSSProperties}>{title}</h1>
               {(selected?.blurb || adding) && (
                 <p className="blurb">
-                  {selected?.blurb || "Pick an .exe or a shortcut. It joins the row, ready for the couch."}
+                  {selected?.blurb || t("addBlurb")}
                 </p>
               )}
               <p className="status">{statusLabel}</p>
               {selected && selected.dlcCount > 0 && (
                 <p className="dlc-count">
-                  {selected.dlcCount} installed DLC{selected.dlcCount === 1 ? "" : "s"}
+                  {t(selected.dlcCount === 1 ? "installedDlc" : "installedDlcs", { count: selected.dlcCount })}
                 </p>
               )}
-              {selected?.artworkCredit && <p className="credit">{selected.artworkCredit}</p>}
+              {selected?.artworkCredit && <p className="credit">{localizedCredit(selected.artworkCredit, language)}</p>}
             </div>
           )
         )}
@@ -1273,7 +1336,7 @@ export default function App() {
           className="track"
           ref={trackRef}
           role="listbox"
-          aria-label="Games"
+          aria-label={t("shelf")}
           aria-activedescendant={selected ? `game-${selected.id}` : "game-add"}
         >
           {games.map((game, gameIndex) => (
@@ -1299,7 +1362,7 @@ export default function App() {
               }}
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>
-              {!game.ready && <span className="card-pill">Link</span>}
+              {!game.ready && <span className="card-pill">{t("link")}</span>}
               {art[game.id] ? (
                 <img className="card-art" src={art[game.id]} alt="" draggable={false} />
               ) : (
@@ -1326,32 +1389,32 @@ export default function App() {
             }}
           >
             <span className="plus" aria-hidden="true" />
-            <h2>Add</h2>
+            <h2>{t("add")}</h2>
           </article>
         </div>
       </div>
 
-      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen} aria-label={settingsOpen ? "Settings controls" : "Shelf controls"}>
+      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
         {settingsOpen ? (
           <>
             <p>
               <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
-              <span>Choose</span>
+              <span>{t("choose")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "D-pad ↑ ↓" : "↑ ↓"}</kbd>
-              <span>Move</span>
+              <span>{t("move")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
-              <span>Back</span>
+              <span>{t("back")}</span>
             </p>
           </>
         ) : (
           <>
             <p>
               <kbd>{controllerConnected ? "D-pad / stick" : "← →"}</kbd>
-              <span>Move</span>
+              <span>{t("move")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
@@ -1360,35 +1423,35 @@ export default function App() {
             {selected && (
               <p>
                 <kbd>{controllerConnected ? "Y" : "C"}</kbd>
-                <span>Cover art</span>
+                <span>{t("coverArt")}</span>
               </p>
             )}
             {selected && (
               <p>
                 <kbd>{controllerConnected ? "RB" : "U"}</kbd>
-                <span>Uninstall</span>
+                <span>{t("uninstall")}</span>
               </p>
             )}
             <p>
               <kbd>{controllerConnected ? "Start" : "↑"}</kbd>
-              <span>Settings</span>
+              <span>{t("settings")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
-              <span>Exit</span>
+              <span>{t("exit")}</span>
             </p>
           </>
         )}
         {controllerConnected && (
           <p>
             <kbd>X</kbd>
-            <span>Controller info</span>
+            <span>{t("controllerInfo")}</span>
           </p>
         )}
         {!controllerConnected && (
           <p className="hint-quiet">
             <kbd>F11</kbd>
-            <span>Full screen</span>
+            <span>{t("fullScreen")}</span>
           </p>
         )}
       </footer>
@@ -1401,26 +1464,26 @@ export default function App() {
             aria-modal="true"
             aria-labelledby="controller-details-title"
           >
-            <p className="eyebrow">Input device</p>
-            <h2 id="controller-details-title">Controller details</h2>
+            <p className="eyebrow">{t("inputDevice")}</p>
+            <h2 id="controller-details-title">{t("controllerDetails")}</h2>
             {controllers.map((controller) => (
               <div className="controller-detail" key={controller.index}>
                 <h3>{controller.name}</h3>
                 <dl>
-                  <div><dt>Connection</dt><dd>Connected</dd></div>
-                  <div><dt>Mapping</dt><dd>{controller.mapping}</dd></div>
-                  <div><dt>Battery</dt><dd>{controller.battery}</dd></div>
+                  <div><dt>{t("connection")}</dt><dd>{t("connected")}</dd></div>
+                  <div><dt>{t("mapping")}</dt><dd>{controller.mapping}</dd></div>
+                  <div><dt>{t("battery")}</dt><dd>{controller.battery}</dd></div>
                 </dl>
               </div>
             ))}
-            <p className="controller-note">Battery information is only shown when provided by the system.</p>
+            <p className="controller-note">{t("batterySystemNote")}</p>
             <div className="exit-actions">
               <button ref={controllerCloseRef} type="button" className="art-button is-focused" onClick={closeControllerDetails}>
-                Close
+                {t("close")}
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? "A / B: close" : "Enter / Esc: close"}
+              {controllerConnected ? t("closeControllerHint") : t("closeKeyboardHint")}
             </p>
           </section>
         </div>
@@ -1436,8 +1499,8 @@ export default function App() {
             aria-describedby="exit-description"
           >
             <p className="eyebrow">G-Spot</p>
-            <h2 id="exit-title">Exit G-Spot?</h2>
-            <p id="exit-description">Are you sure you want to close the launcher?</p>
+            <h2 id="exit-title">{t("exitQuestion")}</h2>
+            <p id="exit-description">{t("exitDescription")}</p>
             <div className="exit-actions">
               <button
                 ref={cancelExitRef}
@@ -1449,7 +1512,7 @@ export default function App() {
                 }}
                 onClick={cancelExit}
               >
-                Cancel
+                {t("cancel")}
               </button>
               <button
                 ref={confirmExitRef}
@@ -1461,11 +1524,11 @@ export default function App() {
                 }}
                 onClick={() => void confirmExit()}
               >
-                Exit
+                {t("exit")}
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? "D-pad: choose · A: confirm · B: cancel" : "← / →: choose · Enter: confirm · Esc: cancel"}
+              {controllerConnected ? t("chooseConfirmCancelGamepad") : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
         </div>
@@ -1480,28 +1543,37 @@ export default function App() {
             aria-labelledby="uninstall-title"
             aria-describedby="uninstall-description"
           >
-            <p className="eyebrow">Uninstall</p>
+            <p className="eyebrow">{t("uninstallEyebrow")}</p>
             <h2 id="uninstall-title">
-              {uninstallPlan ? `Uninstall ${uninstallPlan.title}?` : "Uninstall game?"}
+              {uninstallPlan ? t("uninstallQuestion", { title: uninstallPlan.title }) : t("uninstallGameQuestion")}
             </h2>
             <p id="uninstall-description">
               {uninstallError ??
-                uninstallPlan?.detail ??
-                "Checking for a real uninstaller on this PC."}
+                (uninstallPlan
+                  ? uninstallPlan.source === "GOG"
+                    ? t("gogUninstallDetail")
+                    : uninstallPlan.source === "Steam"
+                      ? t("steamUninstallDetail")
+                      : uninstallPlan.source === "Epic Games"
+                        ? t("epicUninstallDetail")
+                        : uninstallPlan.quiet
+                          ? t("quietUninstallDetail")
+                          : t("interactiveUninstallDetail")
+                  : t("checkingUninstaller"))}
             </p>
             {uninstallPlan && (
               <dl className="uninstall-details">
                 <div>
-                  <dt>Source</dt>
+                  <dt>{t("source")}</dt>
                   <dd>{uninstallPlan.source}</dd>
                 </div>
                 <div>
-                  <dt>Uninstaller</dt>
+                  <dt>{t("uninstaller")}</dt>
                   <dd>{uninstallPlan.command}</dd>
                 </div>
                 <div>
-                  <dt>Mode</dt>
-                  <dd>{uninstallPlan.quiet ? "Silent" : "Interactive"}</dd>
+                  <dt>{t("mode")}</dt>
+                  <dd>{uninstallPlan.quiet ? t("silent") : t("interactive")}</dd>
                 </div>
               </dl>
             )}
@@ -1517,7 +1589,7 @@ export default function App() {
                 }}
                 onClick={closeUninstall}
               >
-                Cancel
+                {t("cancel")}
               </button>
               <button
                 ref={confirmUninstallRef}
@@ -1531,30 +1603,30 @@ export default function App() {
                 onClick={() => void confirmUninstall()}
               >
                 {uninstallBusy
-                  ? "Uninstalling…"
+                  ? t("uninstalling")
                   : uninstallPlan?.quiet
-                    ? "Uninstall silently"
-                    : "Uninstall"}
+                    ? t("uninstallSilently")
+                    : t("uninstall")}
               </button>
             </div>
             <p className="exit-hint">
               {uninstallBusy
-                ? "Waiting for the uninstaller to finish."
+                ? t("waitingUninstaller")
                 : controllerConnected
-                  ? "D-pad: choose · A: confirm · B: cancel"
-                  : "← / →: choose · Enter: confirm · Esc: cancel"}
+                  ? t("chooseConfirmCancelGamepad")
+                  : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
         </div>
       )}
 
       {picker && (
-        <div className="art-picker" role="dialog" aria-label="Cover art" aria-modal="true">
+        <div className="art-picker" role="dialog" aria-label={t("coverArt")} aria-modal="true">
           <div className="art-panel">
             <header className="art-head">
               <div>
-                <p className="eyebrow">{picker.loading ? "Searching" : "Cover art"}</p>
-                <h2>{pickerGame?.title ?? "Cover art"}</h2>
+                <p className="eyebrow">{picker.loading ? t("searching") : t("coverArt")}</p>
+                <h2>{pickerGame?.title ?? t("coverArt")}</h2>
               </div>
               <button
                 type="button"
@@ -1564,14 +1636,14 @@ export default function App() {
                   setPicker(null);
                 }}
               >
-                Close
+                {t("close")}
               </button>
             </header>
 
             {picker.error && <p className="art-note is-error">{picker.error}</p>}
-            {!picker.error && picker.loading && <p className="art-note">Looking for cover art…</p>}
+            {!picker.error && picker.loading && <p className="art-note">{t("lookingForArt")}</p>}
             {!picker.error && !picker.loading && picker.candidates.length === 0 && (
-              <p className="art-note">{picker.note ?? "No cover art found for this game."}</p>
+              <p className="art-note">{picker.note ? messageFor(new Error(picker.note)) : t("noCoverArt")}</p>
             )}
 
             {picker.candidates.length > 0 && (
@@ -1592,10 +1664,10 @@ export default function App() {
                       </p>
                     </>
                   ) : (
-                    <div className="art-preview-empty">No preview</div>
+                    <div className="art-preview-empty">{t("noPreview")}</div>
                   )}
                 </div>
-                <div className="art-strip" role="listbox" aria-label="Cover art choices">
+                <div className="art-strip" role="listbox" aria-label={t("coverArtChoices")}>
                   {picker.candidates.map((candidate, artIndex) => (
                     <button
                       key={candidate.id}
@@ -1634,7 +1706,7 @@ export default function App() {
                 disabled={picker.loading || picker.candidates.length === 0}
                 onClick={() => void chooseArt()}
               >
-                Use this art
+                {t("useThisArt")}
               </button>
               {pickerHasArt && (
                 <button
@@ -1643,17 +1715,17 @@ export default function App() {
                   disabled={picker.loading}
                   onClick={() => void removeArt()}
                 >
-                  Remove art
+                  {t("removeArt")}
                 </button>
               )}
               {!picker.keyConfigured && (
-                <span className="art-note">Add a SteamGridDB key in Settings for more art.</span>
+                <span className="art-note">{t("addKeyForMoreArt")}</span>
               )}
             </footer>
             <p className="art-hint">
               {controllerConnected
-                ? "D-pad / stick browse · A apply · X remove · B back"
-                : "Arrows browse · Enter apply · Delete remove · Esc back"}
+                ? t("pickerControllerHint")
+                : t("pickerKeyboardHint")}
             </p>
           </div>
         </div>

@@ -50,10 +50,16 @@ struct StateFile {
     steamgriddb_key: Option<String>,
     #[serde(default)]
     hide_cover_labels: bool,
+    #[serde(default = "default_language")]
+    language: String,
 }
 
 fn default_theme() -> String {
     "night".into()
+}
+
+fn default_language() -> String {
+    "en".into()
 }
 
 impl Default for StateFile {
@@ -63,6 +69,7 @@ impl Default for StateFile {
             theme: default_theme(),
             steamgriddb_key: None,
             hide_cover_labels: false,
+            language: default_language(),
         }
     }
 }
@@ -71,6 +78,14 @@ fn canonical_theme(value: &str) -> String {
     match value {
         "skeu" | "famicom" => value.into(),
         _ => "night".into(),
+    }
+}
+
+fn canonical_language(value: &str) -> String {
+    if value == "vi" {
+        "vi".into()
+    } else {
+        "en".into()
     }
 }
 
@@ -531,6 +546,7 @@ struct ShelfView {
     last_id: Option<String>,
     theme: String,
     hide_cover_labels: bool,
+    language: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -697,6 +713,7 @@ fn read_state_file(path: &Path) -> StateFile {
     };
     let mut state: StateFile = serde_json::from_str(&text).unwrap_or_default();
     state.theme = canonical_theme(&state.theme);
+    state.language = canonical_language(&state.language);
     state
 }
 
@@ -1254,6 +1271,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         last_id,
         theme: state.theme,
         hide_cover_labels: state.hide_cover_labels,
+        language: state.language,
     })
 }
 
@@ -1309,6 +1327,19 @@ fn set_hide_cover_labels(app: AppHandle, hide: bool) -> Result<(), String> {
         let (_, state_path) = shelf_paths(&app)?;
         let mut state = read_state_file(&state_path);
         state.hide_cover_labels = hide;
+        write_json(&state_path, &state)
+    })
+}
+
+#[tauri::command]
+fn set_language(app: AppHandle, language: String) -> Result<(), String> {
+    if language != "en" && language != "vi" {
+        return Err("That language is not supported.".into());
+    }
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.language = language;
         write_json(&state_path, &state)
     })
 }
@@ -2182,6 +2213,7 @@ pub fn run() {
             uninstall_game,
             set_theme,
             set_hide_cover_labels,
+            set_language,
             steamgriddb_status,
             set_steamgriddb_key,
             search_artwork,
@@ -2543,9 +2575,12 @@ mod tests {
     }
 
     #[test]
-    fn old_state_files_default_cover_labels_to_visible() {
+    fn old_state_files_default_new_preferences() {
         let state: super::StateFile =
             serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
         assert!(!state.hide_cover_labels);
+        assert_eq!(state.language, "en");
+        assert_eq!(super::canonical_language("vi"), "vi");
+        assert_eq!(super::canonical_language("unknown"), "en");
     }
 }
