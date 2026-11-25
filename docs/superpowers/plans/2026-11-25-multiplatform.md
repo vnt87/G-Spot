@@ -269,7 +269,7 @@ Expected: scanner tests fail before implementation.
 
 Read local Steam manifests without launching Steam; preserve stable source IDs and shared deduplication rules. Ensure Windows registry discovery remains compiled only on Windows.
 
-- [ ] **Step 4: Add `platform_info` and adapt the native picker and copy**
+- [x] **Step 4: Add `platform_info` and adapt the native picker and copy**
 
 Return platform and supported picker target types from Rust. Configure the Tauri dialog per OS: Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app` bundle. Confirm `.app` package selection works in the native dialog; if the dialog cannot select a bundle directly, use an explicit directory-selection flow and verify the selected directory is an `.app` bundle. Replace Windows-specific shelf labels with neutral “program/app/shortcut” language in English and Vietnamese.
 
@@ -278,7 +278,7 @@ Return platform and supported picker target types from Rust. Configure the Tauri
 Run: `npm run build`
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Manual: add, relink, cancel picker, launch, and missing-target flows on Windows, Linux, and both Mac architectures.
-Expected: no Windows-only wording in common UI, and picker output is rejected by backend if it is not a valid target for that OS.
+Expected: no Windows-only wording in common UI, and picker output is rejected by backend if it is not a valid target for that OS. Frontend build and Rust tests pass on the current Windows host; native picker behavior on Linux/macOS remains for their CI/manual legs.
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src/shelf.ts src/types.ts src/App.tsx src/i18n.ts

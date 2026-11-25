@@ -579,6 +579,13 @@ struct ScannedGame {
     accent: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlatformInfo {
+    os: &'static str,
+    target_types: Vec<&'static str>,
+}
+
 #[cfg(windows)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -1446,6 +1453,31 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
 }
 
 #[tauri::command]
+fn platform_info() -> PlatformInfo {
+    #[cfg(windows)]
+    {
+        PlatformInfo {
+            os: "windows",
+            target_types: vec!["exe", "lnk"],
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PlatformInfo {
+            os: "linux",
+            target_types: vec!["executable", "desktop"],
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        PlatformInfo {
+            os: "macos",
+            target_types: vec!["app"],
+        }
+    }
+}
+
+#[tauri::command]
 fn remember_game(app: AppHandle, id: String) -> Result<(), String> {
     with_shelf(|| remember(&app, &id))
 }
@@ -2101,6 +2133,7 @@ pub fn run() {
             load_shelf,
             save_shelf,
             scan_installed_games,
+            platform_info,
             remember_game,
             launch_game,
             uninstall_plan,

@@ -36,7 +36,7 @@ pub(super) fn start_program(target: &str) -> Result<LaunchTracking, String> {
                 .map(LaunchTracking::WindowsHandle)
                 .unwrap_or(LaunchTracking::Detached))
         }
-        _ => Err("Link an .exe or a shortcut.".into()),
+        _ => Err("Link a program supported on this platform.".into()),
     }
 }
 

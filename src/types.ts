@@ -13,6 +13,10 @@ export type Game = {
 
 export type ThemeName = "night" | "skeu" | "famicom";
 export type Language = "en" | "vi";
+export type PlatformInfo = {
+  os: "windows" | "linux" | "macos";
+  targetTypes: string[];
+};
 
 export type Shelf = {
   games: Game[];
