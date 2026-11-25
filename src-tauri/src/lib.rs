@@ -11,6 +11,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
+static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 
 const LIBRARY_VERSION: u32 = 2;
 const ART_WIDTH: u32 = 600;
@@ -411,6 +412,49 @@ fn registry_string(key: &winreg::RegKey, names: &[&str]) -> Option<String> {
         .find_map(|name| key.get_value::<String, _>(name).ok())
 }
 
+fn gog_dependency(source_id: &str, depends_on: Option<&str>) -> Option<(String, String)> {
+    let parent = depends_on?.trim();
+    if parent.is_empty()
+        || parent == "0"
+        || parent == source_id
+        || !parent.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((
+        stable_scan_id("gog", source_id),
+        stable_scan_id("gog", parent),
+    ))
+}
+
+fn gog_dlc_parents() -> HashMap<String, String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let mut parents = HashMap::new();
+    for (hive, registry_path) in [
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games"),
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\GOG.com\\Games"),
+        (HKEY_CURRENT_USER, "SOFTWARE\\GOG.com\\Games"),
+    ] {
+        let Ok(root) = RegKey::predef(hive).open_subkey(registry_path) else {
+            continue;
+        };
+        for subkey_name in root.enum_keys().flatten() {
+            let Ok(game) = root.open_subkey(&subkey_name) else {
+                continue;
+            };
+            let source_id =
+                registry_string(&game, &["gameID", "gameid", "id"]).unwrap_or(subkey_name);
+            let depends_on = registry_string(&game, &["dependsOn", "dependson"]);
+            if let Some((id, parent)) = gog_dependency(&source_id, depends_on.as_deref()) {
+                parents.entry(id).or_insert(parent);
+            }
+        }
+    }
+    parents
+}
+
 fn scan_gog(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -442,6 +486,10 @@ fn scan_gog(
             };
             let source_id =
                 registry_string(&game, &["gameID", "gameid", "id"]).unwrap_or(subkey_name);
+            let depends_on = registry_string(&game, &["dependsOn", "dependson"]);
+            if gog_dependency(&source_id, depends_on.as_deref()).is_some() {
+                continue;
+            }
             let exe = clean_executable(
                 registry_string(&game, &["exe", "EXE"]).as_deref(),
                 Some(&install_location),
@@ -470,6 +518,7 @@ struct GameView {
     artwork_path: Option<String>,
     artwork_credit: Option<String>,
     ready: bool,
+    dlc_count: usize,
 }
 
 #[derive(Serialize)]
@@ -522,6 +571,32 @@ struct ArtSearch {
     steam_app_id: Option<String>,
     key_configured: bool,
     note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UninstallPlan {
+    game_id: String,
+    title: String,
+    source: String,
+    command: String,
+    arguments: Vec<String>,
+    detail: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UninstallOutcome {
+    shelf: ShelfView,
+    message: String,
+}
+
+#[derive(Debug, Clone)]
+struct UninstallEntry {
+    display_name: String,
+    uninstall_string: String,
+    install_location: String,
+    publisher: String,
 }
 
 #[derive(Deserialize)]
@@ -597,7 +672,7 @@ fn read_library(path: &Path) -> Result<LibraryFile, String> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        fs::write(path, include_str!("../../data/library.json"))
+        fs::write(path, include_str!("../../data/seed-library.json"))
             .map_err(|error| error.to_string())?;
     }
     let text = fs::read_to_string(path)
@@ -644,6 +719,355 @@ fn steam_app_id(exe: &str) -> Option<String> {
         .take_while(|char| char.is_ascii_digit())
         .collect();
     (!id.is_empty() && id.len() <= 10).then_some(id)
+}
+
+fn numeric_id<'a>(prefix: &str, game_id: &'a str) -> Option<&'a str> {
+    let value = game_id.strip_prefix(prefix)?;
+    (!value.is_empty() && value.chars().all(|char| char.is_ascii_digit())).then_some(value)
+}
+
+fn normalized_name(value: &str) -> String {
+    value.trim().to_ascii_lowercase()
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file() && is_program_extension(path)
+}
+
+fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let mut chars = text.chars().peekable();
+    let mut program = String::new();
+    if chars.peek() == Some(&'"') {
+        chars.next();
+        while let Some(char) = chars.next() {
+            if char == '"' {
+                break;
+            }
+            program.push(char);
+        }
+    } else {
+        while let Some(char) = chars.peek() {
+            if char.is_whitespace() {
+                break;
+            }
+            program.push(*char);
+            chars.next();
+        }
+    }
+    let path = PathBuf::from(program.trim());
+    if !is_program_extension(&path) {
+        return None;
+    }
+
+    let mut arguments = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for char in chars {
+        match char {
+            '"' => quoted = !quoted,
+            char if char.is_whitespace() && !quoted => {
+                if !current.is_empty() {
+                    arguments.push(std::mem::take(&mut current));
+                }
+            }
+            char => current.push(char),
+        }
+    }
+    if !current.is_empty() {
+        arguments.push(current);
+    }
+    Some((path, arguments))
+}
+
+fn command_line(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|argument| {
+            if argument.chars().any(char::is_whitespace) {
+                format!("\"{argument}\"")
+            } else {
+                argument.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn registry_uninstall_entries() -> Vec<UninstallEntry> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let mut entries = Vec::new();
+    for (hive, registry_path) in [
+        (
+            HKEY_CURRENT_USER,
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
+    ] {
+        let Ok(root) = RegKey::predef(hive).open_subkey(registry_path) else {
+            continue;
+        };
+        for name in root.enum_keys().flatten() {
+            let Ok(key) = root.open_subkey(&name) else {
+                continue;
+            };
+            let system_component = key
+                .get_value::<u32, _>("SystemComponent")
+                .unwrap_or_default();
+            if system_component == 1 {
+                continue;
+            }
+            let Some(display_name) = registry_string(&key, &["DisplayName"]) else {
+                continue;
+            };
+            let Some(uninstall_string) = registry_string(&key, &["UninstallString"]) else {
+                continue;
+            };
+            entries.push(UninstallEntry {
+                display_name,
+                uninstall_string,
+                install_location: registry_string(&key, &["InstallLocation"]).unwrap_or_default(),
+                publisher: registry_string(&key, &["Publisher"]).unwrap_or_default(),
+            });
+        }
+    }
+    entries
+}
+
+fn path_within(path: &Path, parent: &Path) -> bool {
+    let path = normalized_link(&path.to_string_lossy());
+    let parent = normalized_link(&parent.to_string_lossy());
+    path == parent || path.starts_with(&format!("{parent}\\"))
+}
+
+fn uninstall_entry_score(game: &Game, entry: &UninstallEntry) -> u8 {
+    let launcher = normalized_name(&entry.display_name);
+    if [
+        "steam",
+        "gog galaxy",
+        "epic games launcher",
+        "microsoft visual c++",
+    ]
+    .iter()
+    .any(|name| launcher == *name)
+    {
+        return 0;
+    }
+    let title_match = normalized_name(&entry.display_name) == normalized_name(&game.title);
+    let Some((uninstaller, _)) = split_uninstall_command(&entry.uninstall_string) else {
+        return 0;
+    };
+    let program = Path::new(game.exe.trim());
+    let program_match = !game.exe.trim().is_empty()
+        && program
+            .parent()
+            .is_some_and(|directory| path_within(&uninstaller, directory));
+    let install_match = !entry.install_location.trim().is_empty()
+        && !game.exe.trim().is_empty()
+        && program.parent().is_some_and(|directory| {
+            let install = Path::new(entry.install_location.trim());
+            path_within(program, install)
+                || (normalized_link(&directory.to_string_lossy())
+                    == normalized_link(entry.install_location.trim())
+                    && path_within(&uninstaller, install))
+        });
+    if title_match && (program_match || install_match) {
+        3
+    } else if program_match || install_match {
+        2
+    } else if title_match {
+        1
+    } else {
+        0
+    }
+}
+
+fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
+    let (entry, (path, arguments)) = registry_uninstall_entries()
+        .into_iter()
+        .filter_map(|entry| {
+            split_uninstall_command(&entry.uninstall_string)
+                .filter(|(path, _)| path.is_file())
+                .map(|command| (entry, command))
+        })
+        .max_by_key(|(entry, _)| uninstall_entry_score(game, entry))
+        .filter(|(entry, _)| uninstall_entry_score(game, entry) > 0)?;
+    Some(UninstallPlan {
+        game_id: game.id.clone(),
+        title: game.title.clone(),
+        source: if entry.publisher.trim().is_empty() {
+            "Windows".into()
+        } else {
+            entry.publisher.clone()
+        },
+        command: path.to_string_lossy().into_owned(),
+        arguments,
+        detail: "The program's own uninstaller will open. Follow its prompts.".into(),
+    })
+}
+
+fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let source_id = numeric_id("gog-", &game.id)?;
+    for (hive, registry_path) in [
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\GOG.com\\Games"),
+        (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games"),
+        (HKEY_CURRENT_USER, "SOFTWARE\\GOG.com\\Games"),
+    ] {
+        let Ok(root) = RegKey::predef(hive).open_subkey(registry_path) else {
+            continue;
+        };
+        let Ok(key) = root.open_subkey(source_id) else {
+            continue;
+        };
+        let Some(command) =
+            registry_string(&key, &["uninstallCommand", "uninstallcommand", "uninstall"])
+        else {
+            continue;
+        };
+        if let Some((path, arguments)) =
+            split_uninstall_command(&command).filter(|(path, _)| path.is_file())
+        {
+            return Some(UninstallPlan {
+                game_id: game.id.clone(),
+                title: game.title.clone(),
+                source: "GOG".into(),
+                command: path.to_string_lossy().into_owned(),
+                arguments,
+                detail: "GOG's uninstaller will open. Follow its prompts.".into(),
+            });
+        }
+    }
+    None
+}
+
+fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
+    let app_id = numeric_id("steam-", &game.id)?;
+    let steam = steam_roots()
+        .iter()
+        .map(|root| root.join("steam.exe"))
+        .find(|path| path.is_file())?;
+    Some(UninstallPlan {
+        game_id: game.id.clone(),
+        title: game.title.clone(),
+        source: "Steam".into(),
+        command: steam.to_string_lossy().into_owned(),
+        arguments: vec![format!("steam://uninstall/{app_id}")],
+        detail: "Steam will open its uninstall confirmation.".into(),
+    })
+}
+
+fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
+    let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
+        return None;
+    };
+    let manifests = PathBuf::from(program_data)
+        .join("Epic")
+        .join("EpicGamesLauncher")
+        .join("Data")
+        .join("Manifests");
+    let entries = fs::read_dir(manifests).ok()?;
+    for entry in entries.flatten() {
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(manifest) = serde_json::from_str::<EpicManifest>(&text) else {
+            continue;
+        };
+        let Some(app_name) = manifest.app_name.as_deref() else {
+            continue;
+        };
+        if stable_scan_id("epic", app_name) != game.id {
+            continue;
+        }
+        let root = PathBuf::from(manifest.install_location.as_deref()?.trim());
+        let uninstaller = root.join("Uninstaller").join("Uninstaller.exe");
+        if is_executable_file(&uninstaller) {
+            return Some(UninstallPlan {
+                game_id: game.id.clone(),
+                title: game.title.clone(),
+                source: "Epic Games".into(),
+                command: uninstaller.to_string_lossy().into_owned(),
+                arguments: Vec::new(),
+                detail: "Epic's uninstaller will open. Follow its prompts.".into(),
+            });
+        }
+    }
+    None
+}
+
+fn uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
+    gog_uninstall_plan(game)
+        .or_else(|| steam_uninstall_plan(game))
+        .or_else(|| epic_uninstall_plan(game))
+        .or_else(|| windows_uninstall_plan(game))
+        .ok_or_else(|| {
+            "No uninstaller was found for this game. Manually linked shortcuts cannot be uninstalled here."
+                .into()
+        })
+}
+
+fn steam_library_installed(app_id: &str) -> bool {
+    let manifest = format!("appmanifest_{app_id}.acf");
+    steam_roots().iter().any(|root| {
+        fs::read_dir(root.join("steamapps"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy() == manifest)
+    })
+}
+
+fn game_still_installed(game: &Game) -> bool {
+    if let Some(app_id) = steam_app_id(&game.exe) {
+        return steam_library_installed(&app_id);
+    }
+    let exe = game.exe.trim();
+    if exe.is_empty() {
+        return false;
+    }
+    is_executable_file(Path::new(exe))
+}
+
+fn remove_games_from_library(app: &AppHandle, ids: &[String]) -> Result<ShelfView, String> {
+    with_shelf(|| {
+        let (library_path, state_path) = shelf_paths(app)?;
+        let mut library = read_library(&library_path)?;
+        let before = library.games.len();
+        library.games.retain(|game| !ids.contains(&game.id));
+        if library.games.len() == before {
+            return Err("That game is no longer on the shelf.".into());
+        }
+        prune_artwork(app, &library.games);
+        write_json(
+            &library_path,
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games: library.games,
+            },
+        )?;
+        let mut state = read_state_file(&state_path);
+        if state.last_id.as_ref().is_some_and(|id| ids.contains(id)) {
+            state.last_id = None;
+            write_json(&state_path, &state)?;
+        }
+        view_for(app)
+    })
 }
 
 fn program_ready(exe: &str) -> bool {
@@ -749,15 +1173,22 @@ fn artwork_path_for(app: &AppHandle, game: &Game) -> Option<PathBuf> {
 fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
     let (library_path, state_path) = shelf_paths(app)?;
     let library = read_library(&library_path)?;
+    let dlc_parents = gog_dlc_parents();
+    let mut dlc_counts: HashMap<&str, usize> = HashMap::new();
+    for parent in dlc_parents.values() {
+        *dlc_counts.entry(parent.as_str()).or_default() += 1;
+    }
     let state = read_state_file(&state_path);
-    let last_id = state
-        .last_id
-        .filter(|id| library.games.iter().any(|game| &game.id == id));
+    let last_id = state.last_id.filter(|id| {
+        !dlc_parents.contains_key(id) && library.games.iter().any(|game| &game.id == id)
+    });
     let games = library
         .games
         .into_iter()
+        .filter(|game| !dlc_parents.contains_key(&game.id))
         .map(|game| {
             let ready = program_ready(&game.exe);
+            let dlc_count = dlc_counts.get(game.id.as_str()).copied().unwrap_or(0);
             let artwork_path =
                 artwork_path_for(app, &game).map(|path| path.to_string_lossy().into_owned());
             GameView {
@@ -770,6 +1201,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
                 artwork_path,
                 artwork_credit: game.artwork_credit,
                 ready,
+                dlc_count,
             }
         })
         .collect();
@@ -836,6 +1268,13 @@ fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
     with_shelf(|| {
         let (library_path, _) = shelf_paths(&app)?;
         let previous = read_library(&library_path)?;
+        let dlc_parents = gog_dlc_parents();
+        let hidden_dlc: Vec<Game> = previous
+            .games
+            .iter()
+            .filter(|game| dlc_parents.contains_key(&game.id))
+            .cloned()
+            .collect();
         let previous_art: HashMap<String, (Option<String>, Option<String>)> = previous
             .games
             .into_iter()
@@ -843,6 +1282,11 @@ fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
             .collect();
 
         let mut games: Vec<Game> = games.into_iter().map(normalize).collect();
+        for dlc in hidden_dlc {
+            if !games.iter().any(|game| game.id == dlc.id) {
+                games.push(dlc);
+            }
+        }
         for game in &mut games {
             if let Some((artwork, credit)) = previous_art.get(&game.id) {
                 if game.artwork.is_none() {
@@ -1222,12 +1666,41 @@ fn normalize_credit(credit: Option<String>) -> Option<String> {
         .filter(|value: &String| !value.is_empty())
 }
 
+fn artwork_revision(game_id: &str, advance: bool) -> Result<u64, String> {
+    let mut revisions = ART_REVISIONS
+        .lock()
+        .map_err(|_| "The shelf is busy.".to_string())?;
+    let revision = revisions
+        .get_or_insert_with(HashMap::new)
+        .entry(game_id.to_string())
+        .or_default();
+    if advance {
+        *revision = revision.wrapping_add(1);
+    }
+    Ok(*revision)
+}
+
+fn automatic_artwork_allowed(has_artwork: bool, expected_revision: u64, revision: u64) -> bool {
+    !has_artwork && expected_revision == revision
+}
+
 #[tauri::command]
 async fn apply_artwork(
     app: AppHandle,
     game_id: String,
     url: String,
     credit: Option<String>,
+) -> Result<ShelfView, String> {
+    with_shelf(|| artwork_revision(&game_id, true))?;
+    apply_artwork_inner(app, game_id, url, credit, None).await
+}
+
+async fn apply_artwork_inner(
+    app: AppHandle,
+    game_id: String,
+    url: String,
+    credit: Option<String>,
+    expected_revision: Option<u64>,
 ) -> Result<ShelfView, String> {
     let parsed =
         reqwest::Url::parse(&url).map_err(|_| "That artwork link is not valid.".to_string())?;
@@ -1283,6 +1756,15 @@ async fn apply_artwork(
         if !valid_game_id(&game.id) {
             return Err("That game's id is not valid for artwork storage.".into());
         }
+        if let Some(expected) = expected_revision {
+            if !automatic_artwork_allowed(
+                game.artwork.is_some(),
+                expected,
+                artwork_revision(&game_id, false)?,
+            ) {
+                return view_for(&app);
+            }
+        }
 
         let dir = artwork_dir(&app)?;
         let name = format!("{}.jpg", game.id);
@@ -1310,8 +1792,47 @@ async fn apply_artwork(
 }
 
 #[tauri::command]
+async fn auto_artwork(app: AppHandle, game_id: String) -> Result<Option<ShelfView>, String> {
+    let revision = with_shelf(|| {
+        let (library_path, state_path) = shelf_paths(&app)?;
+        if read_state_file(&state_path).steamgriddb_key.is_none() {
+            return Ok(None);
+        }
+        let library = read_library(&library_path)?;
+        let game = library
+            .games
+            .iter()
+            .find(|game| game.id == game_id)
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        if game.artwork.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(artwork_revision(&game_id, false)?))
+    })?;
+    let Some(revision) = revision else {
+        return Ok(None);
+    };
+    let search = search_artwork(app.clone(), game_id.clone()).await?;
+    let Some(candidate) = search
+        .candidates
+        .into_iter()
+        .find(|candidate| candidate.source == "steamgriddb")
+    else {
+        return Ok(None);
+    };
+    let credit = candidate
+        .author
+        .map(|author| format!("Art by {author} · SteamGridDB"))
+        .or_else(|| Some("SteamGridDB".to_string()));
+    let shelf =
+        apply_artwork_inner(app, game_id, candidate.full_url, credit, Some(revision)).await?;
+    Ok(Some(shelf))
+}
+
+#[tauri::command]
 fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
     with_shelf(|| {
+        artwork_revision(&game_id, true)?;
         let (library_path, _) = shelf_paths(&app)?;
         let mut library = read_library(&library_path)?;
         let game = library
@@ -1393,6 +1914,89 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn uninstall_plan(app: AppHandle, game_id: String) -> Result<UninstallPlan, String> {
+    with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let game = library
+            .games
+            .iter()
+            .find(|game| game.id == game_id)
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        uninstall_plan_for(game)
+    })
+}
+
+#[tauri::command]
+async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutcome, String> {
+    let (plan, game, dlc_children) = with_shelf(|| {
+        let (library_path, _) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let game = library
+            .games
+            .iter()
+            .find(|game| game.id == game_id)
+            .cloned()
+            .ok_or_else(|| "That game is not on the shelf.".to_string())?;
+        let dlc_children: Vec<String> = gog_dlc_parents()
+            .into_iter()
+            .filter_map(|(child, parent)| (parent == game_id).then_some(child))
+            .collect();
+        Ok((uninstall_plan_for(&game)?, game, dlc_children))
+    })?;
+
+    let track = plan.source != "Steam";
+    let parameters = command_line(&plan.arguments);
+    let tracked = shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)?
+        .map(Tracked::Handle);
+
+    let game_for_check = game.clone();
+    let completed = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(tracked) = tracked {
+            let success = match tracked {
+                Tracked::Child(mut child) => {
+                    child.wait().map(|status| status.success()).unwrap_or(false)
+                }
+                Tracked::Handle(raw) => wait_for_process_code(raw) == 0,
+            };
+            if !success {
+                return false;
+            }
+        } else {
+            // Steam uninstall is confirmed in Steam UI; poll briefly for removal.
+            for _ in 0..60 {
+                if !game_still_installed(&game_for_check) {
+                    return true;
+                }
+                thread::sleep(Duration::from_secs(2));
+            }
+            return !game_still_installed(&game_for_check);
+        }
+        !game_still_installed(&game_for_check)
+    })
+    .await
+    .map_err(|_| "The uninstaller could not be monitored.".to_string())?;
+
+    if !completed {
+        return Err(
+            "The game is still installed, so it was kept on your shelf. Confirm the uninstaller if it is still open."
+                .into(),
+        );
+    }
+
+    let mut ids = vec![game_id.clone()];
+    ids.extend(dlc_children);
+    let shelf = remove_games_from_library(&app, &ids)?;
+    Ok(UninstallOutcome {
+        shelf,
+        message: format!(
+            "{} was uninstalled and removed from your shelf.",
+            plan.title
+        ),
+    })
+}
+
 enum Tracked {
     Child(std::process::Child),
     Handle(isize),
@@ -1439,6 +2043,15 @@ fn shell_open(
     directory: Option<&Path>,
     track: bool,
 ) -> Result<Option<isize>, String> {
+    shell_run(file, None, directory, track)
+}
+
+fn shell_run(
+    file: impl AsRef<std::ffi::OsStr>,
+    parameters: Option<&str>,
+    directory: Option<&Path>,
+    track: bool,
+) -> Result<Option<isize>, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -1446,6 +2059,7 @@ fn shell_open(
 
     let wide = |value: &std::ffi::OsStr| value.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
     let file = wide(file.as_ref());
+    let parameters = parameters.map(|value| wide(std::ffi::OsStr::new(value)));
     let directory = directory.map(|path| wide(path.as_os_str()));
     let verb = wide(std::ffi::OsStr::new("open"));
 
@@ -1454,6 +2068,10 @@ fn shell_open(
         fMask: if track { SEE_MASK_NOCLOSEPROCESS } else { 0 },
         lpVerb: PCWSTR(verb.as_ptr()),
         lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: parameters
+            .as_ref()
+            .map(|value| PCWSTR(value.as_ptr()))
+            .unwrap_or(PCWSTR::null()),
         lpDirectory: directory
             .as_ref()
             .map(|value| PCWSTR(value.as_ptr()))
@@ -1475,13 +2093,20 @@ fn shell_open(
 }
 
 fn wait_for_process(raw: isize) {
+    let _ = wait_for_process_code(raw);
+}
+
+fn wait_for_process_code(raw: isize) -> u32 {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 
     unsafe {
         let handle = HANDLE(raw as *mut core::ffi::c_void);
         let _ = WaitForSingleObject(handle, INFINITE);
+        let mut code = 0;
+        let _ = GetExitCodeProcess(handle, &mut code);
         let _ = CloseHandle(handle);
+        code
     }
 }
 
@@ -1495,11 +2120,14 @@ pub fn run() {
             scan_installed_games,
             remember_game,
             launch_game,
+            uninstall_plan,
+            uninstall_game,
             set_theme,
             steamgriddb_status,
             set_steamgriddb_key,
             search_artwork,
             apply_artwork,
+            auto_artwork,
             clear_artwork,
             artwork_image
         ])
@@ -1509,6 +2137,30 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn automatic_artwork_never_replaces_a_manual_change() {
+        assert!(super::automatic_artwork_allowed(false, 0, 0));
+        assert!(!super::automatic_artwork_allowed(true, 0, 0));
+        assert!(!super::automatic_artwork_allowed(false, 0, 1));
+    }
+    #[test]
+    fn gog_dlc_requires_an_explicit_distinct_parent() {
+        assert_eq!(
+            super::gog_dependency("1114691340", Some("1237807960")),
+            Some(("gog-1114691340".into(), "gog-1237807960".into()))
+        );
+        assert_eq!(super::gog_dependency("123", None), None);
+        assert_eq!(super::gog_dependency("123", Some("0")), None);
+        assert_eq!(super::gog_dependency("123", Some("123")), None);
+        assert_eq!(super::gog_dependency("123", Some("invalid")), None);
+    }
+    #[test]
+    fn production_seed_starts_empty() {
+        let seed: super::LibraryFile =
+            serde_json::from_str(include_str!("../../data/seed-library.json")).unwrap();
+        assert_eq!(seed.version, super::LIBRARY_VERSION);
+        assert!(seed.games.is_empty());
+    }
     use super::*;
 
     fn game(exe: &str) -> Game {
@@ -1548,6 +2200,59 @@ mod tests {
         );
         assert_eq!(steam_app_id("steam://store/620"), None);
         assert_eq!(steam_app_id("C:\\Games\\Ridge\\Ridge.exe"), None);
+    }
+
+    #[test]
+    fn uninstall_commands_split_without_a_shell() {
+        let (path, arguments) = split_uninstall_command(
+            r#""C:\Games\Orbit\unins000.exe" /VERYSILENT /DIR="C:\Games\Orbit""#,
+        )
+        .unwrap();
+        assert_eq!(path.file_name().unwrap(), "unins000.exe");
+        assert_eq!(arguments, vec!["/VERYSILENT", "/DIR=C:\\Games\\Orbit"]);
+        assert_eq!(
+            command_line(&["steam://uninstall/620".to_string()]),
+            "steam://uninstall/620"
+        );
+        assert_eq!(
+            command_line(&["/DIR=C:\\Program Files\\Orbit".to_string()]),
+            "\"/DIR=C:\\Program Files\\Orbit\""
+        );
+    }
+
+    #[test]
+    fn uninstall_sources_are_read_from_stable_ids() {
+        assert_eq!(numeric_id("gog-", "gog-1237807960"), Some("1237807960"));
+        assert_eq!(numeric_id("steam-", "steam-620"), Some("620"));
+        assert_eq!(numeric_id("steam-", "gog-620"), None);
+        assert_eq!(numeric_id("gog-", "gog-abc"), None);
+    }
+
+    #[test]
+    fn uninstall_entries_must_match_the_game() {
+        let mut linked = game("C:\\Games\\Orbit\\Orbit.exe");
+        linked.title = "Orbit".into();
+        let matching = UninstallEntry {
+            display_name: "Orbit".into(),
+            uninstall_string: "\"C:\\Games\\Orbit\\unins000.exe\"".into(),
+            install_location: "C:\\Games\\Orbit".into(),
+            publisher: "Orbit Studio".into(),
+        };
+        let unrelated = UninstallEntry {
+            display_name: "Some Other Program".into(),
+            uninstall_string: "\"C:\\Games\\Other\\unins000.exe\"".into(),
+            install_location: "C:\\Games\\Other".into(),
+            publisher: "Other Studio".into(),
+        };
+        let launcher = UninstallEntry {
+            display_name: "Steam".into(),
+            uninstall_string: "\"C:\\Program Files (x86)\\Steam\\uninstall.exe\"".into(),
+            install_location: String::new(),
+            publisher: "Valve Corporation".into(),
+        };
+        assert_eq!(uninstall_entry_score(&linked, &matching), 3);
+        assert_eq!(uninstall_entry_score(&linked, &unrelated), 0);
+        assert_eq!(uninstall_entry_score(&linked, &launcher), 0);
     }
 
     #[test]

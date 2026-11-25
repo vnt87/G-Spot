@@ -8,6 +8,7 @@ export type Game = {
   artworkPath: string | null;
   artworkCredit: string | null;
   ready: boolean;
+  dlcCount: number;
 };
 
 export type ThemeName = "night" | "skeu" | "famicom";
@@ -18,7 +19,7 @@ export type Shelf = {
   theme: ThemeName;
 };
 
-export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit">;
+export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit" | "dlcCount">;
 
 export type ArtSource = "steam" | "steamgriddb";
 
@@ -38,4 +39,18 @@ export type ArtSearch = {
   steamAppId: string | null;
   keyConfigured: boolean;
   note: string | null;
+};
+
+export type UninstallPlan = {
+  gameId: string;
+  title: string;
+  source: string;
+  command: string;
+  arguments: string[];
+  detail: string;
+};
+
+export type UninstallOutcome = {
+  shelf: Shelf;
+  message: string;
 };

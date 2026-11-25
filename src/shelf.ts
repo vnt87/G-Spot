@@ -1,7 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { accents, sampleGames } from "./sampleLibrary";
-import type { ArtSearch, Game, GameDraft, Shelf, ThemeName } from "./types";
+import type {
+  ArtSearch,
+  Game,
+  GameDraft,
+  Shelf,
+  ThemeName,
+  UninstallOutcome,
+  UninstallPlan,
+} from "./types";
 
 let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
@@ -41,6 +49,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       ...game,
       artworkPath: previous.get(game.id)?.artworkPath ?? null,
       artworkCredit: previous.get(game.id)?.artworkCredit ?? null,
+      dlcCount: previous.get(game.id)?.dlcCount ?? 0,
       ready: game.exe.trim().length > 0,
     }));
     return {
@@ -78,6 +87,24 @@ export async function launchGame(id: string): Promise<void> {
   await invoke("launch_game", { id });
 }
 
+export async function uninstallPlan(id: string): Promise<UninstallPlan> {
+  if (!isDesktop()) {
+    throw new Error("Uninstalling games runs in the desktop app.");
+  }
+  return invoke<UninstallPlan>("uninstall_plan", { gameId: id });
+}
+
+export async function uninstallGame(id: string): Promise<UninstallOutcome> {
+  if (!isDesktop()) {
+    throw new Error("Uninstalling games runs in the desktop app.");
+  }
+  const outcome = await invoke<UninstallOutcome>("uninstall_game", { gameId: id });
+  return {
+    ...outcome,
+    shelf: { ...outcome.shelf, theme: asTheme(outcome.shelf.theme) },
+  };
+}
+
 export async function pickProgram(): Promise<string | null> {
   const selected = await open({
     title: "Link a program",
@@ -107,6 +134,12 @@ export async function searchArtwork(id: string): Promise<ArtSearch> {
 export async function applyArtwork(id: string, url: string, credit: string | null): Promise<Shelf> {
   const shelf = await invoke<Shelf>("apply_artwork", { gameId: id, url, credit });
   return { ...shelf, theme: asTheme(shelf.theme) };
+}
+
+export async function autoArtwork(id: string): Promise<Shelf | null> {
+  if (!isDesktop()) return null;
+  const shelf = await invoke<Shelf | null>("auto_artwork", { gameId: id });
+  return shelf ? { ...shelf, theme: asTheme(shelf.theme) } : null;
 }
 
 export async function clearArtwork(id: string): Promise<Shelf> {

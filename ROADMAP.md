@@ -119,7 +119,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 
 **Goal:** make the shelf recognizable at a glance and give the hero panel real visual identity.
 
-**Status:** In progress — SteamGridDB search, managed cover storage, and controller-friendly selection are implemented; local image import and hero art remain.
+**Status:** In progress — SteamGridDB search, managed cover storage, portrait cards, a cover-art backdrop, and controller-friendly selection are implemented; local image import remains.
 
 ### Scope
 

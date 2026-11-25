@@ -18,6 +18,7 @@ npm run dev                         # Vite only, port 1420 — browser preview
 npm run tauri dev                   # real desktop app (starts Vite automatically)
 npm run build                       # tsc + vite build (verified working)
 npm run tauri build                 # Windows bundle
+npm run desktop:build               # build and deploy exe to %LOCALAPPDATA%\G-Spot\g-spot.exe
 npx tsc --noEmit                    # typecheck only
 cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
 ```
@@ -41,7 +42,8 @@ src-tauri/
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
 data/
-  library.json        dev-mode library AND production seed (tracked)
+  library.json        dev-mode library (tracked)
+  seed-library.json   empty production seed (tracked)
   state.json          dev-mode last selection + theme (gitignored)
 ```
 
@@ -49,14 +51,14 @@ data/
 
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
-- `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded copy.
+- `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
 - `data/state.json`: last id, theme, and optional user-supplied `steamgriddb_key`, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
 - `ready` is computed backend-side: safe `steam://` URL, or an existing file with an `.exe`/`.lnk` extension. Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
 - All shelf operations are serialized by a global `SHELF_LOCK`; a poisoned lock produces "The shelf is busy."
 - Selection changes call `remember_game` after a 350 ms debounce; remember errors are swallowed. `launch_game` also records the game as last played.
-- Keep `data/library.json`, `src/sampleLibrary.ts`, and the production seed in sync when changing sample content. The production seed is embedded at compile time.
+- Browser preview samples live in `src/sampleLibrary.ts`; production starts with the empty `data/seed-library.json`, embedded at compile time.
 
 ## Tauri command contract
 
@@ -74,6 +76,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |
 | `search_artwork` | `{ gameId: string }` | `ArtSearch` |
 | `apply_artwork` | `{ gameId, url, credit }` | `ShelfView` |
+| `auto_artwork` | `{ gameId: string }` | `ShelfView \| null` |
 | `clear_artwork` | `{ gameId: string }` | `ShelfView` |
 | `artwork_image` | `{ id: string }` | base64 image data or `null` |
 
@@ -96,10 +99,12 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - The carousel selection index runs over `games` plus an implicit Add card at `index === games.length`. Left/right wrap through games and Add. Clicking a non-focused card only selects it; clicking the focused card activates it.
 - State that event handlers read is mirrored into refs (`gamesRef`, `indexRef`, `screenRef`, `themeRef`, `rowRef`, `activateRef`, `settingsButtonRef`) to avoid stale closures in the keydown listener and the `requestAnimationFrame` gamepad loop.
 - Settings uses a scrollable, labelled region rather than a modal. Keyboard/gamepad row movement should also move DOM focus; closing Settings returns focus to its header toggle.
-- The track is positioned by measuring the active card against the shelf width in `useLayoutEffect`, with a `ResizeObserver`; the `is-settled` class enables the CSS transition only after first placement. Changing the carousel layout means revisiting that effect.
+- The portrait-card track is positioned by measuring the active card against the shelf width in `useLayoutEffect`, with a `ResizeObserver`; the `is-settled` class enables the CSS transition only after first placement. It remeasures when returning from Settings. Changing the carousel layout means revisiting that effect.
+- The selected cover is reused as a blurred, dimmed backdrop with a crossfade; games without loaded art use the theme and accent glow. Preserve the scrims for readability and reduced-motion handling.
 - Adding: the desktop path opens the native picker filtered to `.exe`/`.lnk`, derives a title from the filename, assigns the next accent color, saves, and focuses the new game. An unlinked existing game gets the picked program attached. The browser preview can add a blank in-memory entry but cannot link or launch.
-- Cover art is requested explicitly with C / gamepad Y. Steam AppIDs in `steam://rungameid/<id>` offer Steam library portraits; SteamGridDB lookup requires a key added in Settings. Candidates are URL-host-filtered; downloaded images are decoded and re-encoded by Rust.
+- Newly added and detected games queue sequential background SteamGridDB searches when a key is configured, selecting the first allowed portrait; existing games and manually selected artwork are not overwritten. Explicit cover selection remains available with C / gamepad Y. Steam AppIDs in `steam://rungameid/<id>` also offer Steam library portraits in the picker. Candidates are URL-host-filtered; downloaded images are decoded and re-encoded by Rust.
 - Launcher autoscan runs after the initial shelf load and can be rerun from Settings. It reads Steam library manifests (including additional libraries), Epic `.item` manifests, and GOG registry entries. Source IDs are stable to prevent re-import; known executable paths are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
+- GOG `dependsOn` registry metadata identifies installed DLC. DLC records are excluded from autoscan and hidden in shelf views without deleting them from the library; saves preserve hidden DLC entries. Each parent game's derived `dlcCount` is computed from unique registry records, not persisted.
 - Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
 - Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
 
@@ -107,11 +112,13 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 
 | Context | Keyboard | Gamepad (standard mapping) |
 | --- | --- | --- |
-| Shelf | ←/→ move, Enter activate, C cover art, ↑ settings, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, Y (3) cover art, Start (9) settings |
+| Shelf | ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
+| Controller details | Enter/Esc/Backspace close | A (0) or B (1) close |
+| Exit confirmation | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
 | Settings | ←/→ choose theme (row 0), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/scan, B (1)/Start close |
 
-Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden`; do not add a second polling loop. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional.
+Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden` and updates the header input-status indicator and on-screen hints based on connected controllers; do not add a second polling loop. Keyboard controls remain available in either hint mode. Exit defaults to Cancel and uses the window close permission only after confirmation. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional.
 
 ## Design and code conventions
 
@@ -132,7 +139,7 @@ Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 
 ## Gotchas
 
 - Dev and production use different data locations. Testing with `npm run dev` or only `tsc` will not exercise persistence, dialogs, or process control.
-- `data/library.json` is both the dev database and the compile-time production seed; editing it while the app runs affects the next read, but production seeds are only baked in on rebuild.
+- `data/library.json` is the dev database. The separate production seed in `data/seed-library.json` is embedded at compile time and changes only on rebuild.
 - Malformed `library.json` surfaces an error instead of being auto-repaired; missing files are seeded automatically. Writes are direct (not atomic), so avoid killing the app mid-save.
 - The window starts fullscreen at 1920×1080 (minimum 960×540). Launcher restore behavior depends on the saved fullscreen flag at launch time.
 - The native picker and launch code are Windows-specific (`std::os::windows`, Win32 shell APIs). Do not assume cross-platform behavior.

@@ -45,12 +45,12 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
-- **Cover art** — search SteamGridDB with your own API key, or automatically use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally.
+- **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
 - **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
 - **Safe launching** — only `.exe`, `.lnk`, and carefully restricted `steam://` targets are accepted. See [Security and privacy](#security-and-privacy).
 - **Browser preview** — the React UI can run in a normal browser for quick layout work, with an in-memory sample library.
-- **Local-first** — no accounts, no telemetry, and no network calls except an explicit cover-art search.
+- **Local-first** — no accounts or telemetry. With a SteamGridDB key, newly added or detected games trigger an automatic cover search; you can also search manually.
 
 ---
 
@@ -105,9 +105,12 @@ Use the desktop app to exercise dialogs, persistence, and process control.
 ```powershell
 npm run build        # typecheck + build the frontend into dist/
 npm run tauri build  # compile the desktop app and create installers
+npm run desktop:build # build the executable and update %LOCALAPPDATA%\G-Spot\g-spot.exe
 ```
 
 Installers and bundles are written under `src-tauri/target/release/bundle/`. The exact installer formats depend on the configured Tauri bundle targets (MSI and NSIS on Windows by default for `"targets": "all"`).
+
+For a stable desktop shortcut, point it at `%LOCALAPPDATA%\G-Spot\g-spot.exe` and use `npm run desktop:build` whenever you want to update it. Close G-Spot before building so Windows can replace the executable. This command keeps the existing deployed executable if the build fails; `npm run tauri build` alone does not update the shortcut target.
 
 ---
 
@@ -144,12 +147,16 @@ G-Spot opens fullscreen on the game shelf. The layout is roughly:
 
 G-Spot also scans the local Steam libraries, Epic manifest folder, and GOG Windows registry entries on startup. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
 
+GOG entries that declare a parent game are treated as DLC rather than separate shelf cards. The parent displays the number of installed DLCs; this count is derived from GOG's registry records. Previously imported DLC entries remain stored but are hidden while GOG identifies them as DLC.
+
 To attach or replace a program later:
 
 - Select an unlinked or missing game and activate it. The file picker opens and the new path is saved.
 - The hero status explains the current state: `On this PC`, `Program missing`, or `Not linked yet`.
 
 ### Cover art
+
+When a SteamGridDB key is configured, newly added or detected games automatically use the first available SteamGridDB portrait. Searches run in the background and never replace an existing or manually chosen cover. If no key or match is available, the game keeps its fallback artwork. Existing games are not searched automatically.
 
 1. Select a game and press **C** (or gamepad **Y**).
 2. If the game links to Steam (`steam://rungameid/...`), G-Spot first offers Steam's own portrait art automatically.
@@ -185,7 +192,9 @@ Press **F11** in the desktop app to toggle fullscreen. The window starts fullscr
 | Shelf | `Enter` | Launch, link, or activate the focused card |
 | Shelf | `C` | Open cover art for the focused game |
 | Shelf | `↑` | Open Settings |
+| Shelf | `Esc` / `Backspace` | Open the exit confirmation |
 | Shelf | `F11` | Toggle fullscreen (desktop only) |
+| Exit confirmation | `←` / `→`, `Enter`, `Esc` | Choose, confirm, or cancel |
 | Cover art | `←` `→` `↑` `↓` | Choose a cover |
 | Cover art | `Enter` | Apply the focused cover |
 | Cover art | `Esc` / `Backspace` | Close |
@@ -202,11 +211,16 @@ G-Spot reads standard gamepad mappings through the browser Gamepad API. Most XIn
 | --- | --- |
 | D-pad 12–15 or left stick | Move selection |
 | **A** (button 0) | Activate / select |
-| **B** (button 1) | Back / close |
+| **B** (button 1) | Back / close; on the shelf, open the exit confirmation |
 | **Y** (button 3) | Open cover art for the focused game |
+| **RB** (button 5) | Uninstall the focused game |
+| **X** (button 2) | Open controller details |
 | **Start** (button 9) | Open or close Settings |
 
 Holding left or right repeats navigation after a 380 ms delay, then every 160 ms. Gamepad polling pauses when the window is hidden.
+When a controller is connected, on-screen hints show controller controls. In the exit confirmation, use left/right to choose, **A** to confirm, or **B** to cancel. Cancel is selected by default.
+The header shows whether a controller is connected and which hint mode is active. Windows/WebView2 may not expose a controller until you press a button on it; keyboard controls remain available in either mode.
+Select the connected-controller indicator, press **X**, or press **I** on the shelf to see controller names and mappings. Battery level appears only if the gamepad interface exposes it; many devices and WebView2 versions do not.
 
 ---
 
@@ -293,8 +307,8 @@ The installed path comes from Tauri's app data directory for the legacy identifi
 
 ### Seeding and persistence
 
-- In development, `data/library.json` is both the working database and the source of the production seed.
-- In an installed build, a missing `library.json` is created from the embedded copy of that file on first read.
+- In development, `data/library.json` is the working database.
+- In an installed build, a missing `library.json` is created from the empty `data/seed-library.json` embedded at build time. Browser preview samples remain separate.
 - Missing `state.json` is treated as defaults; malformed state also falls back to defaults.
 - A malformed `library.json` produces an error rather than being silently repaired. Back up the file before editing it by hand.
 - Writes are direct, not atomic. Avoid force-quitting the app during a save.
@@ -362,7 +376,8 @@ G-Spot/
 ├── vite.config.ts             Vite/Tauri dev server configuration
 ├── tsconfig.json              Strict TypeScript configuration
 ├── data/
-│   ├── library.json           Dev library and production seed (tracked)
+│   ├── library.json           Dev library (tracked)
+│   ├── seed-library.json      Empty production seed (tracked)
 │   └── state.json             Dev selection/theme state (gitignored)
 ├── public/                    Static assets copied by Vite
 ├── src/
@@ -468,7 +483,7 @@ Vite is configured for port `1420` with `strictPort: true`, so another process o
 
 ## Security and privacy
 
-G-Spot is local-first and collects no telemetry. Network access happens only after you explicitly open the cover-art picker: it queries SteamGridDB with your saved personal key and checks Steam CDN portrait URLs for Steam-linked games. A SteamGridDB key is optional, stored in local `state.json`, and never sent to the frontend.
+G-Spot is local-first and collects no telemetry. With a saved SteamGridDB key, adding or detecting a game triggers a background SteamGridDB search (and Steam CDN checks for Steam-linked games). Opening the cover-art picker also performs a search. The optional key is stored locally in `state.json` and never sent to the frontend.
 
 Launch safety:
 
@@ -490,6 +505,12 @@ Notes:
 ---
 
 ## Troubleshooting
+
+### Uninstall says no uninstaller was found
+
+- Manually linked `.exe` and `.lnk` games need a matching Windows uninstall entry. If the program has no registered uninstaller, G-Spot cannot uninstall it safely.
+- For Steam, Epic, or GOG games, try **Scan for installed games** in Settings or re-add the game so its source ID can be detected.
+- If an uninstaller opens but the game still appears installed, G-Spot keeps the shelf entry so you do not lose track of it.
 
 ### `Port 1420 is already in use`
 
@@ -531,7 +552,7 @@ Check that the state file is writable. In development it is `data/state.json`; i
 Close G-Spot first, then back up and remove the relevant files:
 
 - Remove `state.json` to reset the last selection and theme.
-- Remove `library.json` to reseed the sample library on the next run.
+- Remove `library.json` to reseed an empty library on the next run.
 
 In development these live in `data/`; in an installed build they live in `%APPDATA%\com.dmote.launcher\`.
 

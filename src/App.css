@@ -50,6 +50,44 @@ a {
   user-select: none;
 }
 
+.artwork-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.backdrop-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  filter: blur(28px) saturate(0.8);
+  transform: scale(1.08);
+}
+
+.backdrop-image.is-current {
+  animation: backdrop-in 650ms ease both;
+}
+
+.backdrop-image.is-previous {
+  animation: backdrop-out 650ms ease both;
+}
+
+.backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 10, 12, 0.91) 0%,
+    rgba(9, 10, 12, 0.78) 42%,
+    rgba(9, 10, 12, 0.66) 100%
+  ), linear-gradient(0deg, #090a0c 0%, transparent 60%);
+}
+
 .glow {
   position: absolute;
   inset: 0;
@@ -77,6 +115,91 @@ a {
 
 .top-tools {
   gap: 0.8em;
+}
+
+.input-status {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.28em 0.8em 0.22em;
+  border: 1.5px solid rgba(244, 241, 234, 0.38);
+  border-radius: 999px;
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: clamp(16px, 1.15vw, 22px);
+  font-weight: 680;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.input-status:disabled {
+  cursor: default;
+}
+
+.input-status:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 4px;
+}
+
+.input-status-icon {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.input-status-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.input-status-dot {
+  position: absolute;
+  right: -0.1em;
+  bottom: -0.05em;
+  width: 0.5em;
+  height: 0.5em;
+  border: 1px solid #090a0c;
+  border-radius: 50%;
+  background: #a7a49c;
+}
+
+.input-status.is-connected .input-status-dot {
+  background: #8ed79b;
+  box-shadow: 0 0 10px rgba(142, 215, 155, 0.5);
+}
+
+.input-status-copy {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  line-height: 1.2;
+}
+
+.input-status-mode {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+@media (max-width: 1050px) {
+  .top {
+    flex-wrap: wrap;
+    gap: 0.7em 1em;
+  }
+
+  .top-tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+.menu-button,
+.input-status {
+  min-height: clamp(40px, 2.7vw, 52px);
 }
 
 .menu-button {
@@ -199,9 +322,11 @@ a {
 .shelf {
   width: 100%;
   min-width: 0;
-  height: calc(clamp(176px, 30vh, 360px) + 64px);
+  height: calc(clamp(210px, 38vh, 430px) + 64px);
+  flex: 0 0 auto;
   overflow: hidden;
   padding: 32px 0;
+  animation: shelf-in 360ms var(--ease);
 }
 
 .track {
@@ -214,13 +339,14 @@ a {
 }
 
 .track.is-settled {
-  transition: transform 520ms var(--ease);
+  transition: transform 560ms var(--ease);
 }
 
 .card {
   position: relative;
-  flex: 0 0 clamp(240px, 28vw, 460px);
-  height: clamp(168px, 30vh, 340px);
+  flex: 0 0 auto;
+  width: calc(clamp(210px, 38vh, 430px) * 2 / 3);
+  height: clamp(210px, 38vh, 430px);
   overflow: hidden;
   border-radius: 22px;
   background: var(--accent, #2a2d33);
@@ -281,7 +407,7 @@ a {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
+  object-position: center;
 }
 
 .card.has-art {
@@ -322,7 +448,7 @@ a {
 
 .card h2 {
   font-family: var(--display);
-  font-size: clamp(26px, 2vw, 38px);
+  font-size: clamp(21px, 1.65vw, 32px);
   font-weight: 650;
   line-height: 1.05;
   letter-spacing: -0.03em;
@@ -389,6 +515,7 @@ a {
 
 .hints {
   display: flex;
+  flex-wrap: wrap;
   gap: clamp(18px, 2vw, 36px);
   align-items: center;
   min-height: 2.4em;
@@ -462,11 +589,32 @@ kbd {
   }
 }
 
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes shelf-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .led,
   .hero-copy,
-  .settings {
+  .settings,
+  .backdrop-image,
+  .shelf {
     animation: none;
+  }
+
+  .backdrop-image.is-previous {
+    display: none;
   }
 
   .card,
@@ -485,6 +633,17 @@ kbd {
   padding-top: clamp(12px, 2vh, 24px);
   padding-bottom: clamp(12px, 2vh, 24px);
   cursor: default;
+}
+
+.dlc-count {
+  display: inline-block;
+  margin: 0.55em 0 0;
+  padding: 0.25em 0.65em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.15vw, 20px);
+  font-weight: 600;
 }
 
 .shell.is-settings .shelf {
@@ -966,20 +1125,61 @@ kbd {
   color: #ffb4a2;
 }
 
-.art-grid {
+.art-browser {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(12px, 1.2vw, 20px);
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  gap: clamp(16px, 2vw, 28px);
   margin-top: 1.1em;
+  align-items: start;
+}
+
+.art-preview {
+  padding: 10px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(244, 241, 234, 0.12);
+}
+
+.art-preview img,
+.art-preview-empty {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  object-fit: cover;
+  background: #171a1f;
+}
+
+.art-preview-empty {
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+}
+
+.art-preview-meta {
+  margin: 0.7em 0 0;
+  color: var(--muted);
+  font-size: clamp(14px, 1vw, 18px);
+}
+
+.art-strip {
+  display: flex;
+  gap: clamp(12px, 1.2vw, 18px);
+  overflow-x: auto;
+  padding: 6px 4px 12px;
+  scroll-snap-type: x proximity;
+  scroll-padding: 12px;
+  scrollbar-width: thin;
 }
 
 .art-choice {
   position: relative;
+  flex: 0 0 clamp(150px, 13vw, 210px);
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: 14px;
   background: #171a1f;
   box-shadow: inset 0 0 0 1px rgba(244, 241, 234, 0.12);
+  scroll-snap-align: start;
   transition:
     transform 220ms var(--ease),
     box-shadow 220ms var(--ease);
@@ -992,7 +1192,8 @@ kbd {
   object-fit: cover;
 }
 
-.art-choice.is-focused {
+.art-choice.is-focused,
+.art-choice:focus-visible {
   transform: translateY(-4px);
   box-shadow:
     0 0 0 4px var(--signal),
@@ -1039,15 +1240,24 @@ kbd {
   color: var(--quiet);
 }
 
+.art-button.is-danger {
+  border-color: rgba(232, 112, 96, 0.62);
+  color: #ffd9d3;
+}
+
 .art-hint {
   margin: 0.9em 0 0;
   color: var(--quiet);
   font-size: clamp(13px, 0.95vw, 17px);
 }
 
-@media (max-width: 820px) {
-  .art-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 900px) {
+  .art-browser {
+    grid-template-columns: 1fr;
+  }
+
+  .art-preview {
+    max-width: min(320px, 60vw);
   }
 }
 
@@ -1085,6 +1295,7 @@ html[data-theme="skeu"] .glow {
 
 html[data-theme="skeu"] .brand,
 html[data-theme="skeu"] .menu-button,
+html[data-theme="skeu"] .input-status,
 html[data-theme="skeu"] .theme-option,
 html[data-theme="skeu"] .setting-done,
 html[data-theme="skeu"] kbd {
@@ -1104,6 +1315,123 @@ html[data-theme="skeu"] .brand {
 html[data-theme="skeu"] .wordmark {
   color: #3a3228;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+html[data-theme="skeu"] .backdrop-scrim {
+  background: linear-gradient(90deg, rgba(61, 40, 24, 0.86), rgba(61, 40, 24, 0.76)),
+    linear-gradient(0deg, rgba(61, 40, 24, 0.7), transparent);
+}
+
+.exit-panel {
+  width: min(620px, 100%);
+  padding: clamp(24px, 3vw, 42px);
+  border: 1px solid rgba(244, 241, 234, 0.25);
+  border-radius: 24px;
+  background: #16181c;
+  color: #f4f1ea;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.exit-panel h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(32px, 3vw, 48px);
+}
+
+.exit-panel > p:not(.eyebrow) {
+  color: #d4cec3;
+  font-size: clamp(18px, 1.4vw, 24px);
+  line-height: 1.4;
+}
+
+.exit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.exit-actions .art-button {
+  flex: 1 1 160px;
+}
+
+.exit-actions .art-button.is-focused,
+.exit-actions .art-button:focus-visible {
+  outline: 4px solid var(--signal);
+  outline-offset: 4px;
+  background: rgba(240, 180, 41, 0.18);
+}
+
+.exit-panel .exit-hint {
+  margin: 24px 0 0;
+  font-size: clamp(15px, 1.1vw, 19px) !important;
+}
+
+.uninstall-details {
+  margin: 1.2em 0 0;
+  display: grid;
+  gap: 0.65em;
+  font-size: clamp(15px, 1.05vw, 19px);
+}
+
+.uninstall-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.uninstall-details dt {
+  color: #d4cec3;
+}
+
+.uninstall-details dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.controller-panel {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.controller-detail {
+  margin-top: 1.25em;
+  padding-top: 1em;
+  border-top: 1px solid rgba(244, 241, 234, 0.2);
+}
+
+.controller-detail h3 {
+  margin: 0 0 0.75em;
+  overflow-wrap: anywhere;
+  font-size: clamp(19px, 1.5vw, 26px);
+}
+
+.controller-detail dl {
+  display: grid;
+  gap: 0.5em;
+  margin: 0;
+  font-size: clamp(17px, 1.2vw, 22px);
+}
+
+.controller-detail dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.controller-detail dt {
+  color: #d4cec3;
+}
+
+.controller-detail dd {
+  margin: 0;
+  text-align: right;
+}
+
+.controller-panel .controller-note {
+  margin: 1em 0 0;
+  font-size: clamp(15px, 1vw, 18px) !important;
 }
 
 html[data-theme="skeu"] .preview-flag {
@@ -1131,6 +1459,10 @@ html[data-theme="skeu"] .clock {
 html[data-theme="skeu"] .menu-button {
   border: 0;
   letter-spacing: 0.08em;
+}
+
+html[data-theme="skeu"] .input-status {
+  border: 0;
 }
 
 html[data-theme="skeu"] .menu-button.is-open {
@@ -1329,8 +1661,14 @@ html[data-theme="famicom"] .glow {
   mix-blend-mode: multiply;
 }
 
+html[data-theme="famicom"] .backdrop-scrim {
+  background: linear-gradient(90deg, rgba(225, 211, 184, 0.93), rgba(203, 184, 149, 0.86)),
+    linear-gradient(0deg, rgba(184, 161, 126, 0.7), transparent);
+}
+
 html[data-theme="famicom"] .brand,
 html[data-theme="famicom"] .menu-button,
+html[data-theme="famicom"] .input-status,
 html[data-theme="famicom"] .theme-option,
 html[data-theme="famicom"] .setting-done,
 html[data-theme="famicom"] kbd {
@@ -1379,6 +1717,10 @@ html[data-theme="famicom"] .clock {
 html[data-theme="famicom"] .menu-button {
   border: 0;
   letter-spacing: 0.08em;
+}
+
+html[data-theme="famicom"] .input-status {
+  border: 0;
 }
 
 html[data-theme="famicom"] .menu-button.is-open {

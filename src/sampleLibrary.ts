@@ -1,6 +1,6 @@
 import type { Game } from "./types";
 
-const artwork = { artworkPath: null, artworkCredit: null };
+const artwork = { artworkPath: null, artworkCredit: null, dlcCount: 0 };
 
 export const sampleGames: Game[] = [
   {

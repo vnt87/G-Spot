@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import Settings from "./Settings";
 import {
   applyArtwork,
+  autoArtwork,
   artworkImage,
   clearArtwork,
   draftFromPath,
@@ -17,12 +18,13 @@ import {
   searchArtwork,
   steamGridDbStatus,
   toDraft,
+  uninstallGame,
+  uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, Game, ThemeName } from "./types";
+import type { ArtCandidate, Game, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
 
 const ADD_ACCENT = "#F0B429";
-const PICKER_COLUMNS = 4;
 
 type Picker = {
   gameId: string;
@@ -33,6 +35,27 @@ type Picker = {
   keyConfigured: boolean;
   error: string | null;
 };
+
+type ControllerInfo = {
+  index: number;
+  name: string;
+  mapping: string;
+  battery: string;
+};
+
+function controllerInfo(pad: Gamepad): ControllerInfo {
+  const battery = (pad as Gamepad & { battery?: { level?: number; charging?: boolean } }).battery;
+  const level = battery?.level;
+  const batteryText = typeof level === "number" && Number.isFinite(level) && level >= 0 && level <= 1
+    ? `${Math.round(level * 100)}%${battery?.charging ? " · charging" : ""}`
+    : "Not available";
+  return {
+    index: pad.index,
+    name: pad.id.trim() || "Unknown controller",
+    mapping: pad.mapping === "standard" ? "Standard" : pad.mapping || "Unspecified",
+    battery: batteryText,
+  };
+}
 
 function inkFor(hex: string): string {
   const value = Number.parseInt(hex.slice(1), 16);
@@ -67,6 +90,33 @@ function Clock() {
   );
 }
 
+function ArtworkBackdrop({ src }: { src: string | null }) {
+  const [layers, setLayers] = useState<{ current: string | null; previous: string | null }>({
+    current: src,
+    previous: null,
+  });
+
+  useEffect(() => {
+    setLayers((old) => (old.current === src ? old : { current: src, previous: old.current }));
+    const timer = window.setTimeout(() => {
+      setLayers((old) => (old.previous ? { ...old, previous: null } : old));
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [src]);
+
+  return (
+    <div className="artwork-backdrop" aria-hidden="true">
+      {layers.previous && (
+        <img key={`previous-${layers.previous}`} className="backdrop-image is-previous" src={layers.previous} alt="" />
+      )}
+      {layers.current && (
+        <img key={`current-${layers.current}`} className="backdrop-image is-current" src={layers.current} alt="" />
+      )}
+      {(layers.current || layers.previous) && <div className="backdrop-scrim" />}
+    </div>
+  );
+}
+
 export default function App() {
   const desktop = isDesktop();
   const [games, setGames] = useState<Game[]>([]);
@@ -80,8 +130,36 @@ export default function App() {
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
+  const [controllerConnected, setControllerConnected] = useState(false);
+  const [controllers, setControllers] = useState<ControllerInfo[]>([]);
+  const [controllerDetailsOpen, setControllerDetailsOpen] = useState(false);
+  const controllerDetailsRef = useRef(false);
+  const controllerButtonRef = useRef<HTMLButtonElement>(null);
+  const controllerCloseRef = useRef<HTMLButtonElement>(null);
+  const [exitOpen, setExitOpen] = useState(false);
+  const [exitChoice, setExitChoice] = useState<"cancel" | "exit">("cancel");
+  const exitOpenRef = useRef(false);
+  const exitChoiceRef = useRef<"cancel" | "exit">("cancel");
+  const cancelExitRef = useRef<HTMLButtonElement>(null);
+  const confirmExitRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const [uninstallOpen, setUninstallOpen] = useState(false);
+  const [uninstallPlan, setUninstallPlan] = useState<UninstallPlan | null>(null);
+  const [uninstallError, setUninstallError] = useState<string | null>(null);
+  const [uninstallBusy, setUninstallBusy] = useState(false);
+  const [uninstallChoice, setUninstallChoice] = useState<"cancel" | "uninstall">("cancel");
+  const uninstallOpenRef = useRef(false);
+  const uninstallPlanRef = useRef<UninstallPlan | null>(null);
+  const uninstallErrorRef = useRef<string | null>(null);
+  const uninstallBusyRef = useRef(false);
+  const uninstallChoiceRef = useRef<"cancel" | "uninstall">("cancel");
+  const uninstallGameIdRef = useRef<string | null>(null);
+  const cancelUninstallRef = useRef<HTMLButtonElement>(null);
+  const confirmUninstallRef = useRef<HTMLButtonElement>(null);
+  const uninstallPreviousFocusRef = useRef<HTMLElement | null>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const artChoiceRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const gamesRef = useRef(games);
   const indexRef = useRef(index);
   const toastTimer = useRef(0);
@@ -94,18 +172,82 @@ export default function App() {
   const pickerRef = useRef<Picker | null>(picker);
   const requestedArt = useRef(new Set<string>());
   const scanPromise = useRef<Promise<number> | null>(null);
+  const autoArtworkQueue = useRef<Promise<void>>(Promise.resolve());
+  const autoArtworkSkipped = useRef(new Set<string>());
   gamesRef.current = games;
   indexRef.current = index;
   screenRef.current = screen;
   themeRef.current = theme;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
+  uninstallPlanRef.current = uninstallPlan;
+  uninstallErrorRef.current = uninstallError;
+
+  const openControllerDetails = useCallback(() => {
+    if (controllerDetailsRef.current || exitOpenRef.current || uninstallOpenRef.current || pickerRef.current) return;
+    controllerDetailsRef.current = true;
+    setControllerDetailsOpen(true);
+  }, []);
+
+  const closeControllerDetails = useCallback(() => {
+    controllerDetailsRef.current = false;
+    setControllerDetailsOpen(false);
+    window.requestAnimationFrame(() => controllerButtonRef.current?.focus({ preventScroll: true }));
+  }, []);
+
+  useEffect(() => {
+    if (controllerDetailsOpen) controllerCloseRef.current?.focus();
+  }, [controllerDetailsOpen]);
+
+  const openExit = useCallback(() => {
+    if (exitOpenRef.current || uninstallOpenRef.current) return;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    exitOpenRef.current = true;
+    exitChoiceRef.current = "cancel";
+    setExitChoice("cancel");
+    setExitOpen(true);
+  }, []);
+
+  const cancelExit = useCallback(() => {
+    exitOpenRef.current = false;
+    setExitOpen(false);
+  }, []);
+
+  const chooseExit = useCallback((choice: "cancel" | "exit") => {
+    exitChoiceRef.current = choice;
+    setExitChoice(choice);
+    (choice === "cancel" ? cancelExitRef : confirmExitRef).current?.focus();
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
+
+  const confirmExit = useCallback(async () => {
+    if (!isDesktop()) {
+      cancelExit();
+      showToast("Exit is available in the desktop app.");
+      return;
+    }
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().close();
+    } catch (error: unknown) {
+      cancelExit();
+      showToast(messageFor(error));
+    }
+  }, [cancelExit, showToast]);
+
+  useEffect(() => {
+    if (exitOpen) {
+      cancelExitRef.current?.focus();
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus({ preventScroll: true });
+      previousFocusRef.current = null;
+    }
+  }, [exitOpen]);
 
   const applyShelf = useCallback((nextGames: Game[], preferId?: string | null) => {
     gamesRef.current = nextGames;
@@ -117,6 +259,126 @@ export default function App() {
       return 0;
     });
   }, []);
+
+  const closeUninstall = useCallback(() => {
+    if (uninstallBusyRef.current) return;
+    uninstallOpenRef.current = false;
+    uninstallGameIdRef.current = null;
+    setUninstallOpen(false);
+    window.requestAnimationFrame(() => {
+      uninstallPreviousFocusRef.current?.focus({ preventScroll: true });
+      uninstallPreviousFocusRef.current = null;
+    });
+  }, []);
+
+  const openUninstall = useCallback(async () => {
+    const game = gamesRef.current[indexRef.current];
+    if (
+      !game ||
+      uninstallOpenRef.current ||
+      exitOpenRef.current ||
+      pickerRef.current ||
+      controllerDetailsRef.current
+    ) {
+      return;
+    }
+    uninstallPreviousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    uninstallOpenRef.current = true;
+    uninstallGameIdRef.current = game.id;
+    uninstallChoiceRef.current = "cancel";
+    uninstallBusyRef.current = false;
+    uninstallPlanRef.current = null;
+    uninstallErrorRef.current = null;
+    setUninstallChoice("cancel");
+    setUninstallBusy(false);
+    setUninstallPlan(null);
+    setUninstallError(null);
+    setUninstallOpen(true);
+
+    try {
+      const plan = await getUninstallPlan(game.id);
+      if (uninstallGameIdRef.current !== game.id) return;
+      uninstallPlanRef.current = plan;
+      setUninstallPlan(plan);
+    } catch (error: unknown) {
+      if (uninstallGameIdRef.current !== game.id) return;
+      const message = messageFor(error);
+      uninstallErrorRef.current = message;
+      setUninstallError(message);
+    }
+  }, []);
+
+  const chooseUninstall = useCallback((choice: "cancel" | "uninstall") => {
+    if (uninstallBusyRef.current) return;
+    uninstallChoiceRef.current = choice;
+    setUninstallChoice(choice);
+    (choice === "cancel" ? cancelUninstallRef : confirmUninstallRef).current?.focus();
+  }, []);
+
+  const confirmUninstall = useCallback(async () => {
+    const plan = uninstallPlanRef.current;
+    if (!plan || uninstallBusyRef.current || uninstallErrorRef.current) return;
+    uninstallBusyRef.current = true;
+    setUninstallBusy(true);
+    try {
+      const outcome = await uninstallGame(plan.gameId);
+      const removedIndex = gamesRef.current.findIndex((game) => game.id === plan.gameId);
+      const nextId =
+        gamesRef.current[removedIndex + 1]?.id ??
+        gamesRef.current[removedIndex - 1]?.id ??
+        null;
+      applyShelf(outcome.shelf.games, nextId);
+      requestedArt.current.delete(plan.gameId);
+      autoArtworkSkipped.current.delete(plan.gameId);
+      setArt((current) => {
+        const next = { ...current };
+        delete next[plan.gameId];
+        return next;
+      });
+      uninstallOpenRef.current = false;
+      uninstallGameIdRef.current = null;
+      setUninstallOpen(false);
+      showToast(outcome.message);
+    } catch (error: unknown) {
+      const message = messageFor(error);
+      uninstallErrorRef.current = message;
+      setUninstallError(message);
+    } finally {
+      uninstallBusyRef.current = false;
+      setUninstallBusy(false);
+    }
+  }, [applyShelf, showToast]);
+
+  useEffect(() => {
+    if (uninstallOpen) cancelUninstallRef.current?.focus();
+  }, [uninstallOpen]);
+
+  const queueAutomaticArtwork = useCallback((ids: string[]) => {
+    if (!desktop || ids.length === 0) return;
+    autoArtworkQueue.current = autoArtworkQueue.current.then(async () => {
+      let failed = false;
+      for (const id of ids) {
+        if (autoArtworkSkipped.current.has(id)) continue;
+        try {
+          const shelf = await autoArtwork(id);
+          const updated = shelf?.games.find((game) => game.id === id);
+          if (!updated?.artworkPath || autoArtworkSkipped.current.has(id)) continue;
+          requestedArt.current.delete(id);
+          setGames((current) =>
+            current.map((game) =>
+              game.id === id && !game.artworkPath
+                ? { ...game, artworkPath: updated.artworkPath, artworkCredit: updated.artworkCredit }
+                : game,
+            ),
+          );
+        } catch {
+          failed = true;
+        }
+      }
+      if (failed) showToast("Some automatic cover searches failed. You can choose cover art manually.");
+    });
+  }, [desktop, showToast]);
 
   const scanLaunchers = useCallback(
     async (notifyWhenEmpty = true): Promise<number> => {
@@ -147,6 +409,7 @@ export default function App() {
         const selectedId = currentGames[indexRef.current]?.id;
         const shelf = await saveShelf([...currentGames.map(toDraft), ...additions]);
         applyShelf(shelf.games, selectedId);
+        queueAutomaticArtwork(additions.map((game) => game.id));
         showToast(`Added ${additions.length} new game${additions.length === 1 ? "" : "s"} from your launchers.`);
         return additions.length;
       })();
@@ -161,7 +424,7 @@ export default function App() {
         scanPromise.current = null;
       }
     },
-    [applyShelf, desktop, showToast],
+    [applyShelf, desktop, queueAutomaticArtwork, showToast],
   );
 
   useEffect(() => {
@@ -371,6 +634,7 @@ export default function App() {
         if (!path) return;
         const added = draftFromPath(path, currentGames.length);
         await persist([...currentGames.map(toDraft), added], added.id);
+        queueAutomaticArtwork([added.id]);
       } catch (error: unknown) {
         showToast(messageFor(error));
       }
@@ -402,7 +666,7 @@ export default function App() {
     } finally {
       setStarting(false);
     }
-  }, [desktop, persist, showToast]);
+  }, [desktop, persist, queueAutomaticArtwork, showToast]);
 
   useEffect(() => {
     activateRef.current = () => {
@@ -412,7 +676,8 @@ export default function App() {
 
   const openArtPicker = useCallback(async () => {
     const game = gamesRef.current[indexRef.current];
-    if (!game) return;
+    if (!game || uninstallOpenRef.current) return;
+    autoArtworkSkipped.current.add(game.id);
     if (!desktop) {
       showToast("Cover art search runs in the desktop app.");
       return;
@@ -452,17 +717,24 @@ export default function App() {
     }
   }, [desktop, sgdbConfigured, showToast]);
 
-  const movePicker = useCallback((deltaX: number, deltaY: number) => {
+  const movePicker = useCallback((delta: number) => {
     setPicker((current) => {
       if (!current || current.candidates.length === 0) return current;
       const last = current.candidates.length - 1;
-      let next = current.index;
-      if (deltaX) next += deltaX;
-      if (deltaY) next += deltaY * PICKER_COLUMNS;
-      next = Math.max(0, Math.min(last, next));
+      const next = Math.max(0, Math.min(last, current.index + delta));
       return next === current.index ? current : { ...current, index: next };
     });
   }, []);
+
+  useEffect(() => {
+    if (!picker || picker.candidates.length === 0) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    artChoiceRefs.current[picker.index]?.scrollIntoView({
+      block: "nearest",
+      inline: "center",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [picker?.index, picker?.candidates.length, picker?.gameId]);
 
   const chooseArt = useCallback(async (selectedIndex?: number) => {
     const current = pickerRef.current;
@@ -519,6 +791,50 @@ export default function App() {
       focusSettingsRow(row);
     };
     const onKey = (event: KeyboardEvent) => {
+      if (controllerDetailsRef.current) {
+        if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          closeControllerDetails();
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          controllerCloseRef.current?.focus();
+        }
+        return;
+      }
+      if (exitOpenRef.current) {
+        if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          cancelExit();
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          chooseExit(event.key === "ArrowLeft" ? "cancel" : "exit");
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          chooseExit(exitChoiceRef.current === "cancel" ? "exit" : "cancel");
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (exitChoiceRef.current === "exit") void confirmExit();
+          else cancelExit();
+        }
+        return;
+      }
+      if (uninstallOpenRef.current) {
+        if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          closeUninstall();
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          chooseUninstall(event.key === "ArrowLeft" ? "cancel" : "uninstall");
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          chooseUninstall(uninstallChoiceRef.current === "cancel" ? "uninstall" : "cancel");
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+          else closeUninstall();
+        }
+        return;
+      }
       if (event.key === "F11" && isDesktop()) {
         event.preventDefault();
         void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
@@ -529,21 +845,18 @@ export default function App() {
       }
 
       if (pickerRef.current) {
-        if (event.key === "ArrowLeft") {
+        if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
           event.preventDefault();
-          movePicker(-1, 0);
-        } else if (event.key === "ArrowRight") {
+          movePicker(-1);
+        } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
           event.preventDefault();
-          movePicker(1, 0);
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault();
-          movePicker(0, -1);
-        } else if (event.key === "ArrowDown") {
-          event.preventDefault();
-          movePicker(0, 1);
+          movePicker(1);
         } else if (event.key === "Enter") {
           event.preventDefault();
           void chooseArt();
+        } else if (event.key === "Delete") {
+          event.preventDefault();
+          void removeArt();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
           setPicker(null);
@@ -552,6 +865,9 @@ export default function App() {
       }
 
       const target = event.target as HTMLElement | null;
+      if (target === controllerButtonRef.current && (event.key === "Enter" || event.key === " ")) {
+        return;
+      }
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
         if (event.key === "Escape") closeSettings();
         else if (
@@ -615,11 +931,20 @@ export default function App() {
       } else if (event.key === "c" || event.key === "C") {
         event.preventDefault();
         void openArtPicker();
+      } else if (event.key === "u" || event.key === "U" || event.key === "Delete") {
+        event.preventDefault();
+        void openUninstall();
+      } else if ((event.key === "i" || event.key === "I") && navigator.getGamepads().some((pad) => pad?.connected)) {
+        event.preventDefault();
+        openControllerDetails();
+      } else if (event.key === "Escape" || event.key === "Backspace") {
+        event.preventDefault();
+        openExit();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [chooseArt, closeSettings, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -650,6 +975,10 @@ export default function App() {
     let previousLeft = false;
     let previousRight = false;
     let previousY = false;
+    let previousX = false;
+    let previousRightBumper = false;
+    let wasConnected = false;
+    let controllerSignature = "";
 
     const loop = (now: number) => {
       if (!document.hidden) {
@@ -660,9 +989,16 @@ export default function App() {
         let buttonA = false;
         let buttonB = false;
         let buttonY = false;
+        let buttonX = false;
+        let rightBumper = false;
         let start = false;
+        let connected = false;
+        const availableControllers: ControllerInfo[] = [];
         for (const pad of navigator.getGamepads()) {
           if (!pad) continue;
+          if (!pad.connected) continue;
+          connected = true;
+          availableControllers.push(controllerInfo(pad));
           left = left || Boolean(pad.buttons[14]?.pressed) || pad.axes[0] < -0.55;
           right = right || Boolean(pad.buttons[15]?.pressed) || pad.axes[0] > 0.55;
           up = up || Boolean(pad.buttons[12]?.pressed) || pad.axes[1] < -0.55;
@@ -670,19 +1006,51 @@ export default function App() {
           buttonA = buttonA || Boolean(pad.buttons[0]?.pressed);
           buttonB = buttonB || Boolean(pad.buttons[1]?.pressed);
           buttonY = buttonY || Boolean(pad.buttons[3]?.pressed);
+          buttonX = buttonX || Boolean(pad.buttons[2]?.pressed);
+          rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
         }
-        if (pickerRef.current) {
+        if (connected !== wasConnected) {
+          wasConnected = connected;
+          setControllerConnected(connected);
+        }
+        const signature = JSON.stringify(availableControllers);
+        if (signature !== controllerSignature) {
+          controllerSignature = signature;
+          setControllers(availableControllers);
+        }
+        if (controllerDetailsRef.current) {
           held.clear();
-          if (left && !previousLeft) movePicker(-1, 0);
-          if (right && !previousRight) movePicker(1, 0);
-          if (up && !previousUp) movePicker(0, -1);
-          if (down && !previousDown) movePicker(0, 1);
+          if ((buttonB && !previousB) || (buttonA && !previousA) || !connected) closeControllerDetails();
+        } else if (exitOpenRef.current) {
+          held.clear();
+          if (left && !previousLeft) chooseExit("cancel");
+          if (right && !previousRight) chooseExit("exit");
+          if (buttonB && !previousB) cancelExit();
+          if (buttonA && !previousA) {
+            if (exitChoiceRef.current === "exit") void confirmExit();
+            else cancelExit();
+          }
+        } else if (uninstallOpenRef.current) {
+          held.clear();
+          if (left && !previousLeft) chooseUninstall("cancel");
+          if (right && !previousRight) chooseUninstall("uninstall");
+          if (buttonB && !previousB) closeUninstall();
+          if (buttonA && !previousA) {
+            if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+            else closeUninstall();
+          }
+        } else if (pickerRef.current) {
+          held.clear();
+          if ((left && !previousLeft) || (up && !previousUp)) movePicker(-1);
+          if ((right && !previousRight) || (down && !previousDown)) movePicker(1);
           if (buttonA && !previousA) void chooseArt();
+          if (buttonX && !previousX) void removeArt();
           if (buttonB && !previousB) setPicker(null);
           if (buttonY && !previousY) setPicker(null);
         } else if (screenRef.current === "settings") {
           held.clear();
+          if (buttonX && !previousX) openControllerDetails();
           if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
           if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
           if (up && !previousUp) {
@@ -700,11 +1068,18 @@ export default function App() {
             else closeSettings();
           }
         } else {
-          press(left && !right, "left", now, () => move(-1));
-          press(right && !left, "right", now, () => move(1));
-          if (buttonA && !previousA) activateRef.current();
-          if (buttonY && !previousY) void openArtPicker();
-          if ((up && !previousUp) || (start && !previousStart)) openSettings();
+          if (buttonB && !previousB) {
+            held.clear();
+            openExit();
+          } else {
+            press(left && !right, "left", now, () => move(-1));
+            press(right && !left, "right", now, () => move(1));
+            if (buttonA && !previousA) activateRef.current();
+            if (buttonY && !previousY) void openArtPicker();
+            if (buttonX && !previousX) openControllerDetails();
+            if (rightBumper && !previousRightBumper) void openUninstall();
+            if ((up && !previousUp) || (start && !previousStart)) openSettings();
+          }
           if (!left) held.delete("left");
           if (!right) held.delete("right");
         }
@@ -716,6 +1091,8 @@ export default function App() {
         previousLeft = left;
         previousRight = right;
         previousY = buttonY;
+        previousX = buttonX;
+        previousRightBumper = rightBumper;
       } else {
         held.clear();
         previousA = false;
@@ -726,18 +1103,20 @@ export default function App() {
         previousLeft = false;
         previousRight = false;
         previousY = false;
+        previousX = false;
+        previousRightBumper = false;
       }
       frame = window.requestAnimationFrame(loop);
     };
 
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [chooseArt, closeSettings, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openSettings]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
     const track = trackRef.current;
-    if (!shelf || !track) return;
+    if (!shelf || !track || screen === "settings") return;
 
     const place = () => {
       const card = track.querySelector<HTMLElement>("[data-active='true']");
@@ -754,7 +1133,7 @@ export default function App() {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [index, games, loaded]);
+  }, [index, games, loaded, screen]);
 
   const selected = games[index];
   const adding = !selected;
@@ -768,14 +1147,46 @@ export default function App() {
 
   return (
     <main className={settingsOpen ? "shell is-settings" : "shell"} style={{ "--glow": accent } as CSSProperties}>
+      <ArtworkBackdrop src={selected ? art[selected.id] ?? null : null} />
       <div className="glow" />
-      <header className="top">
+      <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen}>
         <div className="brand">
           <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
           <span className="wordmark">G-Spot</span>
           {!desktop && <span className="preview-flag">Browser preview</span>}
         </div>
         <div className="top-tools">
+          <div role="status" aria-live="polite" aria-atomic="true">
+            <button
+              ref={controllerButtonRef}
+              type="button"
+              className={controllerConnected ? "input-status is-connected" : "input-status"}
+              disabled={!controllerConnected}
+              aria-haspopup={controllerConnected ? "dialog" : undefined}
+              aria-expanded={controllerConnected ? controllerDetailsOpen : undefined}
+              onClick={openControllerDetails}
+            >
+            <span className="input-status-icon" aria-hidden="true">
+              {controllerConnected ? (
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M7.4 8h9.2a4 4 0 0 1 3.9 3.1l1 4.5a2.2 2.2 0 0 1-3.5 2.2L15.7 16H8.3L6 17.8a2.2 2.2 0 0 1-3.5-2.2l1-4.5A4 4 0 0 1 7.4 8Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+                  <path d="M7.5 10.5v4M5.5 12.5h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  <circle cx="16.3" cy="11.5" r="1" fill="currentColor" />
+                  <circle cx="18.3" cy="13.5" r="1" fill="currentColor" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect x="2.5" y="6" width="19" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M6 12.5h.01M9 12.5h.01M12 12.5h.01M15 12.5h.01M18 12.5h.01M8 15.5h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              )}
+              <span className="input-status-dot" />
+            </span>
+            <span className="input-status-copy">
+              <span className="input-status-mode">{controllerConnected ? "Controller mode" : "Keyboard mode"}</span>
+            </span>
+            </button>
+          </div>
           <button
             ref={settingsButtonRef}
             type="button"
@@ -793,6 +1204,7 @@ export default function App() {
 
       <section
         className="hero"
+        inert={exitOpen || controllerDetailsOpen || uninstallOpen}
         onClick={() => {
           if (!settingsOpen) activateRef.current();
         }}
@@ -824,13 +1236,18 @@ export default function App() {
                 </p>
               )}
               <p className="status">{statusLabel}</p>
+              {selected && selected.dlcCount > 0 && (
+                <p className="dlc-count">
+                  {selected.dlcCount} installed DLC{selected.dlcCount === 1 ? "" : "s"}
+                </p>
+              )}
               {selected?.artworkCredit && <p className="credit">{selected.artworkCredit}</p>}
             </div>
           )
         )}
       </section>
 
-      <div className="shelf" ref={shelfRef} aria-hidden={settingsOpen} inert={settingsOpen}>
+      <div className="shelf" ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen}>
         <div
           className="track"
           ref={trackRef}
@@ -892,54 +1309,214 @@ export default function App() {
         </div>
       </div>
 
-      <footer className="hints" aria-label={settingsOpen ? "Settings controls" : "Shelf controls"}>
+      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen} aria-label={settingsOpen ? "Settings controls" : "Shelf controls"}>
         {settingsOpen ? (
           <>
             <p>
-              <kbd>←</kbd>
-              <kbd>→</kbd>
+              <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
               <span>Choose</span>
             </p>
             <p>
-              <kbd>↑</kbd>
-              <kbd>↓</kbd>
+              <kbd>{controllerConnected ? "D-pad ↑ ↓" : "↑ ↓"}</kbd>
               <span>Move</span>
             </p>
             <p>
-              <kbd>B</kbd>
+              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
               <span>Back</span>
             </p>
           </>
         ) : (
           <>
             <p>
-              <kbd>←</kbd>
-              <kbd>→</kbd>
+              <kbd>{controllerConnected ? "D-pad / stick" : "← →"}</kbd>
               <span>Move</span>
             </p>
             <p>
-              <kbd>A</kbd>
-              <kbd>Enter</kbd>
+              <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
               <span>{actionLabel}</span>
             </p>
             {selected && (
               <p>
-                <kbd>C</kbd>
-                <kbd>Y</kbd>
+                <kbd>{controllerConnected ? "Y" : "C"}</kbd>
                 <span>Cover art</span>
               </p>
             )}
+            {selected && (
+              <p>
+                <kbd>{controllerConnected ? "RB" : "U"}</kbd>
+                <span>Uninstall</span>
+              </p>
+            )}
             <p>
-              <kbd>↑</kbd>
+              <kbd>{controllerConnected ? "Start" : "↑"}</kbd>
               <span>Settings</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              <span>Exit</span>
             </p>
           </>
         )}
-        <p className="hint-quiet">
-          <kbd>F11</kbd>
-          <span>Full screen</span>
-        </p>
+        {controllerConnected && (
+          <p>
+            <kbd>X</kbd>
+            <span>Controller info</span>
+          </p>
+        )}
+        {!controllerConnected && (
+          <p className="hint-quiet">
+            <kbd>F11</kbd>
+            <span>Full screen</span>
+          </p>
+        )}
       </footer>
+
+      {controllerDetailsOpen && (
+        <div className="art-picker">
+          <section
+            className="exit-panel controller-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="controller-details-title"
+          >
+            <p className="eyebrow">Input device</p>
+            <h2 id="controller-details-title">Controller details</h2>
+            {controllers.map((controller) => (
+              <div className="controller-detail" key={controller.index}>
+                <h3>{controller.name}</h3>
+                <dl>
+                  <div><dt>Connection</dt><dd>Connected</dd></div>
+                  <div><dt>Mapping</dt><dd>{controller.mapping}</dd></div>
+                  <div><dt>Battery</dt><dd>{controller.battery}</dd></div>
+                </dl>
+              </div>
+            ))}
+            <p className="controller-note">Battery information is only shown when provided by the system.</p>
+            <div className="exit-actions">
+              <button ref={controllerCloseRef} type="button" className="art-button is-focused" onClick={closeControllerDetails}>
+                Close
+              </button>
+            </div>
+            <p className="exit-hint">
+              {controllerConnected ? "A / B: close" : "Enter / Esc: close"}
+            </p>
+          </section>
+        </div>
+      )}
+
+      {exitOpen && (
+        <div className="art-picker exit-overlay">
+          <div
+            className="exit-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exit-title"
+            aria-describedby="exit-description"
+          >
+            <p className="eyebrow">G-Spot</p>
+            <h2 id="exit-title">Exit G-Spot?</h2>
+            <p id="exit-description">Are you sure you want to close the launcher?</p>
+            <div className="exit-actions">
+              <button
+                ref={cancelExitRef}
+                type="button"
+                className={exitChoice === "cancel" ? "art-button is-focused" : "art-button"}
+                onFocus={() => {
+                  exitChoiceRef.current = "cancel";
+                  setExitChoice("cancel");
+                }}
+                onClick={cancelExit}
+              >
+                Cancel
+              </button>
+              <button
+                ref={confirmExitRef}
+                type="button"
+                className={exitChoice === "exit" ? "art-button is-focused" : "art-button"}
+                onFocus={() => {
+                  exitChoiceRef.current = "exit";
+                  setExitChoice("exit");
+                }}
+                onClick={() => void confirmExit()}
+              >
+                Exit
+              </button>
+            </div>
+            <p className="exit-hint">
+              {controllerConnected ? "D-pad: choose · A: confirm · B: cancel" : "← / →: choose · Enter: confirm · Esc: cancel"}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {uninstallOpen && (
+        <div className="art-picker exit-overlay">
+          <div
+            className="exit-panel uninstall-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="uninstall-title"
+            aria-describedby="uninstall-description"
+          >
+            <p className="eyebrow">Uninstall</p>
+            <h2 id="uninstall-title">
+              {uninstallPlan ? `Uninstall ${uninstallPlan.title}?` : "Uninstall game?"}
+            </h2>
+            <p id="uninstall-description">
+              {uninstallError ??
+                uninstallPlan?.detail ??
+                "Checking for a real uninstaller on this PC."}
+            </p>
+            {uninstallPlan && (
+              <dl className="uninstall-details">
+                <div>
+                  <dt>Source</dt>
+                  <dd>{uninstallPlan.source}</dd>
+                </div>
+                <div>
+                  <dt>Uninstaller</dt>
+                  <dd>{uninstallPlan.command}</dd>
+                </div>
+              </dl>
+            )}
+            <div className="exit-actions">
+              <button
+                ref={cancelUninstallRef}
+                type="button"
+                className={uninstallChoice === "cancel" ? "art-button is-focused" : "art-button"}
+                disabled={uninstallBusy}
+                onFocus={() => {
+                  uninstallChoiceRef.current = "cancel";
+                  setUninstallChoice("cancel");
+                }}
+                onClick={closeUninstall}
+              >
+                Cancel
+              </button>
+              <button
+                ref={confirmUninstallRef}
+                type="button"
+                className={uninstallChoice === "uninstall" ? "art-button is-danger is-focused" : "art-button is-danger"}
+                disabled={!uninstallPlan || Boolean(uninstallError) || uninstallBusy}
+                onFocus={() => {
+                  uninstallChoiceRef.current = "uninstall";
+                  setUninstallChoice("uninstall");
+                }}
+                onClick={() => void confirmUninstall()}
+              >
+                {uninstallBusy ? "Uninstalling…" : "Uninstall"}
+              </button>
+            </div>
+            <p className="exit-hint">
+              {uninstallBusy
+                ? "Waiting for the uninstaller to finish."
+                : controllerConnected
+                  ? "D-pad: choose · A: confirm · B: cancel"
+                  : "← / →: choose · Enter: confirm · Esc: cancel"}
+            </p>
+          </div>
+        </div>
+      )}
 
       {picker && (
         <div className="art-picker" role="dialog" aria-label="Cover art" aria-modal="true">
@@ -968,28 +1545,55 @@ export default function App() {
             )}
 
             {picker.candidates.length > 0 && (
-              <div className="art-grid" role="listbox" aria-label="Cover art choices">
-                {picker.candidates.map((candidate, artIndex) => (
-                  <button
-                    key={candidate.id}
-                    type="button"
-                    role="option"
-                    aria-selected={artIndex === picker.index}
-                    className={artIndex === picker.index ? "art-choice is-focused" : "art-choice"}
-                    onMouseEnter={() =>
-                      setPicker((current) => (current ? { ...current, index: artIndex } : current))
-                    }
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void chooseArt(artIndex);
-                    }}
-                  >
-                    <img src={candidate.thumbUrl} alt="" loading="lazy" />
-                    <span className="art-source">
-                      {candidate.source === "steamgriddb" ? "SteamGridDB" : "Steam"}
-                    </span>
-                  </button>
-                ))}
+              <div className="art-browser">
+                <div className="art-preview">
+                  {picker.candidates[picker.index] ? (
+                    <>
+                      <img
+                        src={picker.candidates[picker.index].fullUrl}
+                        alt=""
+                        loading="lazy"
+                      />
+                      <p className="art-preview-meta">
+                        {picker.candidates[picker.index].source === "steamgriddb" ? "SteamGridDB" : "Steam"}
+                        {picker.candidates[picker.index].author
+                          ? ` · ${picker.candidates[picker.index].author}`
+                          : ""}
+                      </p>
+                    </>
+                  ) : (
+                    <div className="art-preview-empty">No preview</div>
+                  )}
+                </div>
+                <div className="art-strip" role="listbox" aria-label="Cover art choices">
+                  {picker.candidates.map((candidate, artIndex) => (
+                    <button
+                      key={candidate.id}
+                      ref={(node) => {
+                        artChoiceRefs.current[artIndex] = node;
+                      }}
+                      type="button"
+                      role="option"
+                      aria-selected={artIndex === picker.index}
+                      className={artIndex === picker.index ? "art-choice is-focused" : "art-choice"}
+                      onMouseEnter={() =>
+                        setPicker((current) => (current ? { ...current, index: artIndex } : current))
+                      }
+                      onFocus={() =>
+                        setPicker((current) => (current ? { ...current, index: artIndex } : current))
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void chooseArt(artIndex);
+                      }}
+                    >
+                      <img src={candidate.thumbUrl} alt="" loading="lazy" />
+                      <span className="art-source">
+                        {candidate.source === "steamgriddb" ? "SteamGridDB" : "Steam"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1016,7 +1620,11 @@ export default function App() {
                 <span className="art-note">Add a SteamGridDB key in Settings for more art.</span>
               )}
             </footer>
-            <p className="art-hint">Arrows choose · Enter apply · B back</p>
+            <p className="art-hint">
+              {controllerConnected
+                ? "D-pad / stick browse · A apply · X remove · B back"
+                : "Arrows browse · Enter apply · Delete remove · Esc back"}
+            </p>
           </div>
         </div>
       )}
