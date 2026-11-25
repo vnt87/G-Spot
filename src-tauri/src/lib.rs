@@ -56,6 +56,8 @@ struct StateFile {
     hide_cover_labels: bool,
     #[serde(default)]
     keep_display_awake: bool,
+    #[serde(default = "default_controller_scheme")]
+    controller_scheme: String,
     #[serde(default = "default_language")]
     language: String,
 }
@@ -112,6 +114,22 @@ fn default_language() -> String {
     "en".into()
 }
 
+fn default_controller_scheme() -> String {
+    "playstation".into()
+}
+
+fn canonical_controller_scheme(value: &str) -> String {
+    if valid_controller_scheme(value) {
+        value.into()
+    } else {
+        default_controller_scheme()
+    }
+}
+
+fn valid_controller_scheme(value: &str) -> bool {
+    matches!(value, "playstation" | "xbox" | "nintendo")
+}
+
 impl Default for StateFile {
     fn default() -> Self {
         Self {
@@ -120,6 +138,7 @@ impl Default for StateFile {
             steamgriddb_key: None,
             hide_cover_labels: false,
             keep_display_awake: false,
+            controller_scheme: default_controller_scheme(),
             language: default_language(),
         }
     }
@@ -598,6 +617,7 @@ struct ShelfView {
     theme: String,
     hide_cover_labels: bool,
     keep_display_awake: bool,
+    controller_scheme: String,
     language: String,
 }
 
@@ -876,6 +896,49 @@ fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
     arguments
 }
 
+fn is_inno_uninstaller(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_ascii_lowercase)
+        .and_then(|name| name.strip_prefix("unins").map(str::to_string))
+        .and_then(|name| name.strip_suffix(".exe").map(str::to_string))
+        .is_some_and(|number| {
+            !number.is_empty() && number.chars().all(|char| char.is_ascii_digit())
+        })
+}
+
+fn gog_plan_from_commands(
+    game: &Game,
+    quiet: Option<(PathBuf, Vec<String>)>,
+    normal: Option<(PathBuf, Vec<String>)>,
+) -> Option<UninstallPlan> {
+    let (path, arguments, quiet) = if let Some((path, arguments)) = quiet {
+        (path, arguments, true)
+    } else if let Some((path, arguments)) = normal {
+        if is_inno_uninstaller(&path) {
+            (path, inno_quiet_arguments(arguments), true)
+        } else {
+            (path, arguments, false)
+        }
+    } else {
+        return None;
+    };
+
+    Some(UninstallPlan {
+        game_id: game.id.clone(),
+        title: game.title.clone(),
+        source: "GOG".into(),
+        command: path.to_string_lossy().into_owned(),
+        arguments,
+        quiet,
+        detail: if quiet {
+            "Uses GOG's quiet uninstall command or documented Inno Setup flags. Game-defined prompts may still appear; G-Spot leaves the saved-games choice unchanged.".into()
+        } else {
+            "GOG's regular uninstaller may show prompts. G-Spot leaves the saved-games choice unchanged.".into()
+        },
+    })
+}
+
 fn command_line(arguments: &[String]) -> String {
     arguments
         .iter()
@@ -1046,21 +1109,13 @@ fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         };
         let quiet_command =
             registry_string(&key, &["quietUninstallString", "QuietUninstallString"]);
-        let parsed = quiet_command
+        let quiet = quiet_command
             .as_deref()
             .and_then(split_uninstall_command)
-            .filter(|(path, _)| path.is_file())
-            .or_else(|| split_uninstall_command(&command).filter(|(path, _)| path.is_file()));
-        if let Some((path, arguments)) = parsed {
-            return Some(UninstallPlan {
-                game_id: game.id.clone(),
-                title: game.title.clone(),
-                source: "GOG".into(),
-                command: path.to_string_lossy().into_owned(),
-                arguments: inno_quiet_arguments(arguments),
-                quiet: true,
-                detail: "Runs silently with GOG's default choices, so no prompts appear.".into(),
-            });
+            .filter(|(path, _)| path.is_file());
+        let normal = split_uninstall_command(&command).filter(|(path, _)| path.is_file());
+        if let Some(plan) = gog_plan_from_commands(game, quiet, normal) {
+            return Some(plan);
         }
     }
     None
@@ -1324,6 +1379,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         theme: state.theme,
         hide_cover_labels: state.hide_cover_labels,
         keep_display_awake: state.keep_display_awake,
+        controller_scheme: canonical_controller_scheme(&state.controller_scheme),
         language: state.language,
     })
 }
@@ -1403,6 +1459,19 @@ fn set_keep_display_awake(app: AppHandle, keep: bool) -> Result<(), String> {
         });
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_controller_scheme(app: AppHandle, scheme: String) -> Result<(), String> {
+    if !valid_controller_scheme(&scheme) {
+        return Err("That controller label scheme is not supported.".into());
+    }
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.controller_scheme = scheme;
+        write_json(&state_path, &state)
+    })
 }
 
 #[tauri::command]
@@ -2309,6 +2378,7 @@ pub fn run() {
             set_theme,
             set_hide_cover_labels,
             set_keep_display_awake,
+            set_controller_scheme,
             set_language,
             steamgriddb_status,
             set_steamgriddb_key,
@@ -2420,6 +2490,83 @@ mod tests {
         assert_eq!(
             inno_quiet_arguments(vec!["/VERYSILENT".into(), "/suppressmsgboxes".into()]),
             vec!["/VERYSILENT", "/suppressmsgboxes", "/NORESTART"]
+        );
+    }
+
+    #[test]
+    fn gog_normal_uninstall_command_stays_interactive() {
+        let game = game("C:\\Games\\Orbit\\Orbit.exe");
+        let plan = gog_plan_from_commands(
+            &game,
+            None,
+            Some((
+                PathBuf::from(r"C:\Games\Orbit\remove.exe"),
+                vec!["--remove".into()],
+            )),
+        )
+        .unwrap();
+
+        assert!(!plan.quiet);
+        assert_eq!(plan.arguments, vec!["--remove"]);
+    }
+
+    #[test]
+    fn gog_explicit_quiet_command_is_preferred_without_rewriting_arguments() {
+        let game = game("C:\\Games\\Orbit\\Orbit.exe");
+        let plan = gog_plan_from_commands(
+            &game,
+            Some((
+                PathBuf::from(r"C:\Games\Orbit\custom-uninstaller.exe"),
+                vec!["--quiet".into()],
+            )),
+            Some((PathBuf::from(r"C:\Games\Orbit\unins000.exe"), Vec::new())),
+        )
+        .unwrap();
+
+        assert!(plan.quiet);
+        assert_eq!(plan.command, r"C:\Games\Orbit\custom-uninstaller.exe");
+        assert_eq!(plan.arguments, vec!["--quiet"]);
+    }
+
+    #[test]
+    fn gog_inno_uninstaller_gets_only_supported_silent_arguments_once() {
+        let game = game("C:\\Games\\Orbit\\Orbit.exe");
+        let plan = gog_plan_from_commands(
+            &game,
+            None,
+            Some((
+                PathBuf::from(r"C:\Games\Orbit\unins000.exe"),
+                vec!["/VERYSILENT".into(), "/suppressmsgboxes".into()],
+            )),
+        )
+        .unwrap();
+
+        assert!(plan.quiet);
+        assert_eq!(
+            plan.arguments,
+            vec!["/VERYSILENT", "/suppressmsgboxes", "/NORESTART"]
+        );
+        assert!(!plan.arguments.iter().any(|argument| {
+            argument.to_ascii_uppercase().contains("TASKS")
+                || argument.to_ascii_uppercase().contains("SAVED")
+                || argument.to_ascii_uppercase().contains("SAVEGAMES")
+        }));
+    }
+
+    #[test]
+    fn gog_inno_uninstaller_name_is_case_insensitive() {
+        let game = game("C:\\Games\\Orbit\\Orbit.exe");
+        let plan = gog_plan_from_commands(
+            &game,
+            None,
+            Some((PathBuf::from(r"C:\Games\Orbit\Unins000.EXE"), Vec::new())),
+        )
+        .unwrap();
+
+        assert!(plan.quiet);
+        assert_eq!(
+            plan.arguments,
+            vec!["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
         );
     }
 
@@ -2684,6 +2831,21 @@ mod tests {
         )
         .unwrap();
         assert!(state.keep_display_awake);
+    }
+
+    #[test]
+    fn state_file_defaults_controller_scheme_to_playstation() {
+        let state: StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
+        assert_eq!(state.controller_scheme, "playstation");
+    }
+
+    #[test]
+    fn controller_scheme_validation_accepts_only_supported_values() {
+        assert!(valid_controller_scheme("playstation"));
+        assert!(valid_controller_scheme("xbox"));
+        assert!(valid_controller_scheme("nintendo"));
+        assert!(!valid_controller_scheme("steam"));
     }
 
     #[test]

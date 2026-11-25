@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
+import ControllerDiagram from "./ControllerDiagram";
 import { translate } from "./i18n";
-import type { Language, ThemeName } from "./types";
+import type { ControllerScheme, Language, ThemeName } from "./types";
 
 type SettingsProps = {
   theme: ThemeName;
   language: Language;
+  controllerScheme: ControllerScheme;
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
   audioPreferences: AudioPreferences;
@@ -13,6 +15,7 @@ type SettingsProps = {
   sgdbConfigured: boolean;
   onTheme: (theme: ThemeName) => void;
   onLanguage: (language: Language) => void;
+  onControllerScheme: (scheme: ControllerScheme) => void;
   onHideCoverLabels: (hide: boolean) => void;
   onKeepDisplayAwake: (keep: boolean) => void;
   onBgmEnabled: (enabled: boolean) => void;
@@ -34,6 +37,7 @@ const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: 
 export default function Settings({
   theme,
   language,
+  controllerScheme,
   hideCoverLabels,
   keepDisplayAwake,
   audioPreferences,
@@ -41,6 +45,7 @@ export default function Settings({
   sgdbConfigured,
   onTheme,
   onLanguage,
+  onControllerScheme,
   onHideCoverLabels,
   onKeepDisplayAwake,
   onBgmEnabled,
@@ -120,7 +125,7 @@ export default function Settings({
           </p>
         </div>
         <span className="settings-count" aria-label={t("settingCount")}>
-          09
+          10
         </span>
       </header>
 
@@ -212,7 +217,45 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 2 ? "setting setting-key is-focused" : "setting setting-key"}
+          className={row === 2 ? "setting setting-controller-scheme is-focused" : "setting setting-controller-scheme"}
+          aria-labelledby="controller-scheme-title"
+          aria-describedby="controller-scheme-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">03</span>
+            <div>
+              <h2 id="controller-scheme-title">{t("controllerLabelScheme")}</h2>
+              <p id="controller-scheme-description">{t("controllerLabelSchemeDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content controller-scheme-content">
+            <div className="controller-scheme-switch" role="radiogroup" aria-labelledby="controller-scheme-title">
+              {(["playstation", "xbox", "nintendo"] as const).map((option) => (
+                <button
+                  id={`controller-scheme-${option}`}
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={controllerScheme === option}
+                  tabIndex={controllerScheme === option ? 0 : -1}
+                  className={controllerScheme === option ? "key-button controller-scheme-option is-on" : "key-button controller-scheme-option"}
+                  onFocus={() => onRow(2)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(2);
+                    onControllerScheme(option);
+                  }}
+                >
+                  {t(option === "playstation" ? "controllerPlayStation" : option === "xbox" ? "controllerXbox" : "controllerNintendo")}
+                </button>
+              ))}
+            </div>
+            <ControllerDiagram scheme={controllerScheme} language={language} />
+          </div>
+        </section>
+
+        <section
+          className={row === 3 ? "setting setting-key is-focused" : "setting setting-key"}
           aria-labelledby="steamgriddb-title"
         >
           <div className="setting-copy">
@@ -234,7 +277,7 @@ export default function Settings({
               aria-label={t("apiKey")}
               onSubmit={(event) => {
                 event.preventDefault();
-                onRow(2);
+                onRow(3);
                 void save();
               }}
             >
@@ -249,7 +292,7 @@ export default function Settings({
                   spellCheck={false}
                   aria-describedby="sgdb-help"
                   onChange={(event) => setKeyDraft(event.target.value)}
-                  onFocus={() => onRow(2)}
+                  onFocus={() => onRow(3)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
@@ -263,7 +306,7 @@ export default function Settings({
                   type="submit"
                   className="key-button"
                   disabled={busy || !keyDraft.trim()}
-                  onFocus={() => onRow(2)}
+                  onFocus={() => onRow(3)}
                 >
                   {busy ? t("saving") : sgdbConfigured ? t("replaceKey") : t("saveKey")}
                 </button>
@@ -272,10 +315,10 @@ export default function Settings({
                     type="button"
                     className="key-button is-quiet"
                     disabled={busy}
-                    onFocus={() => onRow(2)}
+                    onFocus={() => onRow(3)}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onRow(2);
+                      onRow(3);
                       void clear();
                     }}
                   >
@@ -291,7 +334,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 3 ? "setting setting-labels is-focused" : "setting setting-labels"}
+          className={row === 4 ? "setting setting-labels is-focused" : "setting setting-labels"}
           aria-labelledby="cover-labels-title"
           aria-describedby="cover-labels-description"
         >
@@ -315,10 +358,10 @@ export default function Settings({
               aria-checked={hideCoverLabels}
               aria-labelledby="cover-labels-title"
               aria-describedby="cover-labels-description"
-              onFocus={() => onRow(3)}
+              onFocus={() => onRow(4)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(3);
+                onRow(4);
                 onHideCoverLabels(!hideCoverLabels);
               }}
             >
@@ -329,7 +372,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 4 ? "setting is-focused" : "setting"}
+          className={row === 5 ? "setting is-focused" : "setting"}
           aria-labelledby="bgm-title"
           aria-describedby="bgm-description"
         >
@@ -349,10 +392,10 @@ export default function Settings({
               aria-checked={audioPreferences.bgmEnabled}
               aria-labelledby="bgm-title"
               aria-describedby="bgm-description"
-              onFocus={() => onRow(4)}
+              onFocus={() => onRow(5)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(4);
+                onRow(5);
                 onBgmEnabled(!audioPreferences.bgmEnabled);
               }}
             >
@@ -363,7 +406,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 5 ? "setting is-focused" : "setting"}
+          className={row === 6 ? "setting is-focused" : "setting"}
           aria-labelledby="sfx-title"
           aria-describedby="sfx-description"
         >
@@ -383,10 +426,10 @@ export default function Settings({
               aria-checked={audioPreferences.sfxEnabled}
               aria-labelledby="sfx-title"
               aria-describedby="sfx-description"
-              onFocus={() => onRow(5)}
+              onFocus={() => onRow(6)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(5);
+                onRow(6);
                 onSfxEnabled(!audioPreferences.sfxEnabled);
               }}
             >
@@ -397,7 +440,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 6 ? "setting is-focused" : "setting"}
+          className={row === 7 ? "setting is-focused" : "setting"}
           aria-labelledby="bgm-tracks-title"
           aria-describedby="bgm-tracks-description"
         >
@@ -419,10 +462,10 @@ export default function Settings({
                   className={checked ? "key-button audio-track is-on" : "key-button audio-track"}
                   role="checkbox"
                   aria-checked={checked}
-                  onFocus={() => onRow(6)}
+                  onFocus={() => onRow(7)}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onRow(6);
+                    onRow(7);
                     onToggleBgmTrack(track.id);
                   }}
                 >
@@ -435,7 +478,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 7 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          className={row === 8 ? "setting setting-scan is-focused" : "setting setting-scan"}
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
@@ -458,10 +501,10 @@ export default function Settings({
               disabled={scanning}
               aria-busy={scanning}
               aria-describedby="launchers-description scan-status"
-              onFocus={() => onRow(7)}
+              onFocus={() => onRow(8)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(7);
+                onRow(8);
                 void scan();
               }}
             >
@@ -474,7 +517,7 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 8 ? "setting is-focused" : "setting"}
+          className={row === 9 ? "setting is-focused" : "setting"}
           aria-labelledby="display-awake-title"
           aria-describedby="display-awake-description"
         >
@@ -496,10 +539,10 @@ export default function Settings({
               aria-checked={keepDisplayAwake}
               aria-labelledby="display-awake-title"
               aria-describedby="display-awake-description"
-              onFocus={() => onRow(8)}
+              onFocus={() => onRow(9)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(8);
+                onRow(9);
                 onKeepDisplayAwake(!keepDisplayAwake);
               }}
             >
@@ -515,8 +558,8 @@ export default function Settings({
         <button
           id="settings-done"
           type="button"
-          className={row === 9 ? "setting-done is-focused" : "setting-done"}
-          onFocus={() => onRow(9)}
+          className={row === 10 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(10)}
           onClick={(event) => {
             event.stopPropagation();
             onClose();

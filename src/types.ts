@@ -13,6 +13,7 @@ export type Game = {
 
 export type ThemeName = "night" | "skeu" | "famicom";
 export type Language = "en" | "vi";
+export type ControllerScheme = "playstation" | "xbox" | "nintendo";
 
 export type Shelf = {
   games: Game[];
@@ -20,6 +21,7 @@ export type Shelf = {
   theme: ThemeName;
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
+  controllerScheme: ControllerScheme;
   language: Language;
 };
 

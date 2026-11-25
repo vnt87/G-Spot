@@ -9,6 +9,7 @@ import {
   type AudioPreferences,
 } from "./audio";
 import { localizedError, translate, type TranslationKey } from "./i18n";
+import { faceButtonColor, gamepadButtonLabel, gamepadButtonName } from "./controllerLabels";
 import {
   applyArtwork,
   autoArtwork,
@@ -23,6 +24,7 @@ import {
   saveShelf,
   saveHideCoverLabels,
   saveKeepDisplayAwake,
+  saveControllerScheme,
   saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
@@ -33,7 +35,7 @@ import {
   uninstallGame,
   uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, Game, Language, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, ControllerScheme, Game, Language, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
 
 const ADD_ACCENT = "#F0B429";
@@ -77,6 +79,20 @@ function inkFor(hex: string): string {
   const blue = value & 255;
   const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
   return luminance > 0.62 ? "#1a140f" : "#fffaf3";
+}
+
+function GamepadButtonHint({ index, scheme }: { index: number; scheme: ControllerScheme }) {
+  const color = faceButtonColor(index, scheme);
+  return (
+    <kbd
+      role="img"
+      className={color ? "gamepad-button-hint has-color" : "gamepad-button-hint"}
+      aria-label={gamepadButtonName(index, scheme)}
+      style={color ? { "--button-color": color } as CSSProperties : undefined}
+    >
+      {gamepadButtonLabel(index, scheme)}
+    </kbd>
+  );
 }
 
 function markFor(title: string): string {
@@ -135,6 +151,7 @@ export default function App() {
   const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
   const [theme, setTheme] = useState<ThemeName>("night");
   const [language, setLanguage] = useState<Language>("en");
+  const [controllerScheme, setControllerScheme] = useState<ControllerScheme>("playstation");
   const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(readAudioPreferences);
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
@@ -181,6 +198,7 @@ export default function App() {
   const screenRef = useRef(screen);
   const themeRef = useRef(theme);
   const languageRef = useRef(language);
+  const controllerSchemeRef = useRef(controllerScheme);
   const audioPreferencesRef = useRef(audioPreferences);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
@@ -195,6 +213,7 @@ export default function App() {
   screenRef.current = screen;
   themeRef.current = theme;
   languageRef.current = language;
+  controllerSchemeRef.current = controllerScheme;
   audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
@@ -464,6 +483,7 @@ export default function App() {
         setTheme(shelf.theme);
         setHideCoverLabels(shelf.hideCoverLabels);
         setKeepDisplayAwake(shelf.keepDisplayAwake);
+        setControllerScheme(shelf.controllerScheme);
         languageRef.current = shelf.language;
         setLanguage(shelf.language);
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
@@ -645,6 +665,20 @@ export default function App() {
     [showToast],
   );
 
+  const applyControllerScheme = useCallback(
+    (next: ControllerScheme) => {
+      const previous = controllerSchemeRef.current;
+      controllerSchemeRef.current = next;
+      setControllerScheme(next);
+      void saveControllerScheme(next).catch((error: unknown) => {
+        controllerSchemeRef.current = previous;
+        setControllerScheme(previous);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
   const applyLanguage = useCallback(
     (next: Language) => {
       const previous = languageRef.current;
@@ -687,29 +721,42 @@ export default function App() {
     [applyLanguage],
   );
 
+  const nudgeControllerScheme = useCallback(
+    (delta: number) => {
+      const order: ControllerScheme[] = ["playstation", "xbox", "nintendo"];
+      const current = order.indexOf(controllerSchemeRef.current);
+      const next = order[(current + delta + order.length) % order.length] ?? "playstation";
+      document.getElementById(`controller-scheme-${next}`)?.focus({ preventScroll: true });
+      applyControllerScheme(next);
+    },
+    [applyControllerScheme],
+  );
+
   const focusSettingsRow = useCallback((row: number) => {
     rowRef.current = row;
     setSettingsRow(row);
     const target =
       row === 0
         ? `theme-${themeRef.current}`
-        : row === 1
-          ? `language-${languageRef.current}`
-          : row === 2
-            ? "sgdb-key"
+          : row === 1
+            ? `language-${languageRef.current}`
+            : row === 2
+              ? `controller-scheme-${controllerSchemeRef.current}`
             : row === 3
+              ? "sgdb-key"
+            : row === 4
               ? "hide-cover-labels"
-              : row === 4
-                ? "audio-bgm-toggle"
-                : row === 5
-                  ? "audio-sfx-toggle"
-                  : row === 6
-                    ? document.querySelector<HTMLElement>("[id^='bgm-track-']")?.id ?? "settings-done"
-                  : row === 7
-                    ? "scan-launchers"
-                    : row === 8
-                      ? "keep-display-awake"
-                      : "settings-done";
+            : row === 5
+              ? "audio-bgm-toggle"
+            : row === 6
+              ? "audio-sfx-toggle"
+            : row === 7
+              ? document.querySelector<HTMLElement>("[id^='bgm-track-']")?.id ?? "settings-done"
+            : row === 8
+              ? "scan-launchers"
+            : row === 9
+              ? "keep-display-awake"
+              : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1035,7 +1082,7 @@ export default function App() {
           focusSettingsRow(
               event.key === "ArrowUp"
                 ? Math.max(0, rowRef.current - 1)
-                : Math.min(9, rowRef.current + 1),
+                : Math.min(10, rowRef.current + 1),
           );
         }
         return;
@@ -1054,26 +1101,28 @@ export default function App() {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
           else if (rowRef.current === 1) nudgeLanguage();
+          else if (rowRef.current === 2) nudgeControllerScheme(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(9, rowRef.current + 1));
+          chooseRow(Math.min(10, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
           else if (rowRef.current === 1) nudgeLanguage();
-          else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
-          else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-          else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
-          else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
-          else if (rowRef.current === 6) {
+          else if (rowRef.current === 2) nudgeControllerScheme(1);
+          else if (rowRef.current === 3) document.getElementById("sgdb-key")?.focus();
+          else if (rowRef.current === 4) document.getElementById("hide-cover-labels")?.click();
+          else if (rowRef.current === 5) document.getElementById("audio-bgm-toggle")?.click();
+          else if (rowRef.current === 6) document.getElementById("audio-sfx-toggle")?.click();
+          else if (rowRef.current === 7) {
             const active = document.activeElement;
             if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
             else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
-          } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
-          else if (rowRef.current === 8) document.getElementById("keep-display-awake")?.click();
+          } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 9) document.getElementById("keep-display-awake")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1110,7 +1159,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1220,27 +1269,31 @@ export default function App() {
             if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
             if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
             if ((left && !previousLeft || right && !previousRight) && rowRef.current === 1) nudgeLanguage();
+            if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
+              nudgeControllerScheme(left && !previousLeft ? -1 : 1);
+            }
           if (up && !previousUp) {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(9, rowRef.current + 1));
+            focusSettingsRow(Math.min(10, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
           if (buttonA && !previousA) {
             if (rowRef.current === 0) nudgeTheme(1);
             else if (rowRef.current === 1) nudgeLanguage();
-            else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
-            else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-            else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
-            else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
-            else if (rowRef.current === 6) {
+            else if (rowRef.current === 2) nudgeControllerScheme(1);
+            else if (rowRef.current === 3) document.getElementById("sgdb-key")?.focus();
+            else if (rowRef.current === 4) document.getElementById("hide-cover-labels")?.click();
+            else if (rowRef.current === 5) document.getElementById("audio-bgm-toggle")?.click();
+            else if (rowRef.current === 6) document.getElementById("audio-sfx-toggle")?.click();
+            else if (rowRef.current === 7) {
               const active = document.activeElement;
               if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
               else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
-            } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
-            else if (rowRef.current === 8) document.getElementById("keep-display-awake")?.click();
+            } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 9) document.getElementById("keep-display-awake")?.click();
             else closeSettings();
           }
         } else {
@@ -1287,7 +1340,7 @@ export default function App() {
 
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -1397,6 +1450,7 @@ export default function App() {
           <Settings
             theme={theme}
             language={language}
+            controllerScheme={controllerScheme}
             hideCoverLabels={hideCoverLabels}
             keepDisplayAwake={keepDisplayAwake}
             audioPreferences={audioPreferences}
@@ -1404,6 +1458,7 @@ export default function App() {
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
             onLanguage={applyLanguage}
+            onControllerScheme={applyControllerScheme}
             onHideCoverLabels={applyHideCoverLabels}
             onKeepDisplayAwake={applyKeepDisplayAwake}
             onBgmEnabled={(enabled) =>
@@ -1541,7 +1596,7 @@ export default function App() {
               <span>{t("move")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={1} scheme={controllerScheme} /> : <kbd>Esc</kbd>}
               <span>{t("back")}</span>
             </p>
           </>
@@ -1552,34 +1607,34 @@ export default function App() {
               <span>{t("move")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={0} scheme={controllerScheme} /> : <kbd>Enter</kbd>}
               <span>{actionLabel}</span>
             </p>
             {selected && (
               <p>
-                <kbd>{controllerConnected ? "Y" : "C"}</kbd>
+                {controllerConnected ? <GamepadButtonHint index={3} scheme={controllerScheme} /> : <kbd>C</kbd>}
                 <span>{t("coverArt")}</span>
               </p>
             )}
             {selected && (
               <p>
-                <kbd>{controllerConnected ? "RB" : "U"}</kbd>
+                {controllerConnected ? <GamepadButtonHint index={5} scheme={controllerScheme} /> : <kbd>U</kbd>}
                 <span>{t("uninstall")}</span>
               </p>
             )}
             <p>
-              <kbd>{controllerConnected ? "Start" : "↑"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={9} scheme={controllerScheme} /> : <kbd>↑</kbd>}
               <span>{t("settings")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={1} scheme={controllerScheme} /> : <kbd>Esc</kbd>}
               <span>{t("exit")}</span>
             </p>
           </>
         )}
         {controllerConnected && (
           <p>
-            <kbd>X</kbd>
+            <GamepadButtonHint index={2} scheme={controllerScheme} />
             <span>{t("controllerInfo")}</span>
           </p>
         )}
@@ -1618,7 +1673,12 @@ export default function App() {
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? t("closeControllerHint") : t("closeKeyboardHint")}
+              {controllerConnected
+                ? t("closeControllerHint", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("closeKeyboardHint")}
             </p>
           </section>
         </div>
@@ -1663,7 +1723,12 @@ export default function App() {
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? t("chooseConfirmCancelGamepad") : t("chooseConfirmCancelKeyboard")}
+              {controllerConnected
+                ? t("chooseConfirmCancelGamepad", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
         </div>
@@ -1748,7 +1813,10 @@ export default function App() {
               {uninstallBusy
                 ? t("waitingUninstaller")
                 : controllerConnected
-                  ? t("chooseConfirmCancelGamepad")
+                  ? t("chooseConfirmCancelGamepad", {
+                      confirm: gamepadButtonLabel(0, controllerScheme),
+                      cancel: gamepadButtonLabel(1, controllerScheme),
+                    })
                   : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
@@ -1859,7 +1927,11 @@ export default function App() {
             </footer>
             <p className="art-hint">
               {controllerConnected
-                ? t("pickerControllerHint")
+                  ? t("pickerControllerHint", {
+                      confirm: gamepadButtonLabel(0, controllerScheme),
+                      remove: gamepadButtonLabel(2, controllerScheme),
+                      cancel: gamepadButtonLabel(1, controllerScheme),
+                    })
                 : t("pickerKeyboardHint")}
             </p>
           </div>
