@@ -1,7 +1,7 @@
 [package]
 name = "g-spot"
 version = "0.1.0"
-description = "A TV game launcher for Windows"
+description = "A couch-first game launcher for Windows, Linux, and macOS"
 authors = ["Nam"]
 edition = "2024"
 

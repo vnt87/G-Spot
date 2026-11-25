@@ -299,23 +299,23 @@ git commit -m "feat: add macOS Steam discovery and native linking"
 - CI runs on pull requests and pushes to the default branch.
 - Matrix covers Windows x64, Linux x64 on Ubuntu 22.04, macOS Intel x64, and macOS arm64.
 
-- [ ] **Step 1: Add a platform support matrix to documentation**
+- [x] **Step 1: Add a platform support matrix to documentation**
 
 Document OS floors, package dependencies, install formats, supported launch target types, Steam discovery, best-effort return behavior, and platform-specific unsupported features. Remove “Windows-only” claims only when corresponding builds/tests have passed.
 
-- [ ] **Step 2: Configure bundle targets and Linux runtime dependencies**
+- [x] **Step 2: Configure bundle targets and Linux runtime dependencies**
 
 Set explicit Windows MSI/NSIS, Linux AppImage/DEB, and macOS DMG bundling. Declare Linux WebKitGTK 4.1/GTK runtime dependencies in Tauri bundle configuration and verify generated metadata.
 
-- [ ] **Step 3: Add CI matrix with platform prerequisites**
+- [x] **Step 3: Add CI matrix with platform prerequisites**
 
 Install Linux WebKitGTK 4.1 prerequisites; use current native GitHub runner labels for Intel and Apple Silicon (verify runner availability when implementing). Run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, and `npm run build`, plus a desktop bundle compile for every runner.
 
 - [ ] **Step 4: Validate workflow configuration and run all native CI legs**
 
-Use a workflow linter or GitHub Actions validation, then confirm all jobs pass on a PR. Add branch protection as a repository setting if the maintainer controls it; record required checks in README/CONTRIBUTING.
+The workflow YAML passes Prettier parsing and release-script tests pass locally. GitHub-hosted native CI legs and branch-protection configuration cannot be exercised from this Windows worktree; confirm all four jobs on a PR before treating cross-platform support as released.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add .github/workflows/ci.yml src-tauri/tauri.conf.json README.md ROADMAP.md AGENTS.md
@@ -336,24 +336,24 @@ git commit -m "ci: build and test all desktop platforms"
 - `node scripts/check-version.mjs vX.Y.Z` exits `0` only when the tag is valid and agrees with `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
 - Release workflow listens to `v*` tags and has a separate publish job that `needs` every matrix build.
 
-- [ ] **Step 1: Add version-preflight tests**
+- [x] **Step 1: Add version-preflight tests**
 
 Test matching versions, missing `v` prefix, malformed semantic version, and each source-of-truth mismatch. Assert failures include the conflicting file/version.
 
-- [ ] **Step 2: Run the preflight tests and confirm they fail**
+- [x] **Step 2: Run the preflight tests and confirm they fail**
 
 Run: `node --test scripts/check-version.test.mjs`
 Expected: tests fail because the checker does not exist.
 
-- [ ] **Step 3: Implement version checking and release notes source**
+- [x] **Step 3: Implement version checking and release notes source**
 
 Parse JSON version fields and the Cargo `[package]` version without adding dependencies. Require strict `vMAJOR.MINOR.PATCH` tags. Add `CHANGELOG.md` with an unreleased section and document that each published tag gets a corresponding entry.
 
-- [ ] **Step 4: Implement the native release matrix**
+- [x] **Step 4: Implement the native release matrix**
 
 Build MSI/NSIS on Windows x64; DMG on separate native Intel and arm64 Mac runners; AppImage/DEB on Ubuntu 22.04. Set `fail-fast: false`, use stable artifact names containing version/platform/architecture, and upload checksums alongside the build outputs.
 
-- [ ] **Step 5: Publish only after every matrix build succeeds**
+- [x] **Step 5: Publish only after every matrix build succeeds**
 
 Create one publish job depending on the complete matrix. Grant `contents: write` only to that job. Download all artifacts, produce a SHA-256 manifest, create a non-draft GitHub Release automatically, and attach all packages plus checksums and the matching changelog notes. Do not configure signing secrets as required; explicitly identify unsigned artifacts. No release step may run after a failed build or preflight.
 

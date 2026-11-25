@@ -797,7 +797,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     let mut program = String::new();
     if chars.peek() == Some(&'"') {
         chars.next();
-        while let Some(char) = chars.next() {
+        for char in chars.by_ref() {
             if char == '"' {
                 break;
             }
@@ -1072,9 +1072,7 @@ fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
 
 #[cfg(windows)]
 fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
-    let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
-        return None;
-    };
+    let program_data = std::env::var_os("PROGRAMDATA")?;
     let manifests = PathBuf::from(program_data)
         .join("Epic")
         .join("EpicGamesLauncher")
@@ -1200,10 +1198,10 @@ fn validate_game(game: &Game) -> Result<(), String> {
     if !is_accent(&game.accent) {
         return Err("A shelf color needs to be a hex color like #E25B45.".into());
     }
-    if let Some(name) = &game.artwork {
-        if !valid_artwork_name(&game.id, name) {
-            return Err("That artwork does not belong to this game.".into());
-        }
+    if let Some(name) = &game.artwork
+        && !valid_artwork_name(&game.id, name)
+    {
+        return Err("That artwork does not belong to this game.".into());
     }
     let exe = game.exe.trim();
     if exe.is_empty() || is_steam_url(exe) {
@@ -1335,7 +1333,7 @@ fn prune_artwork(app: &AppHandle, games: &[Game]) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.ends_with(".jpg") && !keep.iter().any(|kept| *kept == name) {
+        if name.ends_with(".jpg") && !keep.contains(&name) {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -1863,10 +1861,10 @@ async fn apply_artwork_inner(
             response.status()
         ));
     }
-    if let Some(length) = response.content_length() {
-        if length > MAX_ART_BYTES as u64 {
-            return Err("That artwork file is too large.".into());
-        }
+    if let Some(length) = response.content_length()
+        && length > MAX_ART_BYTES as u64
+    {
+        return Err("That artwork file is too large.".into());
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
@@ -1896,14 +1894,14 @@ async fn apply_artwork_inner(
         if !valid_game_id(&game.id) {
             return Err("That game's id is not valid for artwork storage.".into());
         }
-        if let Some(expected) = expected_revision {
-            if !automatic_artwork_allowed(
+        if let Some(expected) = expected_revision
+            && !automatic_artwork_allowed(
                 game.artwork.is_some(),
                 expected,
                 artwork_revision(&game_id, false)?,
-            ) {
-                return view_for(&app);
-            }
+            )
+        {
+            return view_for(&app);
         }
 
         let dir = artwork_dir(&app)?;
@@ -1984,10 +1982,10 @@ fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
             return Err("That game's id is not valid for artwork storage.".into());
         }
 
-        if let Some(name) = game.artwork.take() {
-            if valid_artwork_name(&game.id, &name) {
-                let _ = fs::remove_file(artwork_dir(&app)?.join(name));
-            }
+        if let Some(name) = game.artwork.take()
+            && valid_artwork_name(&game.id, &name)
+        {
+            let _ = fs::remove_file(artwork_dir(&app)?.join(name));
         }
         game.artwork_credit = None;
         write_json(

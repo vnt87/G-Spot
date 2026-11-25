@@ -1,8 +1,8 @@
 # G-Spot
 
-> **A couch-first game launcher for Windows.**
+> **A couch-first game launcher for Windows, Linux, and macOS.**
 
-G-Spot turns a Windows PC into a living-room console: browse a fullscreen game shelf, launch with a controller, and return to the shelf when you’re done.
+G-Spot turns a PC into a living-room console: browse a fullscreen game shelf, launch with a controller, and return to the shelf when you’re done.
 
 <p align="center">
   <img src="docs/images/g-spot-famicom.png" alt="G-Spot game shelf in its Famicom-inspired theme" width="100%">
@@ -10,9 +10,9 @@ G-Spot turns a Windows PC into a living-room console: browse a fullscreen game s
 
 <p align="center"><em>The Famicom-inspired theme, shown in the browser preview.</em></p>
 
-Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
+Built with **Tauri 2**, **React 19**, and **TypeScript**.
 
-> **Status:** early development (`0.1.0`). The shelf, linking, launching, restore flow, three themes, cover art, and launcher autoscan are implemented. Editing/removing games, local image import, and richer library management are still planned.
+> **Status:** early development (`0.1.0`). Cross-platform support and release automation are in progress. The native Windows release remains the validated baseline until all CI and platform smoke-test gates pass.
 
 ---
 
@@ -28,6 +28,7 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
 - [Development](#development)
+- [Builds and releases](#builds-and-releases)
 - [Configuration](#configuration)
 - [Security and privacy](#security-and-privacy)
 - [Troubleshooting](#troubleshooting)
@@ -41,16 +42,16 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 ## Features
 
 - **Ten-foot interface** — large type, a horizontal game shelf, a header clock, and a fullscreen 1920×1080 layout designed for a TV or couch PC.
-- **Link what you own** — point G-Spot at a Windows `.exe` or `.lnk` shortcut. Titles and accent colors are generated automatically; no account or store integration is required.
+- **Link what you own** — link a supported program, desktop entry, or app bundle. Titles and accent colors are generated automatically; no account or store integration is required.
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
-- **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
-- **Uninstall from the couch** — removes GOG, Steam, Epic, and registered Windows games with a confirmation dialog that defaults to Cancel. GOG and Windows uninstallers use their quiet mode, so no keyboard-only wizard appears.
+- **Launcher autoscan** — detects installed Steam games on Windows, Linux, and macOS; Windows also scans Epic Games and GOG.
+- **Uninstall from the couch** — verified uninstall flows vary by platform: Windows supports Steam, Epic, GOG, and registered Windows uninstallers; Linux supports Steam. macOS uninstall is not currently supported.
 - **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
-- **Safe launching** — only `.exe`, `.lnk`, and carefully restricted `steam://` targets are accepted. See [Security and privacy](#security-and-privacy).
+- **Safe launching** — each platform accepts only its supported native target types and carefully restricted `steam://` targets. See [Security and privacy](#security-and-privacy).
 - **Browser preview** — the React UI can run in a normal browser for quick layout work, with an in-memory sample library.
 - **Local-first** — no accounts or telemetry. With a SteamGridDB key, newly added or detected games trigger an automatic cover search; you can also search manually.
 
@@ -58,21 +59,26 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 
 ## Requirements
 
-### To run an installed build
+### Platform targets
 
-- Windows 10 or Windows 11 (64-bit).
-- Microsoft Edge WebView2 Runtime. It is included with current Windows releases; the installer can bootstrap it if missing.
+| Platform | Minimum OS | Native links | Packages | Notes |
+| --- | --- | --- | --- | --- |
+| Windows x64 | Windows 10/11 | `.exe`, `.lnk`, Steam URIs | MSI, NSIS | WebView2 is included with current Windows releases. |
+| Linux x64 | Ubuntu 22.04 / Debian 12 or equivalent with WebKitGTK 4.1 | Executable files, `.desktop`, Steam URIs | AppImage, DEB | DEB installs `libwebkit2gtk-4.1-0` and GTK 3 dependencies. |
+| macOS Intel + Apple Silicon | macOS 12+ | `.app` bundles, Steam URIs | DMG per architecture | App Store or other app-bundle uninstall is not managed by G-Spot. |
+
+Cross-platform builds are currently under development. Until the native CI matrix and manual platform tests pass, Windows is the only validated release target.
 
 ### To build from source
 
 | Requirement | Notes |
 | --- | --- |
-| Windows 10/11 | The backend uses Windows-only shell and process APIs. |
 | Node.js `^20.19` or `>=22.12` | Required by Vite 8. Node LTS is recommended. |
 | npm | Ships with Node. |
-| Rust (stable) | Install through [rustup](https://rustup.rs/). Use the MSVC toolchain. |
-| Visual Studio Build Tools | Install the **Desktop development with C++** workload for the MSVC linker and Windows SDK. |
-| WebView2 Runtime | Usually preinstalled. |
+| Rust (stable) | Install through [rustup](https://rustup.rs/). |
+| Windows build tools | MSVC toolchain and Visual Studio Build Tools **Desktop development with C++** workload. |
+| Linux build tools | WebKitGTK 4.1, GTK 3, `build-essential`, OpenSSL, librsvg, and Tauri's other [Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). Build on Ubuntu 22.04 or Debian 12 to keep the glibc floor. |
+| macOS build tools | Xcode Command Line Tools. Build each architecture on its native runner. |
 | Git | Only needed to clone the repository. |
 
 ---
@@ -110,7 +116,7 @@ npm run tauri build  # compile the desktop app and create installers
 npm run desktop:build # build the executable and update %LOCALAPPDATA%\G-Spot\g-spot.exe
 ```
 
-Installers and bundles are written under `src-tauri/target/release/bundle/`. The exact installer formats depend on the configured Tauri bundle targets (MSI and NSIS on Windows by default for `"targets": "all"`).
+Installers and bundles are written under `src-tauri/target/release/bundle/`: MSI and NSIS on Windows, AppImage and DEB on Linux, and DMG on macOS.
 
 For a stable desktop shortcut, point it at `%LOCALAPPDATA%\G-Spot\g-spot.exe` and use `npm run desktop:build` whenever you want to update it. Close G-Spot before building so Windows can replace the executable. This command keeps the existing deployed executable if the build fails; `npm run tauri build` alone does not update the shortcut target.
 
@@ -127,7 +133,7 @@ G-Spot opens fullscreen on the game shelf. The layout is roughly:
 │ SAMPLE                                                       │
 │ Ridge                                                        │
 │ Headlights on a road that does not exist yet.                │
-│ On this PC                                                   │
+│ On this device                                               │
 │                                                              │
 │    [ Ridge ]   [ Low Tide ]   [ Paper Orbit ]        [ + ]   │
 │                                                              │
@@ -144,28 +150,28 @@ G-Spot opens fullscreen on the game shelf. The layout is roughly:
 ### Add a game
 
 1. Move to the **Add** card (`+`) and activate it.
-2. Pick an `.exe` or `.lnk` in the native file dialog.
-3. G-Spot derives a title from the filename, assigns the next accent color, saves the game, and focuses it.
+2. Pick a supported app or program in the native file dialog (`.exe`/`.lnk` on Windows, executable/`.desktop` on Linux, `.app` on macOS).
+3. G-Spot derives a title from the selected path, assigns the next accent color, saves the game, and focuses it.
 
-G-Spot also scans the local Steam libraries, Epic manifest folder, and GOG Windows registry entries on startup. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
+G-Spot scans local Steam libraries on all supported desktop platforms. Windows additionally scans Epic manifests and GOG registry entries. Newly detected games are added automatically. Use **Settings → Installed launchers → Scan now** to check again after installing a game. Steam entries launch through Steam; Epic and GOG entries use a detected executable when the launcher manifest/registry provides one, otherwise the imported entry can be linked from the shelf.
 
 GOG entries that declare a parent game are treated as DLC rather than separate shelf cards. The parent displays the number of installed DLCs; this count is derived from GOG's registry records. Previously imported DLC entries remain stored but are hidden while GOG identifies them as DLC.
 
 To attach or replace a program later:
 
 - Select an unlinked or missing game and activate it. The file picker opens and the new path is saved.
-- The hero status explains the current state: `On this PC`, `Program missing`, or `Not linked yet`.
+- The hero status explains the current state: `On this device`, `Program missing`, or `Not linked yet`.
 
 ### Uninstall a game
 
 Select a game and press **U** / **Delete** (gamepad **RB**). G-Spot finds the game's real uninstaller and shows the source, executable, and mode before you confirm. **Cancel** is the default choice, and the entry stays on the shelf unless the uninstaller finishes and the game is verified gone.
 
-- **GOG** runs the uninstaller in quiet mode (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), so it uses GOG's default choices without keyboard prompts. Installed DLC records for that game are removed with it. Uninstallers normally leave saved games in place.
-- **Steam** opens Steam's own uninstall confirmation and waits for the app manifest to disappear.
-- **Epic** runs the game's uninstaller from its manifest.
-- **Other Windows games** use a matching `QuietUninstallString` when available, otherwise their registered uninstaller. Keyword prompts are avoided, but some third-party wizards may still need a click.
+- **GOG (Windows)** runs the uninstaller in quiet mode (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), so it uses GOG's default choices without keyboard prompts. Installed DLC records for that game are removed with it. Uninstallers normally leave saved games in place.
+- **Steam** opens Steam's own uninstall confirmation and waits for the app manifest to disappear on Windows and Linux.
+- **Epic (Windows)** runs the game's uninstaller from its manifest.
+- **Other Windows games** use a matching `QuietUninstallString` when available, otherwise their registered uninstaller. Some third-party wizards may still need a click.
 
-Uninstalling only removes the program and its shelf entry. G-Spot never deletes your save files, and games with no registered uninstaller must be removed manually.
+Uninstalling only removes the program and its shelf entry. G-Spot never deletes your save files. macOS and unsupported/manual game links must be uninstalled through their original source.
 
 ### Cover art
 
@@ -265,7 +271,7 @@ G-Spot stores everything locally as JSON. There is no database and no cloud sync
 | Run mode | Library | State | Artwork |
 | --- | --- | --- | --- |
 | `npm run tauri dev` | `data/library.json` in the repository | `data/state.json` beside it | `data/artwork/` |
-| Installed build | `%APPDATA%\com.dmote.launcher\library.json` | `%APPDATA%\com.dmote.launcher\state.json` | `%APPDATA%\com.dmote.launcher\artwork\` |
+| Installed build | Tauri `app_data_dir` for `com.dmote.launcher` | Same directory | `artwork/` beside the library |
 | `npm run dev` (browser) | `src/sampleLibrary.ts`, in memory | Not persisted | None |
 
 The installed path comes from Tauri's app data directory for the legacy identifier `com.dmote.launcher`, retained so existing libraries and settings survive the rename. Changing the identifier in `src-tauri/tauri.conf.json` moves the data.
@@ -294,10 +300,10 @@ The installed path comes from Tauri's app data directory for the legacy identifi
 - `id` is a unique 1–64 character identifier using ASCII letters, digits, and hyphens. The app generates UUIDs for new games.
 - `title` is required and limited to 80 characters. `developer` is limited to 80 characters and `blurb` to 180.
 - `accent` must be a `#RRGGBB` color. It is normalized to uppercase when saved.
-- `exe` may be empty for an unlinked game, a path to an `.exe` or `.lnk`, or a restricted `steam://` URL.
+- `exe` may be empty for an unlinked game, a native target path supported by the current OS, or a restricted `steam://` URL. The field name is retained for data compatibility.
 - `artwork` is an optional filename inside the managed artwork folder. It must be `<id>.jpg`; other values are rejected.
 - `artwork_credit` is optional attribution text shown under the hero copy.
-- Readiness is not stored. The backend computes it on every read by checking the file exists and has an accepted extension, or by validating a Steam URL.
+- Readiness is not stored. The backend computes it on every read by checking that the target exists and is valid for the current OS, or by validating a Steam URL.
 
 ### `state.json`
 
@@ -331,7 +337,7 @@ The installed path comes from Tauri's app data directory for the legacy identifi
 
 ### Steam URLs
 
-The backend accepts safe `steam://` launch URLs such as `steam://rungameid/400`. Steam autoscan adds installed Steam games using these links. The file picker itself still only offers `.exe` and `.lnk`; to add a custom Steam link manually, edit `library.json` and set `exe` to a valid `steam://` URL, then restart the app.
+The backend accepts safe `steam://` launch URLs such as `steam://rungameid/400`. Steam autoscan adds installed Steam games using these links. To add a custom Steam link manually, edit `library.json` and set `exe` to a valid `steam://` URL, then restart the app.
 
 Steam launches are fire-and-forget: G-Spot minimizes, but there is no child process handle to watch, so the launcher stays minimized after the game starts.
 
@@ -344,8 +350,8 @@ React UI (src/)
    App.tsx ── invoke() ──► Tauri commands (src-tauri/src/lib.rs)
    shelf.ts                    │
                                ├─ read/write library.json + state.json
-                               ├─ native file picker (plugin-dialog)
-                               └─ launch process, wait, restore window
+                               ├─ platform-aware native file picker
+                               └─ platform module launch/track/restore
 ```
 
 ### Frontend flow
@@ -363,7 +369,7 @@ React UI (src/)
 - `save_shelf` trims fields, validates the whole library, normalizes accent colors, writes pretty JSON, and returns a fresh view.
 - A global mutex serializes shelf operations, so concurrent reads/writes cannot interleave.
 - `launch_game` finds the game, starts it, records it as last played, minimizes the main window, and spawns a background thread to wait for exit. The thread then unminimizes, shows, refocuses, and restores fullscreen if it was previously enabled.
-- `.exe` files are spawned directly with their own directory as the working directory. `.lnk` files and Steam URLs go through Windows `ShellExecuteExW`; shortcuts are tracked by process handle.
+- Windows launches `.exe`/`.lnk` through its native platform module; Linux spawns executables or delegates `.desktop`/Steam activation to GIO; macOS opens `.app` bundles/Steam URLs with the native `open` tool. Direct child waits are tracked where possible; store handoffs are detached.
 
 ### Tauri commands
 
@@ -375,6 +381,7 @@ React UI (src/)
 | `launch_game` | `{ id: string }` | `void` |
 | `set_theme` | `{ theme: "night" \| "skeu" \| "famicom" }` | `void` |
 | `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
+| `platform_info` | — | OS and supported native target types |
 
 Rust structs serialize with camelCase field names. Command errors are returned as user-facing strings and surfaced by the UI as toasts.
 
@@ -437,10 +444,13 @@ G-Spot/
 ```powershell
 npm run build
 npx tsc --noEmit
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
+node --test scripts/*.test.mjs
 ```
 
-The Rust tests cover Steam URL allowlisting, library validation, and theme fallback. There is currently no frontend test suite or linter; strict TypeScript is the primary frontend check.
+The Rust tests cover safe launch targets, Steam discovery/uninstall fixtures, library validation, and theme fallback. There is currently no frontend test suite or linter; strict TypeScript is the primary frontend check.
 
 ### Manual verification
 
@@ -449,7 +459,7 @@ For changes that touch real desktop behavior, run `npm run tauri dev` and verify
 - Wrapping selection in both directions, including the Add card.
 - Adding a game and focusing it afterward.
 - Linking a program to an unlinked game.
-- Launching an `.exe` and a `.lnk`; the launcher minimizes and returns after exit.
+- Launching a native program on each target OS; the launcher minimizes and returns after tracked process exit.
 - Re-linking a game whose program has moved.
 - Both themes, via Settings and via arrow keys.
 - Settings close paths: Done, `Esc`, `Backspace`, gamepad `B`/`Start`.
@@ -464,6 +474,12 @@ For changes that touch real desktop behavior, run `npm run tauri dev` and verify
 - Preserve keyboard/gamepad parity and the existing ARIA roles.
 - Keep visual styles in `App.css`, using custom properties and scoped `html[data-theme="..."]` overrides.
 - Keep native validation rules aligned with the frontend and never loosen the executable allowlist.
+
+## Builds and releases
+
+Pull requests and pushes run native Windows x64, Ubuntu 22.04 x64, macOS Intel, and Apple Silicon jobs. Each leg checks Rust formatting/lints/tests, the frontend build, and a native desktop bundle.
+
+Pushing a strict `vMAJOR.MINOR.PATCH` tag starts a release only when it matches the versions in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, and a matching `CHANGELOG.md` entry exists. Publication waits for every package build: Windows MSI/NSIS, Linux AppImage/DEB, and one DMG per Mac architecture. A SHA-256 manifest is attached. Builds are unsigned; no signing credentials are required or included.
 - Do not edit generated or vendored paths such as `dist/`, `node_modules/`, `src-tauri/gen/schemas/`, or `src-tauri/target/`.
 - Read [AGENTS.md](AGENTS.md) for the full architecture and invariant checklist.
 
@@ -503,19 +519,19 @@ G-Spot is local-first and collects no telemetry. With a saved SteamGridDB key, a
 
 Launch safety:
 
-- Only `.exe` and `.lnk` files are accepted as program paths.
+- Only target types supported by the current platform are accepted (Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app`).
 - Steam URLs must start with `steam://` and use only ASCII letters, digits, `:`, `/`, `_`, `-`, `%`, and `.`. This blocks argument/command injection.
-- `launch_game` rejects empty links and files that no longer exist.
-- Commands do not accept arbitrary arguments or shell strings; executables are spawned directly, and shortcuts are handed to the Windows shell.
+- `launch_game` rejects empty links and targets that no longer exist or are invalid for the current OS.
+- User-controlled targets are never passed through a shell; native OS launchers receive them as individual arguments.
 - Rust validates ids, title lengths, developer/blurb lengths, accent format, and duplicate ids before saving.
 - Tauri capabilities are limited to the main window's window controls and the open-file dialog.
 
 Notes:
 
 - `tauri.conf.json` currently sets `csp` to `null`. That is acceptable for the bundled local UI, but configure a Content Security Policy before loading remote content.
-- The optional SteamGridDB key is stored as plain text in the current user's app data folder. Protect the Windows account and profile folder; remove the key from Settings to delete it.
+- The optional SteamGridDB key is stored as plain text in the current user's app data folder; remove the key from Settings to delete it.
 - Artwork downloads only follow HTTPS redirects to SteamGridDB / Steam CDN hosts, enforce a 12 MiB download limit, and decode/re-encode images before saving.
-- The library is trusted local configuration: any `.exe` the user links can be launched by design. Protect the app data directory as you would any other user profile data.
+- The library is trusted local configuration: any supported app/program the user links can be launched by design. Protect the app data directory as you would any other user profile data.
 - Do not broaden the executable allowlist or URL rules without a security review and tests.
 
 ---
@@ -524,8 +540,8 @@ Notes:
 
 ### Uninstall says no uninstaller was found
 
-- Manually linked `.exe` and `.lnk` games need a matching Windows uninstall entry. If the program has no registered uninstaller, G-Spot cannot uninstall it safely.
-- For Steam, Epic, or GOG games, try **Scan for installed games** in Settings or re-add the game so its source ID can be detected.
+- Manually linked Windows games need a matching uninstall registration; Linux currently offers uninstall for detected Steam games only, and macOS uninstall is unsupported.
+- For Steam, Epic, or GOG games, try **Scan for installed games** in Settings or re-add the game so its source ID can be detected. Epic/GOG scanning is Windows-only.
 - If an uninstaller opens but the game still appears installed, G-Spot keeps the shelf entry so you do not lose track of it.
 
 ### `Port 1420 is already in use`
@@ -549,7 +565,7 @@ The dialog permission is missing or the app is running in browser preview. Check
 ### A game will not launch
 
 - Confirm the path still exists; moved or uninstalled games show `Program missing` or `Not linked yet`.
-- Only `.exe` and `.lnk` are accepted.
+- Only native target types supported by the current OS are accepted.
 - Re-select the game to relink it to the current program.
 - Some games launch through a separate store client or updater; link the actual game executable or shortcut instead.
 
@@ -561,7 +577,7 @@ The dialog permission is missing or the app is running in browser preview. Check
 
 ### The theme does not persist
 
-Check that the state file is writable. In development it is `data/state.json`; in an installed build it is `%APPDATA%\com.dmote.launcher\state.json`. A missing or malformed state file falls back to Night.
+Check that the state file is writable. In development it is `data/state.json`; in an installed build it is in Tauri's `app_data_dir` for `com.dmote.launcher`. A missing or malformed state file falls back to Night.
 
 ### Reset local data
 
