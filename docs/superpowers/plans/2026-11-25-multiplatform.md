@@ -256,7 +256,7 @@ git commit -m "feat: add macOS game launching"
 - `pickProgram()` queries `platform_info()` and returns the selected target path or `null`.
 - Keep `Game.exe`/serialized `exe` unchanged in this milestone to avoid a data migration; it represents a validated local launch target.
 
-- [ ] **Step 1: Add macOS Steam fixture tests**
+- [x] **Step 1: Add macOS Steam fixture tests**
 
 Test default/additional library paths, malformed/missing manifests, duplicate app IDs, and existing library link deduplication.
 
@@ -265,7 +265,7 @@ Test default/additional library paths, malformed/missing manifests, duplicate ap
 Run: `cargo test --manifest-path src-tauri/Cargo.toml macos_steam`
 Expected: scanner tests fail before implementation.
 
-- [ ] **Step 3: Implement macOS Steam scanning**
+- [x] **Step 3: Implement macOS Steam scanning**
 
 Read local Steam manifests without launching Steam; preserve stable source IDs and shared deduplication rules. Ensure Windows registry discovery remains compiled only on Windows.
 

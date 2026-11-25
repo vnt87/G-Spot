@@ -91,7 +91,12 @@ pub(crate) fn scan_installed_games(
         linux::scan_installed_games(existing_ids, existing_links)
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::scan_installed_games(existing_ids, existing_links)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (existing_ids, existing_links);
         Vec::new()
