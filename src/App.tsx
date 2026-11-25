@@ -1137,6 +1137,7 @@ export default function App() {
 
   const selected = games[index];
   const adding = !selected;
+  const title = selected?.title ?? "Add a game";
   const accent = selected?.accent ?? ADD_ACCENT;
   const actionLabel = starting ? "Starting" : selected ? (selected.ready ? "Play" : "Link a program") : "Add";
   const statusLabel = !selected ? "Pick an .exe or a shortcut" : selected.ready ? "On this PC" : selected.exe ? "Program missing" : "Not linked yet";
@@ -1229,7 +1230,7 @@ export default function App() {
           loaded && (
             <div className="hero-copy" key={selected?.id ?? "add"}>
               {(selected?.developer || adding) && <p className="eyebrow">{selected?.developer || "Shelf"}</p>}
-              <h1>{selected?.title ?? "Add a game"}</h1>
+              <h1 style={{ "--title-length": title.length } as CSSProperties}>{title}</h1>
               {(selected?.blurb || adding) && (
                 <p className="blurb">
                   {selected?.blurb || "Pick an .exe or a shortcut. It joins the row, ready for the couch."}

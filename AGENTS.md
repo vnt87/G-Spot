@@ -126,7 +126,7 @@ Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 
 
 ## Design and code conventions
 
-- Couch readability: large `clamp()` type, strong focus rings, high contrast, no tiny controls. Preserve `prefers-reduced-motion` handling.
+- Couch readability: large `clamp()` type, strong focus rings, high contrast, no tiny controls. Preserve `prefers-reduced-motion` handling. The hero title is not capped at a fixed `ch` width: it receives `--title-length` and scales its font size down as titles get longer, so long names stay within one or two lines instead of overflowing the hero.
 - Colors and rhythm come from CSS custom properties in `:root`. Night is the base; Physical and Famicom rules are scoped under their `html[data-theme="..."]` selectors. Avoid inline colors except per-game accents and derived ink.
 - Keep dependencies minimal and prefer plain React hooks + CSS over new libraries.
 - TypeScript is strict with `noUnusedLocals` / `noUnusedParameters`; double quotes, semicolons, 2-space indentation, trailing commas. Rust follows `rustfmt`; user-facing Rust strings are sentence case.

@@ -286,17 +286,23 @@ a {
 }
 
 .hero h1 {
+  --hero-title-size: min(
+    clamp(52px, 7.2vw, 124px),
+    max(52px, calc(155px - 1.7px * var(--title-length, 10)))
+  );
   margin: 0;
-  max-width: 8ch;
+  max-width: 100%;
   font-family: var(--display);
-  font-size: clamp(64px, 7.2vw, 124px);
+  font-size: var(--hero-title-size);
   font-weight: 650;
   line-height: 0.94;
   letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .blurb {
-  max-width: 26ch;
+  max-width: min(52ch, 100%);
   margin: 0.7em 0 0;
   color: var(--muted);
   font-size: clamp(22px, 1.75vw, 32px);
@@ -1765,7 +1771,7 @@ html[data-theme="famicom"] .setting-copy p {
 }
 
 html[data-theme="famicom"] .hero h1 {
-  font-size: clamp(52px, 5.4vw, 92px);
+  font-size: min(var(--hero-title-size), clamp(52px, 5.4vw, 92px));
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.62);
 }
 
