@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
+
+mod platform;
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -1140,14 +1141,11 @@ fn program_ready(exe: &str) -> bool {
         return true;
     }
     let path = Path::new(exe);
-    path.is_file() && is_program_extension(path)
+    path.is_file() && platform::is_supported_target(exe)
 }
 
 fn is_program_extension(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()),
-        Some(ext) if ext == "exe" || ext == "lnk"
-    )
+    platform::is_supported_target(&path.to_string_lossy())
 }
 
 fn validate_game(game: &Game) -> Result<(), String> {
@@ -1413,11 +1411,7 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
         Ok((existing_ids, existing_links))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut found = Vec::new();
-        scan_steam(&existing_ids, &existing_links, &mut found);
-        scan_epic(&existing_ids, &existing_links, &mut found);
-        scan_gog(&existing_ids, &existing_links, &mut found);
-        found
+        platform::scan_installed_games(&existing_ids, &existing_links)
     })
     .await
     .map_err(|_| "The launcher scan could not complete.".to_string())
@@ -1964,7 +1958,7 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         return Err("Link a program first.".into());
     }
 
-    let tracked = start_program(exe)?;
+    let tracked = platform::start_program(exe)?;
     let _ = with_shelf(|| remember(&app, &id));
 
     let window = app.get_webview_window("main");
@@ -1976,17 +1970,12 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         let _ = window.minimize();
     }
 
-    let Some(tracked) = tracked else {
+    if matches!(tracked, platform::LaunchTracking::Detached) {
         return Ok(());
-    };
+    }
 
     thread::spawn(move || {
-        match tracked {
-            Tracked::Child(mut child) => {
-                let _ = child.wait();
-            }
-            Tracked::Handle(raw) => wait_for_process(raw),
-        }
+        let _ = platform::wait_for_exit(tracked);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
@@ -2034,18 +2023,14 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
 
     let track = plan.source != "Steam";
     let parameters = command_line(&plan.arguments);
-    let tracked = shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)?
-        .map(Tracked::Handle);
+    let tracked =
+        platform::shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)?
+            .map(platform::LaunchTracking::WindowsHandle);
 
     let game_for_check = game.clone();
     let completed = tauri::async_runtime::spawn_blocking(move || {
         if let Some(tracked) = tracked {
-            let success = match tracked {
-                Tracked::Child(mut child) => {
-                    child.wait().map(|status| status.success()).unwrap_or(false)
-                }
-                Tracked::Handle(raw) => wait_for_process_code(raw) == 0,
-            };
+            let success = platform::wait_for_exit(tracked) == Some(0);
             if !success {
                 return false;
             }
@@ -2084,119 +2069,6 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
             plan.title
         ),
     })
-}
-
-enum Tracked {
-    Child(std::process::Child),
-    Handle(isize),
-}
-
-fn start_program(exe: &str) -> Result<Option<Tracked>, String> {
-    if is_steam_url(exe) {
-        shell_open(exe, None, false)?;
-        return Ok(None);
-    }
-
-    let path = PathBuf::from(exe);
-    if !path.is_file() {
-        return Err("That program is not on this PC.".into());
-    }
-
-    let extension = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
-    match extension.as_str() {
-        "exe" => {
-            let mut command = Command::new(&path);
-            if let Some(directory) = path.parent() {
-                command.current_dir(directory);
-            }
-            let child = command
-                .spawn()
-                .map_err(|error| format!("Couldn't start it. {error}"))?;
-            Ok(Some(Tracked::Child(child)))
-        }
-        "lnk" => {
-            let handle = shell_open(path.as_os_str(), None, true)?;
-            Ok(handle.map(Tracked::Handle))
-        }
-        _ => Err("Link an .exe or a shortcut.".into()),
-    }
-}
-
-fn shell_open(
-    file: impl AsRef<std::ffi::OsStr>,
-    directory: Option<&Path>,
-    track: bool,
-) -> Result<Option<isize>, String> {
-    shell_run(file, None, directory, track)
-}
-
-fn shell_run(
-    file: impl AsRef<std::ffi::OsStr>,
-    parameters: Option<&str>,
-    directory: Option<&Path>,
-    track: bool,
-) -> Result<Option<isize>, String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::PCWSTR;
-
-    let wide = |value: &std::ffi::OsStr| value.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let file = wide(file.as_ref());
-    let parameters = parameters.map(|value| wide(std::ffi::OsStr::new(value)));
-    let directory = directory.map(|path| wide(path.as_os_str()));
-    let verb = wide(std::ffi::OsStr::new("open"));
-
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: if track { SEE_MASK_NOCLOSEPROCESS } else { 0 },
-        lpVerb: PCWSTR(verb.as_ptr()),
-        lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: parameters
-            .as_ref()
-            .map(|value| PCWSTR(value.as_ptr()))
-            .unwrap_or(PCWSTR::null()),
-        lpDirectory: directory
-            .as_ref()
-            .map(|value| PCWSTR(value.as_ptr()))
-            .unwrap_or(PCWSTR::null()),
-        nShow: SW_SHOWNORMAL.0 as i32,
-        ..Default::default()
-    };
-
-    unsafe {
-        ShellExecuteExW(&mut info).map_err(|error| format!("Couldn't start it. {error}"))?;
-    }
-
-    if !track {
-        return Ok(None);
-    }
-
-    let raw = info.hProcess.0 as isize;
-    if raw == 0 { Ok(None) } else { Ok(Some(raw)) }
-}
-
-fn wait_for_process(raw: isize) {
-    let _ = wait_for_process_code(raw);
-}
-
-fn wait_for_process_code(raw: isize) -> u32 {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
-
-    unsafe {
-        let handle = HANDLE(raw as *mut core::ffi::c_void);
-        let _ = WaitForSingleObject(handle, INFINITE);
-        let mut code = 0;
-        let _ = GetExitCodeProcess(handle, &mut code);
-        let _ = CloseHandle(handle);
-        code
-    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2273,6 +2145,23 @@ mod tests {
         assert!(!is_steam_url("steam://"));
         assert!(!is_steam_url("steam://run/1 & calc"));
         assert!(!is_steam_url("https://example.com"));
+    }
+
+    #[test]
+    fn windows_platform_accepts_existing_target_types_only() {
+        assert!(super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.exe"
+        ));
+        assert!(super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.lnk"
+        ));
+        assert!(super::platform::is_supported_target(
+            "steam://rungameid/400"
+        ));
+        assert!(!super::platform::is_supported_target("https://example.com"));
+        assert!(!super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.bat"
+        ));
     }
 
     #[test]

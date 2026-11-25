@@ -89,20 +89,20 @@ unrelated library/storage code.
 - `launch_game` remains responsible for finding the game, remembering selection, minimizing, and restoring the Tauri window.
 - `scan_installed_games` remains the Tauri command and delegates platform discovery.
 
-- [ ] **Step 1: Add characterization tests for current Windows launch validation**
+- [x] **Step 1: Add characterization tests for current Windows launch validation**
 
 Add tests that accept existing `.exe`, `.lnk`, and safe `steam://rungameid/<id>` targets, reject arbitrary schemes and unsupported extensions, and verify Windows-only scanner composition does not change.
 
-- [ ] **Step 2: Run the focused Rust tests and confirm the new boundary tests fail**
+- [x] **Step 2: Run the focused Rust tests and confirm the new boundary tests fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::`
 Expected: new platform functions/tests fail to compile or fail behavior assertions because the facade does not exist yet.
 
-- [ ] **Step 3: Extract the Windows implementation and add cfg-gated dependencies**
+- [x] **Step 3: Extract Windows launch/process behavior and cfg-gate dependencies**
 
-Move only Windows shell launch, process wait, executable extension validation, registry discovery, and Windows uninstall helpers behind `platform/windows.rs`. Add `windows` and `winreg` under `[target.'cfg(target_os = "windows")'.dependencies]`. Keep the public command names and the existing serialized library fields unchanged.
+Move Windows shell launch and process waiting behind `platform/windows.rs`; route launch, readiness validation, and scanning through the platform facade. Keep the existing Windows discovery/uninstall helper implementations in `lib.rs` during this first compatibility-preserving extraction; the next platform tasks will gate or move each implementation before non-Windows compilation. Add `windows` and `winreg` under `[target.'cfg(windows)'.dependencies]`. Keep public command names and serialized library fields unchanged.
 
-- [ ] **Step 4: Run Rust formatting, tests, and a Windows desktop build**
+- [x] **Step 4: Run Rust formatting, tests, and a Windows desktop build**
 
 Run: `cargo fmt --manifest-path src-tauri/Cargo.toml --check`
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
@@ -110,7 +110,7 @@ Run: `npm run build`
 Run on Windows: `npm run tauri build`
 Expected: all tests pass and the current Windows MSI/NSIS build still completes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/Cargo.toml
