@@ -3,9 +3,11 @@ import type { ThemeName } from "./types";
 
 type SettingsProps = {
   theme: ThemeName;
+  hideCoverLabels: boolean;
   row: number;
   sgdbConfigured: boolean;
   onTheme: (theme: ThemeName) => void;
+  onHideCoverLabels: (hide: boolean) => void;
   onRow: (row: number) => void;
   onClose: () => void;
   onSaveKey: (key: string) => Promise<boolean>;
@@ -27,9 +29,11 @@ const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
 
 export default function Settings({
   theme,
+  hideCoverLabels,
   row,
   sgdbConfigured,
   onTheme,
+  onHideCoverLabels,
   onRow,
   onClose,
   onSaveKey,
@@ -99,8 +103,8 @@ export default function Settings({
             Personalize your shelf and manage installed games.
           </p>
         </div>
-        <span className="settings-count" aria-label="Three settings">
-          03
+        <span className="settings-count" aria-label="Four settings">
+          04
         </span>
       </header>
 
@@ -235,13 +239,51 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 2 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          className={row === 2 ? "setting setting-labels is-focused" : "setting setting-labels"}
+          aria-labelledby="cover-labels-title"
+          aria-describedby="cover-labels-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">
+              03
+            </span>
+            <div>
+              <h2 id="cover-labels-title">Cover labels</h2>
+              <p id="cover-labels-description">
+                Hide game names and developers on cards that have cover art.
+              </p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="hide-cover-labels"
+              type="button"
+              className={hideCoverLabels ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={hideCoverLabels}
+              aria-labelledby="cover-labels-title"
+              aria-describedby="cover-labels-description"
+              onFocus={() => onRow(2)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(2);
+                onHideCoverLabels(!hideCoverLabels);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{hideCoverLabels ? "Labels hidden" : "Labels visible"}</span>
+            </button>
+          </div>
+        </section>
+
+        <section
+          className={row === 3 ? "setting setting-scan is-focused" : "setting setting-scan"}
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              03
+              04
             </span>
             <div>
               <h2 id="launchers-title">Installed launchers</h2>
@@ -258,10 +300,10 @@ export default function Settings({
               disabled={scanning}
               aria-busy={scanning}
               aria-describedby="launchers-description scan-status"
-              onFocus={() => onRow(2)}
+              onFocus={() => onRow(3)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(2);
+                onRow(3);
                 void scan();
               }}
             >
@@ -279,8 +321,8 @@ export default function Settings({
         <button
           id="settings-done"
           type="button"
-          className={row === 3 ? "setting-done is-focused" : "setting-done"}
-          onFocus={() => onRow(3)}
+          className={row === 4 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(4)}
           onClick={(event) => {
             event.stopPropagation();
             onClose();

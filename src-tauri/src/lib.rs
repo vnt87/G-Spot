@@ -48,6 +48,8 @@ struct StateFile {
     theme: String,
     #[serde(default)]
     steamgriddb_key: Option<String>,
+    #[serde(default)]
+    hide_cover_labels: bool,
 }
 
 fn default_theme() -> String {
@@ -60,6 +62,7 @@ impl Default for StateFile {
             last_id: None,
             theme: default_theme(),
             steamgriddb_key: None,
+            hide_cover_labels: false,
         }
     }
 }
@@ -527,6 +530,7 @@ struct ShelfView {
     games: Vec<GameView>,
     last_id: Option<String>,
     theme: String,
+    hide_cover_labels: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1249,6 +1253,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         games,
         last_id,
         theme: state.theme,
+        hide_cover_labels: state.hide_cover_labels,
     })
 }
 
@@ -1294,6 +1299,16 @@ fn set_theme(app: AppHandle, theme: String) -> Result<(), String> {
         let (_, state_path) = shelf_paths(&app)?;
         let mut state = read_state_file(&state_path);
         state.theme = theme;
+        write_json(&state_path, &state)
+    })
+}
+
+#[tauri::command]
+fn set_hide_cover_labels(app: AppHandle, hide: bool) -> Result<(), String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.hide_cover_labels = hide;
         write_json(&state_path, &state)
     })
 }
@@ -2166,6 +2181,7 @@ pub fn run() {
             uninstall_plan,
             uninstall_game,
             set_theme,
+            set_hide_cover_labels,
             steamgriddb_status,
             set_steamgriddb_key,
             search_artwork,
@@ -2524,5 +2540,12 @@ mod tests {
         assert_eq!(canonical_theme("famicom"), "famicom");
         assert_eq!(canonical_theme("night"), "night");
         assert_eq!(canonical_theme("gloss"), "night");
+    }
+
+    #[test]
+    fn old_state_files_default_cover_labels_to_visible() {
+        let state: super::StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
+        assert!(!state.hide_cover_labels);
     }
 }

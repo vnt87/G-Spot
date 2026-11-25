@@ -14,6 +14,7 @@ import type {
 let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
+let previewHideCoverLabels = false;
 
 export function asTheme(value: string | null | undefined): ThemeName {
   return value === "skeu" || value === "famicom" ? value : "night";
@@ -36,6 +37,7 @@ export async function loadShelf(): Promise<Shelf> {
       games: previewGames.map((game) => ({ ...game })),
       lastId: previewLastId,
       theme: previewTheme,
+      hideCoverLabels: previewHideCoverLabels,
     };
   }
   const shelf = await invoke<Shelf>("load_shelf");
@@ -56,6 +58,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       games: previewGames.map((game) => ({ ...game })),
       lastId: previewLastId,
       theme: previewTheme,
+      hideCoverLabels: previewHideCoverLabels,
     };
   }
   const shelf = await invoke<Shelf>("save_shelf", { games });
@@ -73,6 +76,14 @@ export async function saveTheme(theme: ThemeName): Promise<void> {
     return;
   }
   await invoke("set_theme", { theme });
+}
+
+export async function saveHideCoverLabels(hide: boolean): Promise<void> {
+  if (!isDesktop()) {
+    previewHideCoverLabels = hide;
+    return;
+  }
+  await invoke("set_hide_cover_labels", { hide });
 }
 
 export async function rememberGame(id: string): Promise<void> {

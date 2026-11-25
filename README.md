@@ -183,10 +183,12 @@ The API key is stored locally in `state.json` and is never sent back to the inte
 Open Settings with the header button, **↑** on the shelf, or gamepad **Start**.
 
 - Switch between **Night** and **Physical**.
+- Toggle **Cover labels** to hide game names and developers on cards with cover art. The selected game's title remains visible in the hero.
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
 - The theme is applied immediately and saved to the local state file.
+- The cover-label preference is saved on this device.
 
 ### Fullscreen
 

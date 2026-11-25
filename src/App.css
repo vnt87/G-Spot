@@ -427,6 +427,11 @@ a {
   padding: 64px 22px 18px;
   background: linear-gradient(180deg, transparent, rgba(6, 8, 10, 0.84));
   color: #fffaf3;
+  transition: opacity 180ms ease;
+}
+
+.card.has-art.hide-labels .card-copy {
+  opacity: 0;
 }
 
 .card.has-art .card-index,
@@ -644,7 +649,10 @@ kbd {
   .glow,
   .theme-option,
   .setting-done,
-  .menu-button {
+  .menu-button,
+  .preference-toggle-indicator,
+  .preference-toggle-indicator::after,
+  .card.has-art .card-copy {
     transition: none;
   }
 }
@@ -979,6 +987,48 @@ kbd {
   font-family: var(--display);
   font-size: clamp(15px, 1vw, 19px);
   font-weight: 680;
+}
+
+.preference-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 190px;
+  border-radius: 999px;
+  text-align: left;
+}
+
+.preference-toggle-indicator {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(244, 241, 234, 0.48);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.38);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.preference-toggle-indicator::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  content: "";
+  transition: transform 180ms var(--ease);
+}
+
+.preference-toggle.is-on .preference-toggle-indicator {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 45%, transparent);
+}
+
+.preference-toggle.is-on .preference-toggle-indicator::after {
+  transform: translateX(18px);
 }
 
 .key-button:hover:not(:disabled),

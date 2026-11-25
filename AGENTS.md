@@ -52,7 +52,7 @@ data/
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
 - `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
-- `data/state.json`: last id, theme, and optional user-supplied `steamgriddb_key`, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `data/state.json`: last id, theme, optional user-supplied `steamgriddb_key`, and cover-label visibility preference, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
 - `ready` is computed backend-side: safe `steam://` URL, or an existing file with an `.exe`/`.lnk` extension. Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
@@ -74,6 +74,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `uninstall_plan` | `{ gameId: string }` | `UninstallPlan` |
 | `uninstall_game` | `{ gameId: string }` | `UninstallOutcome` |
 | `set_theme` | `{ theme: "night" \| "skeu" \| "famicom" }` | `void` |
+| `set_hide_cover_labels` | `{ hide: boolean }` | `void` |
 | `steamgriddb_status` | — | `boolean` |
 | `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |
 | `search_artwork` | `{ gameId: string }` | `ArtSearch` |
@@ -97,7 +98,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 
 ## Frontend behavior
 
-- `App.tsx` owns the shelf/settings screen state plus a cover-art picker. Settings replaces the hero, hides the inert shelf, and returns focus to its header button when closed; the cover picker is a separate accessible dialog.
+- `App.tsx` owns the shelf/settings screen state plus a cover-art picker. Settings replaces the hero, hides the inert shelf, and returns focus to its header button when closed; the cover picker is a separate accessible dialog. The Settings switch can hide card title/developer labels only on cards with loaded cover art; labels remain available to assistive technology.
 - The carousel selection index runs over `games` plus an implicit Add card at `index === games.length`. Left/right wrap through games and Add. Clicking a non-focused card only selects it; clicking the focused card activates it.
 - State that event handlers read is mirrored into refs (`gamesRef`, `indexRef`, `screenRef`, `themeRef`, `rowRef`, `activateRef`, `settingsButtonRef`) to avoid stale closures in the keydown listener and the `requestAnimationFrame` gamepad loop.
 - Settings uses a scrollable, labelled region rather than a modal. Keyboard/gamepad row movement should also move DOM focus; closing Settings returns focus to its header toggle.
@@ -108,7 +109,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - Launcher autoscan runs after the initial shelf load and can be rerun from Settings. It reads Steam library manifests (including additional libraries), Epic `.item` manifests, and GOG registry entries. Source IDs are stable to prevent re-import; known executable paths are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
 - GOG `dependsOn` registry metadata identifies installed DLC. DLC records are excluded from autoscan and hidden in shelf views without deleting them from the library; saves preserve hidden DLC entries. Each parent game's derived `dlcCount` is computed from unique registry records, not persisted.
 - Uninstall resolves a real uninstaller in this order: GOG registry, Steam `steam://uninstall/<appId>`, Epic manifest `Uninstaller.exe`, then a matching Windows uninstall registry entry. GOG plans always receive `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (preserving any existing silent flag) so the uninstaller never needs keyboard input; Windows plans prefer `QuietUninstallString`. The dialog defaults to Cancel, non-Steam uninstallers are waited on, Steam is polled, and the shelf entry (plus captured GOG DLC records) is removed only after the game is verified gone.
-- Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
+- Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Cover-label visibility persists through `set_hide_cover_labels`. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
 - Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
 
 ### Input map
@@ -120,7 +121,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 | Exit confirmation | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
-| Settings | ←/→ choose theme (row 0), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/scan, B (1)/Start close |
+| Settings | ←/→ choose theme (row 0), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/toggle/scan, B (1)/Start close |
 
 Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden` and updates the header input-status indicator and on-screen hints based on connected controllers; do not add a second polling loop. Keyboard controls remain available in either hint mode. Exit defaults to Cancel and uses the window close permission only after confirmation. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional.
 

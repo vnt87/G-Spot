@@ -17,6 +17,7 @@ export type Shelf = {
   games: Game[];
   lastId: string | null;
   theme: ThemeName;
+  hideCoverLabels: boolean;
 };
 
 export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit" | "dlcCount">;

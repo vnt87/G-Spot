@@ -12,6 +12,7 @@ import {
   pickProgram,
   rememberGame,
   saveShelf,
+  saveHideCoverLabels,
   saveSteamGridDbKey,
   saveTheme,
   scanInstalledGames,
@@ -126,6 +127,7 @@ export default function App() {
   const [starting, setStarting] = useState(false);
   const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
   const [theme, setTheme] = useState<ThemeName>("night");
+  const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
@@ -435,6 +437,7 @@ export default function App() {
         gamesRef.current = shelf.games;
         setGames(shelf.games);
         setTheme(shelf.theme);
+        setHideCoverLabels(shelf.hideCoverLabels);
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
         setIndex(found >= 0 ? found : 0);
         setLoaded(true);
@@ -537,6 +540,17 @@ export default function App() {
     [showToast],
   );
 
+  const applyHideCoverLabels = useCallback(
+    (hide: boolean) => {
+      setHideCoverLabels(hide);
+      void saveHideCoverLabels(hide).catch((error: unknown) => {
+        setHideCoverLabels(!hide);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
   const nudgeTheme = useCallback(
     (delta: number) => {
       const order: ThemeName[] = ["night", "skeu", "famicom"];
@@ -557,8 +571,10 @@ export default function App() {
         : row === 1
           ? "sgdb-key"
           : row === 2
-            ? "scan-launchers"
-            : "settings-done";
+            ? "hide-cover-labels"
+            : row === 3
+              ? "scan-launchers"
+              : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -879,7 +895,7 @@ export default function App() {
           focusSettingsRow(
             event.key === "ArrowUp"
               ? Math.max(0, rowRef.current - 1)
-              : Math.min(3, rowRef.current + 1),
+              : Math.min(4, rowRef.current + 1),
           );
         }
         return;
@@ -902,12 +918,13 @@ export default function App() {
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(3, rowRef.current + 1));
+          chooseRow(Math.min(4, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
           else if (rowRef.current === 1) document.getElementById("sgdb-key")?.focus();
-          else if (rowRef.current === 2) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 2) document.getElementById("hide-cover-labels")?.click();
+          else if (rowRef.current === 3) document.getElementById("scan-launchers")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1057,14 +1074,15 @@ export default function App() {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(3, rowRef.current + 1));
+            focusSettingsRow(Math.min(4, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
           if (buttonA && !previousA) {
             if (rowRef.current === 0) nudgeTheme(1);
             else if (rowRef.current === 1) document.getElementById("sgdb-key")?.focus();
-            else if (rowRef.current === 2) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 2) document.getElementById("hide-cover-labels")?.click();
+            else if (rowRef.current === 3) document.getElementById("scan-launchers")?.click();
             else closeSettings();
           }
         } else {
@@ -1214,9 +1232,11 @@ export default function App() {
         {settingsOpen ? (
           <Settings
             theme={theme}
+            hideCoverLabels={hideCoverLabels}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
+            onHideCoverLabels={applyHideCoverLabels}
             onRow={(row) => {
               rowRef.current = row;
               setSettingsRow(row);
@@ -1267,6 +1287,7 @@ export default function App() {
                 "card",
                 gameIndex === index ? "is-focused" : "",
                 art[game.id] ? "has-art" : "",
+                hideCoverLabels && art[game.id] ? "hide-labels" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
