@@ -19,6 +19,7 @@ export type Shelf = {
   lastId: string | null;
   theme: ThemeName;
   hideCoverLabels: boolean;
+  keepDisplayAwake: boolean;
   language: Language;
 };
 

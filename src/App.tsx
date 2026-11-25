@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Settings from "./Settings";
+import {
+  playSwitchSfx,
+  readAudioPreferences,
+  saveAudioPreferences,
+  syncBgm,
+  pauseThemeAudio,
+  type AudioPreferences,
+} from "./audio";
 import { localizedError, translate, type TranslationKey } from "./i18n";
 import {
   applyArtwork,
@@ -14,6 +22,7 @@ import {
   rememberGame,
   saveShelf,
   saveHideCoverLabels,
+  saveKeepDisplayAwake,
   saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
@@ -103,28 +112,10 @@ function Clock({ language }: { language: Language }) {
 }
 
 function ArtworkBackdrop({ src }: { src: string | null }) {
-  const [layers, setLayers] = useState<{ current: string | null; previous: string | null }>({
-    current: src,
-    previous: null,
-  });
-
-  useEffect(() => {
-    setLayers((old) => (old.current === src ? old : { current: src, previous: old.current }));
-    const timer = window.setTimeout(() => {
-      setLayers((old) => (old.previous ? { ...old, previous: null } : old));
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [src]);
-
   return (
     <div className="artwork-backdrop" aria-hidden="true">
-      {layers.previous && (
-        <img key={`previous-${layers.previous}`} className="backdrop-image is-previous" src={layers.previous} alt="" />
-      )}
-      {layers.current && (
-        <img key={`current-${layers.current}`} className="backdrop-image is-current" src={layers.current} alt="" />
-      )}
-      {(layers.current || layers.previous) && <div className="backdrop-scrim" />}
+      {src && <img className="backdrop-image" src={src} alt="" />}
+      {src && <div className="backdrop-scrim" />}
     </div>
   );
 }
@@ -133,13 +124,20 @@ export default function App() {
   const desktop = isDesktop();
   const [games, setGames] = useState<Game[]>([]);
   const [index, setIndex] = useState(0);
+  const [cardTransition, setCardTransition] = useState<{
+    from: number;
+    to: number;
+    direction: "next" | "previous";
+  } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
   const [theme, setTheme] = useState<ThemeName>("night");
   const [language, setLanguage] = useState<Language>("en");
+  const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(readAudioPreferences);
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
+  const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
@@ -176,11 +174,14 @@ export default function App() {
   const artChoiceRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const gamesRef = useRef(games);
   const indexRef = useRef(index);
+  const previousCardIndex = useRef(index);
+  const cardTransitionTimer = useRef<number | null>(null);
   const toastTimer = useRef(0);
   const activateRef = useRef<() => void>(() => {});
   const screenRef = useRef(screen);
   const themeRef = useRef(theme);
   const languageRef = useRef(language);
+  const audioPreferencesRef = useRef(audioPreferences);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
@@ -194,6 +195,7 @@ export default function App() {
   screenRef.current = screen;
   themeRef.current = theme;
   languageRef.current = language;
+  audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
   uninstallPlanRef.current = uninstallPlan;
@@ -461,6 +463,7 @@ export default function App() {
         setGames(shelf.games);
         setTheme(shelf.theme);
         setHideCoverLabels(shelf.hideCoverLabels);
+        setKeepDisplayAwake(shelf.keepDisplayAwake);
         languageRef.current = shelf.language;
         setLanguage(shelf.language);
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
@@ -524,6 +527,20 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [games, index, loaded]);
 
+  useEffect(() => {
+    saveAudioPreferences(audioPreferences);
+    syncBgm(theme, audioPreferences);
+  }, [audioPreferences, theme]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) pauseThemeAudio();
+      else syncBgm(themeRef.current, audioPreferencesRef.current);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = language === "vi" ? "vi" : "en";
@@ -539,6 +556,46 @@ export default function App() {
       settingsButtonRef.current?.focus({ preventScroll: true });
     }
   }, [screen]);
+
+  useEffect(() => {
+    if (!loaded || screen !== "shelf") {
+      previousCardIndex.current = index;
+      return;
+    }
+    const from = previousCardIndex.current;
+    previousCardIndex.current = index;
+    if (from === index) return;
+
+    const itemCount = games.length + 1;
+    const delta = index - from;
+    const wrappedDelta =
+      itemCount > 1 && Math.abs(delta) > itemCount / 2
+        ? delta > 0
+          ? delta - itemCount
+          : delta + itemCount
+        : delta;
+    setCardTransition({
+      from,
+      to: index,
+      direction: wrappedDelta > 0 ? "next" : "previous",
+    });
+    if (cardTransitionTimer.current !== null) {
+      window.clearTimeout(cardTransitionTimer.current);
+    }
+    cardTransitionTimer.current = window.setTimeout(() => {
+      setCardTransition(null);
+      cardTransitionTimer.current = null;
+    }, 760);
+  }, [games.length, index, loaded, screen]);
+
+  useEffect(
+    () => () => {
+      if (cardTransitionTimer.current !== null) {
+        window.clearTimeout(cardTransitionTimer.current);
+      }
+    },
+    [],
+  );
 
   const openSettings = useCallback(() => {
     screenRef.current = "settings";
@@ -577,6 +634,17 @@ export default function App() {
     [showToast],
   );
 
+  const applyKeepDisplayAwake = useCallback(
+    (keep: boolean) => {
+      setKeepDisplayAwake(keep);
+      void saveKeepDisplayAwake(keep).catch((error: unknown) => {
+        setKeepDisplayAwake(!keep);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
   const applyLanguage = useCallback(
     (next: Language) => {
       const previous = languageRef.current;
@@ -590,6 +658,14 @@ export default function App() {
     },
     [showToast],
   );
+
+  const applyAudioPreferences = useCallback((update: (current: AudioPreferences) => AudioPreferences) => {
+    setAudioPreferences((current) => {
+      const next = update(current);
+      audioPreferencesRef.current = next;
+      return next;
+    });
+  }, []);
 
   const nudgeTheme = useCallback(
     (delta: number) => {
@@ -624,8 +700,16 @@ export default function App() {
             : row === 3
               ? "hide-cover-labels"
               : row === 4
-                ? "scan-launchers"
-                : "settings-done";
+                ? "audio-bgm-toggle"
+                : row === 5
+                  ? "audio-sfx-toggle"
+                  : row === 6
+                    ? document.querySelector<HTMLElement>("[id^='bgm-track-']")?.id ?? "settings-done"
+                  : row === 7
+                    ? "scan-launchers"
+                    : row === 8
+                      ? "keep-display-awake"
+                      : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -656,15 +740,20 @@ export default function App() {
     }
   }, [showToast]);
 
-  const move = useCallback((delta: number) => {
-    const last = gamesRef.current.length;
-    const current = indexRef.current;
-    let next = current + delta;
-    if (next < 0) next = last;
-    else if (next > last) next = 0;
+  const selectIndex = useCallback((next: number) => {
+    if (next === indexRef.current) return;
+    playSwitchSfx(themeRef.current, audioPreferencesRef.current);
     indexRef.current = next;
     setIndex(next);
   }, []);
+
+  const move = useCallback((delta: number) => {
+    const last = gamesRef.current.length;
+    let next = indexRef.current + delta;
+    if (next < 0) next = last;
+    else if (next > last) next = 0;
+    selectIndex(next);
+  }, [selectIndex]);
 
   const persist = useCallback(
     async (drafts: ReturnType<typeof toDraft>[], preferId: string) => {
@@ -944,9 +1033,9 @@ export default function App() {
         ) {
           event.preventDefault();
           focusSettingsRow(
-            event.key === "ArrowUp"
-              ? Math.max(0, rowRef.current - 1)
-              : Math.min(5, rowRef.current + 1),
+              event.key === "ArrowUp"
+                ? Math.max(0, rowRef.current - 1)
+                : Math.min(9, rowRef.current + 1),
           );
         }
         return;
@@ -970,14 +1059,21 @@ export default function App() {
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(5, rowRef.current + 1));
+          chooseRow(Math.min(9, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
           else if (rowRef.current === 1) nudgeLanguage();
           else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
           else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-          else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
+          else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
+          else if (rowRef.current === 6) {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
+            else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
+          } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 8) document.getElementById("keep-display-awake")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1128,7 +1224,7 @@ export default function App() {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(5, rowRef.current + 1));
+            focusSettingsRow(Math.min(9, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
@@ -1137,7 +1233,14 @@ export default function App() {
             else if (rowRef.current === 1) nudgeLanguage();
             else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
             else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-            else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
+            else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
+            else if (rowRef.current === 6) {
+              const active = document.activeElement;
+              if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
+              else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
+            } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 8) document.getElementById("keep-display-awake")?.click();
             else closeSettings();
           }
         } else {
@@ -1295,11 +1398,32 @@ export default function App() {
             theme={theme}
             language={language}
             hideCoverLabels={hideCoverLabels}
+            keepDisplayAwake={keepDisplayAwake}
+            audioPreferences={audioPreferences}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
             onLanguage={applyLanguage}
             onHideCoverLabels={applyHideCoverLabels}
+            onKeepDisplayAwake={applyKeepDisplayAwake}
+            onBgmEnabled={(enabled) =>
+              applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }))
+            }
+            onSfxEnabled={(enabled) =>
+              applyAudioPreferences((current) => ({ ...current, sfxEnabled: enabled }))
+            }
+            onToggleBgmTrack={(trackId) =>
+              applyAudioPreferences((current) => {
+                const selected = current.selectedBgmTracks[theme] ?? [];
+                const next = selected.includes(trackId)
+                  ? selected.filter((id) => id !== trackId)
+                  : [...selected, trackId];
+                return {
+                  ...current,
+                  selectedBgmTracks: { ...current.selectedBgmTracks, [theme]: next },
+                };
+              })
+            }
             onRow={(row) => {
               rowRef.current = row;
               setSettingsRow(row);
@@ -1349,6 +1473,9 @@ export default function App() {
               className={[
                 "card",
                 gameIndex === index ? "is-focused" : "",
+                gameIndex < index ? "is-left-of-focus" : gameIndex > index ? "is-right-of-focus" : "",
+                cardTransition?.from === gameIndex ? `is-shuffle-out-${cardTransition.direction}` : "",
+                cardTransition?.to === gameIndex ? `is-shuffle-in-${cardTransition.direction}` : "",
                 art[game.id] ? "has-art" : "",
                 hideCoverLabels && art[game.id] ? "hide-labels" : "",
               ]
@@ -1358,7 +1485,7 @@ export default function App() {
               onClick={(event) => {
                 event.stopPropagation();
                 if (gameIndex === index) activateRef.current();
-                else setIndex(gameIndex);
+                else selectIndex(gameIndex);
               }}
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>
@@ -1381,11 +1508,19 @@ export default function App() {
             role="option"
             aria-selected={adding}
             data-active={adding}
-            className={adding ? "card is-add is-focused" : "card is-add"}
+            className={[
+              "card",
+              "is-add",
+              adding ? "is-focused" : "",
+              cardTransition?.from === games.length ? `is-shuffle-out-${cardTransition.direction}` : "",
+              cardTransition?.to === games.length ? `is-shuffle-in-${cardTransition.direction}` : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             onClick={(event) => {
               event.stopPropagation();
               if (adding) activateRef.current();
-              else setIndex(games.length);
+              else selectIndex(games.length);
             }}
           >
             <span className="plus" aria-hidden="true" />
