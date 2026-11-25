@@ -100,7 +100,7 @@ function ArtworkBackdrop({ src }: { src: string | null }) {
     setLayers((old) => (old.current === src ? old : { current: src, previous: old.current }));
     const timer = window.setTimeout(() => {
       setLayers((old) => (old.previous ? { ...old, previous: null } : old));
-    }, 700);
+    }, 900);
     return () => window.clearTimeout(timer);
   }, [src]);
 
