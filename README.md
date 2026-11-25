@@ -12,13 +12,14 @@ G-Spot turns a PC into a living-room console: browse a fullscreen game shelf, la
 
 Built with **Tauri 2**, **React 19**, and **TypeScript**.
 
-> **Status:** early development (`0.1.0`). Cross-platform support and release automation are in progress. The native Windows release remains the validated baseline until all CI and platform smoke-test gates pass.
+> **First release:** `v0.1.0` is an unsigned preview. Native CI builds packages for Windows, Linux, and both Mac architectures, but hands-on Linux/macOS smoke testing is still outstanding. See the platform notes below before installing.
 
 ---
 
 ## Contents
 
 - [Features](#features)
+- [Downloads](#downloads)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Using G-Spot](#using-g-spot)
@@ -36,6 +37,14 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**.
 - [Contributing](#contributing)
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
+
+---
+
+## Downloads
+
+Get the first release from [GitHub Releases](https://github.com/vnt87/G-Spot/releases/tag/v0.1.0). The release includes Windows MSI and NSIS installers, Linux AppImage and DEB packages, macOS DMGs for Intel and Apple Silicon, and `SHA256SUMS`.
+
+Packages are unsigned. Windows is the locally built baseline; Linux and macOS packages are produced on native CI runners. Linux/macOS runtime behavior has not yet completed physical-device smoke testing.
 
 ---
 

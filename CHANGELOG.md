@@ -4,9 +4,13 @@ Notable changes to G-Spot are documented here. Each release tag must have a matc
 
 ## [Unreleased]
 
-- Cross-platform support and automated release builds are in progress.
+- Further platform smoke testing and polish.
 
 ## [0.1.0] - 2026-11-25
 
-- Initial Windows desktop launcher with a fullscreen, controller-first shelf.
-- Added safe `.exe`, `.lnk`, and Steam URI launching, game discovery, artwork, themes, and Vietnamese localization.
+- First versioned preview release for Windows x64, Linux x64, and Intel/Apple Silicon macOS.
+- Added native launch support for Windows `.exe`/`.lnk`, Linux executables/`.desktop` entries, macOS `.app` bundles, and restricted Steam URIs.
+- Added Steam discovery on all three desktop platforms; Windows additionally scans Epic and GOG.
+- Added platform-aware program selection, three themes, Vietnamese localization, artwork search, and couch-friendly keyboard/gamepad navigation.
+- Added Windows MSI/NSIS, Linux AppImage/DEB, macOS DMG, strict version preflight, and SHA-256 release checksums.
+- Packages are unsigned. Linux/macOS native CI builds are not a substitute for hands-on platform smoke tests.
