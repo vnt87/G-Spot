@@ -361,6 +361,8 @@ Create one publish job depending on the complete matrix. Grant `contents: write`
 
 Run preflight tests locally, then exercise the complete tagged workflow in a disposable private repository using a valid tag whose three version declarations match. Confirm a simulated missing matrix artifact blocks publication before attempting a production tag.
 
+**Ruling:** Local preflight/release-note tests and the Windows MSI/NSIS bundle pass. No remote tag was pushed and no release was published; exercise the complete workflow and missing-artifact gate in a disposable repository before using a production tag.
+
 ```bash
 git add scripts/check-version.mjs scripts/check-version.test.mjs .github/workflows/release.yml CHANGELOG.md package.json
 git commit -m "ci: publish tagged cross-platform releases"
