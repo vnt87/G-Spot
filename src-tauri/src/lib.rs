@@ -5,9 +5,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
+#[cfg(windows)]
+use windows::Win32::System::Power::{
+    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, EXECUTION_STATE, SetThreadExecutionState,
+};
 
 mod platform;
 
@@ -18,7 +23,7 @@ const LIBRARY_VERSION: u32 = 2;
 const ART_WIDTH: u32 = 600;
 const ART_HEIGHT: u32 = 900;
 const MAX_ART_BYTES: usize = 12 * 1024 * 1024;
-const USER_AGENT: &str = "G-Spot/0.1 (Windows)";
+const USER_AGENT: &str = "G-Spot/0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,8 +56,60 @@ struct StateFile {
     steamgriddb_key: Option<String>,
     #[serde(default)]
     hide_cover_labels: bool,
+    #[serde(default)]
+    keep_display_awake: bool,
     #[serde(default = "default_language")]
     language: String,
+}
+
+struct KeepDisplayAwakePreference(AtomicBool);
+
+fn execution_state_flags(keep_display_awake: bool) -> u32 {
+    ES_CONTINUOUS.0
+        | if keep_display_awake {
+            ES_DISPLAY_REQUIRED.0
+        } else {
+            0
+        }
+}
+
+fn set_display_execution_state(keep_display_awake: bool) {
+    #[cfg(windows)]
+    {
+        let flags = EXECUTION_STATE(execution_state_flags(keep_display_awake));
+        unsafe {
+            let _ = SetThreadExecutionState(flags);
+        }
+    }
+
+    #[cfg(not(windows))]
+    let _ = keep_display_awake;
+}
+
+fn should_request_display(
+    preference_enabled: bool,
+    window_visible: bool,
+    window_minimized: bool,
+) -> bool {
+    preference_enabled && window_visible && !window_minimized
+}
+
+fn sync_display_execution_state(window: &WebviewWindow, preference_enabled: bool) {
+    let window_visible = window.is_visible().unwrap_or(false);
+    let window_minimized = window.is_minimized().unwrap_or(true);
+    set_display_execution_state(should_request_display(
+        preference_enabled,
+        window_visible,
+        window_minimized,
+    ));
+}
+
+fn sync_display_execution_state_from_app(app: &AppHandle, window: &WebviewWindow) {
+    let preference_enabled = app
+        .try_state::<KeepDisplayAwakePreference>()
+        .map(|preference| preference.0.load(Ordering::Relaxed))
+        .unwrap_or(false);
+    sync_display_execution_state(window, preference_enabled);
 }
 
 fn default_theme() -> String {
@@ -70,6 +127,7 @@ impl Default for StateFile {
             theme: default_theme(),
             steamgriddb_key: None,
             hide_cover_labels: false,
+            keep_display_awake: false,
             language: default_language(),
         }
     }
@@ -565,6 +623,7 @@ struct ShelfView {
     last_id: Option<String>,
     theme: String,
     hide_cover_labels: bool,
+    keep_display_awake: bool,
     language: String,
 }
 
@@ -584,6 +643,7 @@ struct ScannedGame {
 struct PlatformInfo {
     os: &'static str,
     target_types: Vec<&'static str>,
+    keep_display_awake: bool,
 }
 
 #[cfg(windows)]
@@ -1302,6 +1362,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         last_id,
         theme: state.theme,
         hide_cover_labels: state.hide_cover_labels,
+        keep_display_awake: state.keep_display_awake,
         language: state.language,
     })
 }
@@ -1360,6 +1421,27 @@ fn set_hide_cover_labels(app: AppHandle, hide: bool) -> Result<(), String> {
         state.hide_cover_labels = hide;
         write_json(&state_path, &state)
     })
+}
+
+#[tauri::command]
+fn set_keep_display_awake(app: AppHandle, keep: bool) -> Result<(), String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.keep_display_awake = keep;
+        write_json(&state_path, &state)
+    })?;
+
+    if let Some(preference) = app.try_state::<KeepDisplayAwakePreference>() {
+        preference.0.store(keep, Ordering::Relaxed);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let window_for_main_thread = window.clone();
+        let _ = app.run_on_main_thread(move || {
+            sync_display_execution_state(&window_for_main_thread, keep);
+        });
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1457,6 +1539,7 @@ fn platform_info() -> PlatformInfo {
         PlatformInfo {
             os: "windows",
             target_types: vec!["exe", "lnk"],
+            keep_display_awake: true,
         }
     }
     #[cfg(target_os = "linux")]
@@ -1464,6 +1547,7 @@ fn platform_info() -> PlatformInfo {
         PlatformInfo {
             os: "linux",
             target_types: vec!["executable", "desktop"],
+            keep_display_awake: false,
         }
     }
     #[cfg(target_os = "macos")]
@@ -1471,6 +1555,7 @@ fn platform_info() -> PlatformInfo {
         PlatformInfo {
             os: "macos",
             target_types: vec!["app"],
+            keep_display_awake: false,
         }
     }
 }
@@ -2127,6 +2212,27 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let (_, state_path) = shelf_paths(app.handle()).map_err(std::io::Error::other)?;
+            let keep_display_awake = read_state_file(&state_path).keep_display_awake;
+            app.manage(KeepDisplayAwakePreference(AtomicBool::new(
+                keep_display_awake,
+            )));
+            if let Some(window) = app.get_webview_window("main") {
+                sync_display_execution_state(&window, keep_display_awake);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+                let app = window.app_handle();
+                if let Some(webview_window) = app.get_webview_window(window.label()) {
+                    sync_display_execution_state_from_app(app, &webview_window);
+                }
+            }
+            WindowEvent::Destroyed => set_display_execution_state(false),
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             load_shelf,
             save_shelf,
@@ -2138,6 +2244,7 @@ pub fn run() {
             uninstall_game,
             set_theme,
             set_hide_cover_labels,
+            set_keep_display_awake,
             set_language,
             steamgriddb_status,
             set_steamgriddb_key,
@@ -2514,6 +2621,36 @@ mod tests {
         assert_eq!(canonical_theme("famicom"), "famicom");
         assert_eq!(canonical_theme("night"), "night");
         assert_eq!(canonical_theme("gloss"), "night");
+    }
+
+    #[test]
+    fn state_file_defaults_keep_display_awake_to_false() {
+        let state: StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
+        assert!(!state.keep_display_awake);
+    }
+
+    #[test]
+    fn state_file_preserves_keep_display_awake() {
+        let state: StateFile = serde_json::from_str(
+            r#"{"last_id":"ridge","theme":"night","keep_display_awake":true}"#,
+        )
+        .unwrap();
+        assert!(state.keep_display_awake);
+    }
+
+    #[test]
+    fn execution_state_flags_follow_keep_display_awake_preference() {
+        assert_eq!(execution_state_flags(true), 0x8000_0002);
+        assert_eq!(execution_state_flags(false), 0x8000_0000);
+    }
+
+    #[test]
+    fn display_request_requires_enabled_visible_unminimized_window() {
+        assert!(should_request_display(true, true, false));
+        assert!(!should_request_display(false, true, false));
+        assert!(!should_request_display(true, false, false));
+        assert!(!should_request_display(true, true, true));
     }
 
     #[test]

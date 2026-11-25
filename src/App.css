@@ -53,9 +53,11 @@ a {
 .artwork-backdrop {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
   border-radius: inherit;
+  isolation: isolate;
 }
 
 .backdrop-image {
@@ -67,14 +69,6 @@ a {
   object-position: center 25%;
   filter: blur(10px) saturate(0.88);
   transform: scale(1.04);
-}
-
-.backdrop-image.is-current {
-  animation: backdrop-deal-in 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.backdrop-image.is-previous {
-  animation: backdrop-deal-out 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .backdrop-scrim {
@@ -341,11 +335,13 @@ a {
   gap: clamp(16px, 1.5vw, 28px);
   width: max-content;
   height: 100%;
+  perspective: 1050px;
+  transform-style: preserve-3d;
   will-change: transform;
 }
 
 .track.is-settled {
-  transition: transform 560ms var(--ease);
+  transition: transform 680ms var(--ease);
 }
 
 .card {
@@ -361,8 +357,22 @@ a {
   transform: scale(0.96);
   transition:
     transform 420ms var(--ease),
+    translate 420ms var(--ease),
+    rotate 420ms var(--ease),
     opacity 420ms var(--ease),
     box-shadow 420ms var(--ease);
+}
+
+.card.has-art.is-left-of-focus:not(.is-focused) {
+  translate: 0 0 -10px;
+  transform: perspective(900px) rotateY(20deg) rotateZ(2deg) translateY(var(--card-rest-y, 0px)) scale(0.96);
+  transform-style: preserve-3d;
+}
+
+.card.has-art.is-right-of-focus:not(.is-focused) {
+  translate: 0 0 -10px;
+  transform: perspective(900px) rotateY(-20deg) rotateZ(-2deg) translateY(var(--card-rest-y, 0px)) scale(0.96);
+  transform-style: preserve-3d;
 }
 
 .card.is-focused {
@@ -428,6 +438,30 @@ a {
   background: linear-gradient(180deg, transparent, rgba(6, 8, 10, 0.84));
   color: #fffaf3;
   transition: opacity 180ms ease;
+}
+
+.card.is-shuffle-in-next {
+  z-index: 4;
+  animation: card-shuffle-in-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-out-next {
+  z-index: 3;
+  animation: card-shuffle-out-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-in-previous {
+  z-index: 4;
+  animation: card-shuffle-in-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-out-previous {
+  z-index: 3;
+  animation: card-shuffle-out-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
 }
 
 .card.has-art.hide-labels .card-copy {
@@ -600,29 +634,102 @@ kbd {
   }
 }
 
-@keyframes backdrop-deal-in {
+@keyframes card-shuffle-in-next {
   from {
-    opacity: 0;
-    filter: blur(18px) saturate(0.8);
-    transform: translate3d(4%, 0, 0) scale(1.04);
+    opacity: 0.7;
+    translate: 22px 0;
+    rotate: y -16deg;
+    scale: 0.92;
+  }
+  48% {
+    opacity: 1;
+    translate: 0 -16px;
+    rotate: y 5deg;
+    scale: 1.08;
   }
   to {
     opacity: 1;
-    filter: blur(10px) saturate(0.88);
-    transform: translate3d(0, 0, 0) scale(1.04);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
   }
 }
 
-@keyframes backdrop-deal-out {
+@keyframes card-shuffle-out-next {
   from {
-    opacity: 1;
-    filter: blur(10px) saturate(0.88);
-    transform: translate3d(0, 0, 0) scale(1.04);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+  48% {
+    translate: -14px -14px;
+    rotate: y 12deg;
+    scale: 0.94;
   }
   to {
-    opacity: 0;
-    filter: blur(16px) saturate(0.8);
-    transform: translate3d(-4%, 0, 0) scale(1.015);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-in-previous {
+  from {
+    opacity: 0.7;
+    translate: -22px 0;
+    rotate: y 16deg;
+    scale: 0.92;
+  }
+  48% {
+    opacity: 1;
+    translate: 0 -16px;
+    rotate: y -5deg;
+    scale: 1.08;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-out-previous {
+  from {
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+  48% {
+    translate: 14px -14px;
+    rotate: y -12deg;
+    scale: 0.94;
+  }
+  to {
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-reduced-in {
+  from {
+    scale: 0.97;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-reduced-out {
+  from {
+    scale: 1;
+  }
+  50% {
+    scale: 0.985;
+  }
+  to {
+    scale: 1;
   }
 }
 
@@ -640,8 +747,14 @@ kbd {
     animation: none;
   }
 
-  .backdrop-image.is-previous {
-    display: none;
+  .card.is-shuffle-in-next,
+  .card.is-shuffle-in-previous {
+    animation: card-shuffle-reduced-in 180ms ease-out both;
+  }
+
+  .card.is-shuffle-out-next,
+  .card.is-shuffle-out-previous {
+    animation: card-shuffle-reduced-out 180ms ease-out both;
   }
 
   .card,
@@ -1009,6 +1122,35 @@ kbd {
   min-width: 190px;
   border-radius: 999px;
   text-align: left;
+}
+
+.audio-track-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.audio-track {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: min(240px, 100%);
+  text-align: left;
+}
+
+.audio-track.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+.audio-track.is-on .preference-toggle-indicator {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 45%, transparent);
+}
+
+.audio-track.is-on .preference-toggle-indicator::after {
+  transform: translateX(18px);
 }
 
 .preference-toggle-indicator {
@@ -1603,6 +1745,7 @@ html[data-theme="skeu"] .setting {
 }
 
 html[data-theme="skeu"] .card {
+  --card-rest-y: 8px;
   opacity: 1;
   border-radius: 18px 18px 26px 26px;
   transform: translateY(8px) scale(0.96);
@@ -1871,6 +2014,7 @@ html[data-theme="famicom"] .setting {
 }
 
 html[data-theme="famicom"] .card {
+  --card-rest-y: 8px;
   overflow: hidden;
   border: 2px solid #8e7963;
   border-radius: 18px 18px 26px 26px;

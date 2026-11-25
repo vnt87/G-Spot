@@ -247,7 +247,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 | Controller hot-plug and disconnect notices | UX | P1 | M |
 | Accessibility audit and fixes: screen reader, focus, dialogs, contrast | Accessibility | P0 | L |
 | 150%/200% scaling and 4K layout pass | Accessibility | P0 | M |
-| Optional navigation/confirm audio cues with mute | Feature | P2 | M |
+| Theme-matched BGM playlists and navigation SFX with independent toggles | Feature | P2 | M |
 | Controls overlay or in-app help | UX | P1 | M |
 | Clock options: 12/24-hour and hide | Feature | P2 | S |
 | Hint auto-hide and reduced-glow/high-contrast variants | Design | P2 | M |

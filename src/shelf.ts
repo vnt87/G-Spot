@@ -17,6 +17,7 @@ let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
 let previewHideCoverLabels = false;
+let previewKeepDisplayAwake = false;
 let previewLanguage: Language = "en";
 
 export function asTheme(value: string | null | undefined): ThemeName {
@@ -45,6 +46,7 @@ export async function loadShelf(): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      keepDisplayAwake: previewKeepDisplayAwake,
       language: previewLanguage,
     };
   }
@@ -67,6 +69,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      keepDisplayAwake: previewKeepDisplayAwake,
       language: previewLanguage,
     };
   }
@@ -93,6 +96,14 @@ export async function saveHideCoverLabels(hide: boolean): Promise<void> {
     return;
   }
   await invoke("set_hide_cover_labels", { hide });
+}
+
+export async function saveKeepDisplayAwake(keep: boolean): Promise<void> {
+  if (!isDesktop()) {
+    previewKeepDisplayAwake = keep;
+    return;
+  }
+  await invoke("set_keep_display_awake", { keep });
 }
 
 export async function saveLanguage(language: Language): Promise<void> {
@@ -151,7 +162,7 @@ export async function pickProgram(): Promise<string | null> {
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isDesktop()) {
-    return { os: "windows", targetTypes: ["exe", "lnk"] };
+    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false };
   }
   return invoke<PlatformInfo>("platform_info");
 }

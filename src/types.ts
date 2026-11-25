@@ -16,6 +16,7 @@ export type Language = "en" | "vi";
 export type PlatformInfo = {
   os: "windows" | "linux" | "macos";
   targetTypes: string[];
+  keepDisplayAwake: boolean;
 };
 
 export type Shelf = {
@@ -23,6 +24,7 @@ export type Shelf = {
   lastId: string | null;
   theme: ThemeName;
   hideCoverLabels: boolean;
+  keepDisplayAwake: boolean;
   language: Language;
 };
 

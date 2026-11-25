@@ -12,7 +12,7 @@ G-Spot turns a PC into a living-room console: browse a fullscreen game shelf, la
 
 Built with **Tauri 2**, **React 19**, and **TypeScript**.
 
-> **First release:** `v0.1.0` is an unsigned preview. Native CI builds packages for Windows, Linux, and both Mac architectures, but hands-on Linux/macOS smoke testing is still outstanding. See the platform notes below before installing.
+> **First release:** `v0.1.0` is an unsigned preview. The release workflow publishes only after native package builds pass for Windows, Linux, and both Mac architectures; hands-on Linux/macOS smoke testing is still outstanding. See the platform notes below before installing.
 
 ---
 
@@ -55,6 +55,7 @@ Packages are unsigned. Windows is the locally built baseline; Linux and macOS pa
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
+- **Theme audio** — each theme has its own background track and game-switch sound. Toggle BGM and SFX independently, and select one or more BGM tracks in Settings.
 - **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam games on Windows, Linux, and macOS; Windows also scans Epic Games and GOG.
@@ -76,7 +77,7 @@ Packages are unsigned. Windows is the locally built baseline; Linux and macOS pa
 | Linux x64 | Ubuntu 22.04 / Debian 12 or equivalent with WebKitGTK 4.1 | Executable files, `.desktop`, Steam URIs | AppImage, DEB | DEB installs `libwebkit2gtk-4.1-0` and GTK 3 dependencies. |
 | macOS Intel + Apple Silicon | macOS 12+ | `.app` bundles, Steam URIs | DMG per architecture | App Store or other app-bundle uninstall is not managed by G-Spot. |
 
-Cross-platform builds are currently under development. Until the native CI matrix and manual platform tests pass, Windows is the only validated release target.
+A published tag confirms the native package-build jobs passed, not hands-on runtime testing. Windows MSI/NSIS have been built locally; Linux/macOS runtime smoke testing remains outstanding, so treat this as a preview.
 
 ### To build from source
 
@@ -201,11 +202,14 @@ Open Settings with the header button, **↑** on the shelf, or gamepad **Start**
 - Switch between **Night**, **Physical**, and **Famicom**.
 - Choose **English** or **Tiếng Việt**; the interface language applies immediately and is saved on this device.
 - Toggle **Cover labels** to hide game names and developers on cards with cover art. The selected game's title remains visible in the hero.
+- Toggle **Background music** and **Game switching sound** independently. **Music tracks** is a per-theme multi-select playlist; selected songs play in order and repeat.
+- Toggle **Keep display awake** to prevent the screen from turning off while G-Spot is visible. It releases the request when G-Spot is minimized or closed and does not prevent system sleep.
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
 - The theme and language are applied immediately and saved to the local state file.
 - The cover-label preference is saved on this device.
+- The display-awake preference is saved on this device.
 
 ### Fullscreen
 
