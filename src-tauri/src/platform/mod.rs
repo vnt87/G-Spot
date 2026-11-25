@@ -1,5 +1,7 @@
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::ffi::OsStr;
+#[cfg(windows)]
 use std::path::Path;
 
 #[cfg(any(target_os = "linux", test))]
@@ -36,10 +38,9 @@ pub(crate) fn is_supported_target(target: &str) -> bool {
         linux::is_supported_target(target)
     }
 
-    #[cfg(not(windows))]
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = (target, OsStr::new(""));
+        let _ = target;
         false
     }
 }
@@ -79,7 +80,12 @@ pub(crate) fn scan_installed_games(
         found
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::scan_installed_games(existing_ids, existing_links)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (existing_ids, existing_links);
         Vec::new()
@@ -119,20 +125,76 @@ pub(crate) fn wait_for_exit(tracking: LaunchTracking) -> Option<u32> {
     }
 }
 
-pub(crate) fn shell_run(
-    file: impl AsRef<OsStr>,
-    parameters: Option<&str>,
-    directory: Option<&Path>,
-    track: bool,
-) -> Result<Option<isize>, String> {
+pub(crate) fn uninstall_plan_for(game: &super::Game) -> Result<super::UninstallPlan, String> {
     #[cfg(windows)]
     {
-        windows::shell_run(file, parameters, directory, track)
+        super::windows_uninstall_plan_for(game)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        linux::uninstall_plan_for(game)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = game;
+        Err("Uninstalling games is not supported on macOS yet.".into())
+    }
+}
+
+pub(crate) fn start_uninstaller(
+    plan: &super::UninstallPlan,
+    track: bool,
+) -> Result<Option<LaunchTracking>, String> {
+    #[cfg(windows)]
+    {
+        windows::start_uninstaller(plan, track)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let _ = track;
+        linux::start_uninstaller(plan)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (plan, track);
+        Err("Uninstalling games is not supported on macOS yet.".into())
+    }
+}
+
+pub(crate) fn game_still_installed(game: &super::Game) -> bool {
+    #[cfg(windows)]
+    {
+        super::windows_game_still_installed(game)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        linux::game_still_installed(game)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = game;
+        false
+    }
+}
+
+pub(crate) fn gog_dlc_children(game_id: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        super::gog_dlc_parents()
+            .into_iter()
+            .filter_map(|(child, parent)| (parent == game_id).then_some(child))
+            .collect()
     }
 
     #[cfg(not(windows))]
     {
-        let _ = (file, parameters, directory, track);
-        Err("Uninstalling through this launcher is not supported on this platform.".into())
+        let _ = game_id;
+        Vec::new()
     }
 }

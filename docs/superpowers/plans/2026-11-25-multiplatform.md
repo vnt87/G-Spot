@@ -171,24 +171,24 @@ git commit -m "feat: add Linux game launching"
 - `platform::scan_installed_games` returns the same `ScannedGame` values consumed by the existing Tauri command.
 - Platform uninstall planning reports only actions that can be verified; unsupported uninstall options are not advertised.
 
-- [ ] **Step 1: Add fixtures for Linux Steam roots/manifests and deduplication**
+- [x] **Step 1: Add fixtures for Linux Steam roots/manifests and deduplication**
 
 Cover the default Steam library, additional library folders, missing/malformed manifests, existing IDs, and duplicate launch links.
 
-- [ ] **Step 2: Run scanner tests and confirm they fail**
+- [x] **Step 2: Run scanner tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml linux_steam`
 Expected: scanner tests fail because only Windows path discovery exists.
 
-- [ ] **Step 3: Implement Linux Steam scanning and gate unsupported scanners**
+- [x] **Step 3: Implement Linux Steam scanning and gate unsupported scanners**
 
 Read local Steam metadata without starting Steam. Reuse common app-manifest parsing where possible, retain stable source IDs, skip already-present IDs/links, and do not call Windows Epic/GOG registry scanners on Linux.
 
-- [ ] **Step 4: Define Linux uninstall support and verify removal before deleting shelf data**
+- [x] **Step 4: Define Linux uninstall support and verify removal before deleting shelf data**
 
 Retain verified Steam uninstall behavior only if a local manifest disappearance can be checked safely. Otherwise omit the uninstall plan. Add tests that an unverified result leaves the library entry intact.
 
-- [ ] **Step 5: Run scanner/storage tests and commit**
+- [x] **Step 5: Run scanner/storage tests and commit**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Expected: all existing Windows and new Linux scanner/uninstall tests pass.

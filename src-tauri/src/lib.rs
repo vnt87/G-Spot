@@ -200,7 +200,12 @@ fn uuid_like_id() -> String {
 }
 
 fn normalized_link(value: &str) -> String {
-    value.trim().replace('/', "\\").to_ascii_lowercase()
+    let value = value.trim();
+    if cfg!(windows) {
+        value.replace('/', "\\").to_ascii_lowercase()
+    } else {
+        value.to_string()
+    }
 }
 
 fn scan_candidate(
@@ -231,6 +236,7 @@ fn scan_candidate(
     });
 }
 
+#[cfg(windows)]
 fn steam_roots() -> Vec<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -266,6 +272,7 @@ fn steam_roots() -> Vec<PathBuf> {
     roots
 }
 
+#[cfg(windows)]
 fn scan_steam(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -333,6 +340,7 @@ fn scan_steam(
     }
 }
 
+#[cfg(windows)]
 fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return String::new();
@@ -361,6 +369,7 @@ fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String
     }
 }
 
+#[cfg(windows)]
 fn scan_epic(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -425,12 +434,14 @@ fn scan_epic(
     }
 }
 
+#[cfg(windows)]
 fn registry_string(key: &winreg::RegKey, names: &[&str]) -> Option<String> {
     names
         .iter()
         .find_map(|name| key.get_value::<String, _>(name).ok())
 }
 
+#[cfg(any(windows, test))]
 fn gog_dependency(source_id: &str, depends_on: Option<&str>) -> Option<(String, String)> {
     let parent = depends_on?.trim();
     if parent.is_empty()
@@ -446,6 +457,7 @@ fn gog_dependency(source_id: &str, depends_on: Option<&str>) -> Option<(String, 
     ))
 }
 
+#[cfg(windows)]
 fn gog_dlc_parents() -> HashMap<String, String> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -474,6 +486,12 @@ fn gog_dlc_parents() -> HashMap<String, String> {
     parents
 }
 
+#[cfg(not(windows))]
+fn gog_dlc_parents() -> HashMap<String, String> {
+    HashMap::new()
+}
+
+#[cfg(windows)]
 fn scan_gog(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -561,8 +579,10 @@ struct ScannedGame {
     accent: String,
 }
 
+#[cfg(windows)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
+#[cfg(any(windows, test))]
 struct EpicManifest {
     app_name: Option<String>,
     display_name: Option<String>,
@@ -614,6 +634,7 @@ struct UninstallOutcome {
 }
 
 #[derive(Debug, Clone)]
+#[cfg(windows)]
 struct UninstallEntry {
     display_name: String,
     uninstall_string: String,
@@ -750,10 +771,12 @@ fn numeric_id<'a>(prefix: &str, game_id: &'a str) -> Option<&'a str> {
     (!value.is_empty() && value.chars().all(|char| char.is_ascii_digit())).then_some(value)
 }
 
+#[cfg(windows)]
 fn normalized_name(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+#[cfg(windows)]
 fn is_executable_file(path: &Path) -> bool {
     path.is_file() && is_program_extension(path)
 }
@@ -807,6 +830,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     Some((path, arguments))
 }
 
+#[cfg(any(windows, test))]
 fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
     let has_silent = arguments.iter().any(|argument| {
         argument.eq_ignore_ascii_case("/SILENT") || argument.eq_ignore_ascii_case("/VERYSILENT")
@@ -825,6 +849,7 @@ fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
     arguments
 }
 
+#[cfg(any(windows, test))]
 fn command_line(arguments: &[String]) -> String {
     arguments
         .iter()
@@ -839,6 +864,7 @@ fn command_line(arguments: &[String]) -> String {
         .join(" ")
 }
 
+#[cfg(windows)]
 fn registry_uninstall_entries() -> Vec<UninstallEntry> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -890,12 +916,14 @@ fn registry_uninstall_entries() -> Vec<UninstallEntry> {
     entries
 }
 
+#[cfg(windows)]
 fn path_within(path: &Path, parent: &Path) -> bool {
     let path = normalized_link(&path.to_string_lossy());
     let parent = normalized_link(&parent.to_string_lossy());
     path == parent || path.starts_with(&format!("{parent}\\"))
 }
 
+#[cfg(windows)]
 fn uninstall_entry_score(game: &Game, entry: &UninstallEntry) -> u8 {
     let launcher = normalized_name(&entry.display_name);
     if [
@@ -938,6 +966,7 @@ fn uninstall_entry_score(game: &Game, entry: &UninstallEntry) -> u8 {
     }
 }
 
+#[cfg(windows)]
 fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let (entry, (path, arguments)) = registry_uninstall_entries()
         .into_iter()
@@ -972,6 +1001,7 @@ fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     })
 }
 
+#[cfg(windows)]
 fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -1015,6 +1045,7 @@ fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     None
 }
 
+#[cfg(windows)]
 fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let app_id = numeric_id("steam-", &game.id)?;
     let steam = steam_roots()
@@ -1032,6 +1063,7 @@ fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     })
 }
 
+#[cfg(windows)]
 fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
         return None;
@@ -1072,7 +1104,8 @@ fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     None
 }
 
-fn uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
+#[cfg(windows)]
+fn windows_uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
     gog_uninstall_plan(game)
         .or_else(|| steam_uninstall_plan(game))
         .or_else(|| epic_uninstall_plan(game))
@@ -1083,6 +1116,7 @@ fn uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
         })
 }
 
+#[cfg(windows)]
 fn steam_library_installed(app_id: &str) -> bool {
     let manifest = format!("appmanifest_{app_id}.acf");
     steam_roots().iter().any(|root| {
@@ -1095,7 +1129,8 @@ fn steam_library_installed(app_id: &str) -> bool {
     })
 }
 
-fn game_still_installed(game: &Game) -> bool {
+#[cfg(windows)]
+fn windows_game_still_installed(game: &Game) -> bool {
     if let Some(app_id) = steam_app_id(&game.exe) {
         return steam_library_installed(&app_id);
     }
@@ -1992,7 +2027,7 @@ fn uninstall_plan(app: AppHandle, game_id: String) -> Result<UninstallPlan, Stri
             .iter()
             .find(|game| game.id == game_id)
             .ok_or_else(|| "That game is not on the shelf.".to_string())?;
-        uninstall_plan_for(game)
+        platform::uninstall_plan_for(game)
     })
 }
 
@@ -2007,18 +2042,12 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
             .find(|game| game.id == game_id)
             .cloned()
             .ok_or_else(|| "That game is not on the shelf.".to_string())?;
-        let dlc_children: Vec<String> = gog_dlc_parents()
-            .into_iter()
-            .filter_map(|(child, parent)| (parent == game_id).then_some(child))
-            .collect();
-        Ok((uninstall_plan_for(&game)?, game, dlc_children))
+        let dlc_children = platform::gog_dlc_children(&game_id);
+        Ok((platform::uninstall_plan_for(&game)?, game, dlc_children))
     })?;
 
     let track = plan.source != "Steam";
-    let parameters = command_line(&plan.arguments);
-    let tracked =
-        platform::shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)?
-            .map(platform::LaunchTracking::WindowsHandle);
+    let tracked = platform::start_uninstaller(&plan, track)?;
 
     let game_for_check = game.clone();
     let completed = tauri::async_runtime::spawn_blocking(move || {
@@ -2030,14 +2059,14 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
         } else {
             // Steam uninstall is confirmed in Steam UI; poll briefly for removal.
             for _ in 0..60 {
-                if !game_still_installed(&game_for_check) {
+                if !platform::game_still_installed(&game_for_check) {
                     return true;
                 }
                 thread::sleep(Duration::from_secs(2));
             }
-            return !game_still_installed(&game_for_check);
+            return !platform::game_still_installed(&game_for_check);
         }
-        !game_still_installed(&game_for_check)
+        !platform::game_still_installed(&game_for_check)
     })
     .await
     .map_err(|_| "The uninstaller could not be monitored.".to_string())?;

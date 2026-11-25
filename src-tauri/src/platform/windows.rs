@@ -86,6 +86,15 @@ pub(super) fn shell_run(
     if raw == 0 { Ok(None) } else { Ok(Some(raw)) }
 }
 
+pub(super) fn start_uninstaller(
+    plan: &super::super::UninstallPlan,
+    track: bool,
+) -> Result<Option<LaunchTracking>, String> {
+    let parameters = super::super::command_line(&plan.arguments);
+    shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)
+        .map(|handle| handle.map(LaunchTracking::WindowsHandle))
+}
+
 pub(super) fn wait_for_process_code(raw: isize) -> u32 {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
