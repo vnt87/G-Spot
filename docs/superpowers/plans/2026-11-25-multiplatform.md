@@ -211,29 +211,29 @@ git commit -m "feat: discover Linux Steam games"
 - Consumes the same shared platform interfaces as Linux.
 - `.app` targets are validated as app bundles; unsupported file types return an actionable error.
 
-- [ ] **Step 1: Add macOS target-validation and process-outcome tests**
+- [x] **Step 1: Add macOS target-validation and process-outcome tests**
 
 Test valid `.app` bundle directories, missing/non-bundle paths, safe Steam URLs, unsupported formats, launch failures, and detached process handoff behavior.
 
-- [ ] **Step 2: Run focused tests and confirm they fail**
+- [x] **Step 2: Run focused tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::macos`
 Expected: tests fail until macOS target support exists.
 
-- [ ] **Step 3: Implement native `.app` launching**
+- [x] **Step 3: Implement native `.app` launching**
 
 Use a native, argument-safe macOS launch mechanism; do not pass library content through a shell. Track the launched process when possible and report detached handoff otherwise. Preserve the existing fullscreen restore rule in shared orchestration.
 
 - [ ] **Step 4: Set the macOS minimum version and build on both architectures**
 
-Set `bundle.macOS.minimumSystemVersion` to `12.0`. Build on native Intel and Apple Silicon runners and verify the produced app/DMG architecture with platform tools.
+Set `bundle.macOS.minimumSystemVersion` to `12.0`. Build on native Intel and Apple Silicon runners and verify the produced app/DMG architecture with platform tools. The minimum version is configured; native builds and architecture checks remain gated on macOS CI runners.
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Run: `npm run build`
 Run on macOS x64 and arm64: `npm run tauri build`
 Expected: both builds produce valid DMGs and all Rust tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/tauri.conf.json

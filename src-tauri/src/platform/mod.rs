@@ -6,6 +6,8 @@ use std::path::Path;
 
 #[cfg(any(target_os = "linux", test))]
 mod linux;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -38,7 +40,12 @@ pub(crate) fn is_supported_target(target: &str) -> bool {
         linux::is_supported_target(target)
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::is_supported_target(target)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = target;
         false
@@ -62,8 +69,7 @@ pub(crate) fn is_ready_target(target: &str) -> bool {
 
     #[cfg(target_os = "macos")]
     {
-        let _ = target;
-        false
+        macos::is_ready_target(target)
     }
 }
 
@@ -103,7 +109,12 @@ pub(crate) fn start_program(target: &str) -> Result<LaunchTracking, String> {
         linux::start_program(target)
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::start_program(target)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = target;
         Err("This program type is not supported on this platform.".into())
