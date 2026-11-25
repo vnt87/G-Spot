@@ -47,6 +47,7 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
+- **Uninstall from the couch** — removes GOG, Steam, Epic, and registered Windows games with a confirmation dialog that defaults to Cancel. GOG and Windows uninstallers use their quiet mode, so no keyboard-only wizard appears.
 - **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
 - **Safe launching** — only `.exe`, `.lnk`, and carefully restricted `steam://` targets are accepted. See [Security and privacy](#security-and-privacy).
 - **Browser preview** — the React UI can run in a normal browser for quick layout work, with an in-memory sample library.
@@ -153,6 +154,17 @@ To attach or replace a program later:
 
 - Select an unlinked or missing game and activate it. The file picker opens and the new path is saved.
 - The hero status explains the current state: `On this PC`, `Program missing`, or `Not linked yet`.
+
+### Uninstall a game
+
+Select a game and press **U** / **Delete** (gamepad **RB**). G-Spot finds the game's real uninstaller and shows the source, executable, and mode before you confirm. **Cancel** is the default choice, and the entry stays on the shelf unless the uninstaller finishes and the game is verified gone.
+
+- **GOG** runs the uninstaller in quiet mode (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), so it uses GOG's default choices without keyboard prompts. Installed DLC records for that game are removed with it. Uninstallers normally leave saved games in place.
+- **Steam** opens Steam's own uninstall confirmation and waits for the app manifest to disappear.
+- **Epic** runs the game's uninstaller from its manifest.
+- **Other Windows games** use a matching `QuietUninstallString` when available, otherwise their registered uninstaller. Keyword prompts are avoided, but some third-party wizards may still need a click.
+
+Uninstalling only removes the program and its shelf entry. G-Spot never deletes your save files, and games with no registered uninstaller must be removed manually.
 
 ### Cover art
 

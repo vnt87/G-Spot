@@ -71,6 +71,8 @@ Called from `src/shelf.ts` with `invoke`:
 | `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
 | `remember_game` | `{ id: string }` | `void` |
 | `launch_game` | `{ id: string }` | `void` |
+| `uninstall_plan` | `{ gameId: string }` | `UninstallPlan` |
+| `uninstall_game` | `{ gameId: string }` | `UninstallOutcome` |
 | `set_theme` | `{ theme: "night" \| "skeu" \| "famicom" }` | `void` |
 | `steamgriddb_status` | — | `boolean` |
 | `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |
@@ -105,6 +107,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - Newly added and detected games queue sequential background SteamGridDB searches when a key is configured, selecting the first allowed portrait; existing games and manually selected artwork are not overwritten. Explicit cover selection remains available with C / gamepad Y. Steam AppIDs in `steam://rungameid/<id>` also offer Steam library portraits in the picker. Candidates are URL-host-filtered; downloaded images are decoded and re-encoded by Rust.
 - Launcher autoscan runs after the initial shelf load and can be rerun from Settings. It reads Steam library manifests (including additional libraries), Epic `.item` manifests, and GOG registry entries. Source IDs are stable to prevent re-import; known executable paths are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
 - GOG `dependsOn` registry metadata identifies installed DLC. DLC records are excluded from autoscan and hidden in shelf views without deleting them from the library; saves preserve hidden DLC entries. Each parent game's derived `dlcCount` is computed from unique registry records, not persisted.
+- Uninstall resolves a real uninstaller in this order: GOG registry, Steam `steam://uninstall/<appId>`, Epic manifest `Uninstaller.exe`, then a matching Windows uninstall registry entry. GOG plans always receive `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (preserving any existing silent flag) so the uninstaller never needs keyboard input; Windows plans prefer `QuietUninstallString`. The dialog defaults to Cancel, non-Steam uninstallers are waited on, Steam is polled, and the shelf entry (plus captured GOG DLC records) is removed only after the game is verified gone.
 - Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
 - Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
 
@@ -115,6 +118,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 | Shelf | ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
 | Controller details | Enter/Esc/Backspace close | A (0) or B (1) close |
 | Exit confirmation | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
+| Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
 | Settings | ←/→ choose theme (row 0), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/scan, B (1)/Start close |
 

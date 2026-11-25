@@ -1477,6 +1477,10 @@ export default function App() {
                   <dt>Uninstaller</dt>
                   <dd>{uninstallPlan.command}</dd>
                 </div>
+                <div>
+                  <dt>Mode</dt>
+                  <dd>{uninstallPlan.quiet ? "Silent" : "Interactive"}</dd>
+                </div>
               </dl>
             )}
             <div className="exit-actions">
@@ -1504,7 +1508,11 @@ export default function App() {
                 }}
                 onClick={() => void confirmUninstall()}
               >
-                {uninstallBusy ? "Uninstalling…" : "Uninstall"}
+                {uninstallBusy
+                  ? "Uninstalling…"
+                  : uninstallPlan?.quiet
+                    ? "Uninstall silently"
+                    : "Uninstall"}
               </button>
             </div>
             <p className="exit-hint">

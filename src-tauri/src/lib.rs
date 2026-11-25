@@ -581,6 +581,7 @@ struct UninstallPlan {
     source: String,
     command: String,
     arguments: Vec<String>,
+    quiet: bool,
     detail: String,
 }
 
@@ -595,6 +596,7 @@ struct UninstallOutcome {
 struct UninstallEntry {
     display_name: String,
     uninstall_string: String,
+    quiet_uninstall_string: String,
     install_location: String,
     publisher: String,
 }
@@ -783,6 +785,24 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     Some((path, arguments))
 }
 
+fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
+    let has_silent = arguments.iter().any(|argument| {
+        argument.eq_ignore_ascii_case("/SILENT") || argument.eq_ignore_ascii_case("/VERYSILENT")
+    });
+    if !has_silent {
+        arguments.push("/VERYSILENT".into());
+    }
+    for flag in ["/SUPPRESSMSGBOXES", "/NORESTART"] {
+        if !arguments
+            .iter()
+            .any(|argument| argument.eq_ignore_ascii_case(flag))
+        {
+            arguments.push(flag.into());
+        }
+    }
+    arguments
+}
+
 fn command_line(arguments: &[String]) -> String {
     arguments
         .iter()
@@ -838,6 +858,8 @@ fn registry_uninstall_entries() -> Vec<UninstallEntry> {
             entries.push(UninstallEntry {
                 display_name,
                 uninstall_string,
+                quiet_uninstall_string: registry_string(&key, &["QuietUninstallString"])
+                    .unwrap_or_default(),
                 install_location: registry_string(&key, &["InstallLocation"]).unwrap_or_default(),
                 publisher: registry_string(&key, &["Publisher"]).unwrap_or_default(),
             });
@@ -904,6 +926,11 @@ fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         })
         .max_by_key(|(entry, _)| uninstall_entry_score(game, entry))
         .filter(|(entry, _)| uninstall_entry_score(game, entry) > 0)?;
+    let quiet =
+        split_uninstall_command(&entry.quiet_uninstall_string).filter(|(path, _)| path.is_file());
+    let (path, arguments, quiet) = quiet
+        .map(|(path, arguments)| (path, arguments, true))
+        .unwrap_or((path, arguments, false));
     Some(UninstallPlan {
         game_id: game.id.clone(),
         title: game.title.clone(),
@@ -914,7 +941,12 @@ fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         },
         command: path.to_string_lossy().into_owned(),
         arguments,
-        detail: "The program's own uninstaller will open. Follow its prompts.".into(),
+        quiet,
+        detail: if quiet {
+            "Runs without prompts using the program's quiet uninstall settings.".into()
+        } else {
+            "The program's own uninstaller will open. Follow its prompts.".into()
+        },
     })
 }
 
@@ -939,16 +971,22 @@ fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         else {
             continue;
         };
-        if let Some((path, arguments)) =
-            split_uninstall_command(&command).filter(|(path, _)| path.is_file())
-        {
+        let quiet_command =
+            registry_string(&key, &["quietUninstallString", "QuietUninstallString"]);
+        let parsed = quiet_command
+            .as_deref()
+            .and_then(split_uninstall_command)
+            .filter(|(path, _)| path.is_file())
+            .or_else(|| split_uninstall_command(&command).filter(|(path, _)| path.is_file()));
+        if let Some((path, arguments)) = parsed {
             return Some(UninstallPlan {
                 game_id: game.id.clone(),
                 title: game.title.clone(),
                 source: "GOG".into(),
                 command: path.to_string_lossy().into_owned(),
-                arguments,
-                detail: "GOG's uninstaller will open. Follow its prompts.".into(),
+                arguments: inno_quiet_arguments(arguments),
+                quiet: true,
+                detail: "Runs silently with GOG's default choices, so no prompts appear.".into(),
             });
         }
     }
@@ -967,6 +1005,7 @@ fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         source: "Steam".into(),
         command: steam.to_string_lossy().into_owned(),
         arguments: vec![format!("steam://uninstall/{app_id}")],
+        quiet: false,
         detail: "Steam will open its uninstall confirmation.".into(),
     })
 }
@@ -1003,6 +1042,7 @@ fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
                 source: "Epic Games".into(),
                 command: uninstaller.to_string_lossy().into_owned(),
                 arguments: Vec::new(),
+                quiet: false,
                 detail: "Epic's uninstaller will open. Follow its prompts.".into(),
             });
         }
@@ -1979,10 +2019,13 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
     .map_err(|_| "The uninstaller could not be monitored.".to_string())?;
 
     if !completed {
-        return Err(
+        return Err(if plan.quiet {
+            "The game still appears installed, so it was kept on your shelf. The silent uninstall did not finish."
+                .into()
+        } else {
             "The game is still installed, so it was kept on your shelf. Confirm the uninstaller if it is still open."
-                .into(),
-        );
+                .into()
+        });
     }
 
     let mut ids = vec![game_id.clone()];
@@ -2221,6 +2264,22 @@ mod tests {
     }
 
     #[test]
+    fn quiet_uninstall_arguments_do_not_duplicate_flags() {
+        assert_eq!(
+            inno_quiet_arguments(Vec::new()),
+            vec!["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        );
+        assert_eq!(
+            inno_quiet_arguments(vec!["/SILENT".into(), "/NORESTART".into()]),
+            vec!["/SILENT", "/NORESTART", "/SUPPRESSMSGBOXES"]
+        );
+        assert_eq!(
+            inno_quiet_arguments(vec!["/VERYSILENT".into(), "/suppressmsgboxes".into()]),
+            vec!["/VERYSILENT", "/suppressmsgboxes", "/NORESTART"]
+        );
+    }
+
+    #[test]
     fn uninstall_sources_are_read_from_stable_ids() {
         assert_eq!(numeric_id("gog-", "gog-1237807960"), Some("1237807960"));
         assert_eq!(numeric_id("steam-", "steam-620"), Some("620"));
@@ -2235,18 +2294,21 @@ mod tests {
         let matching = UninstallEntry {
             display_name: "Orbit".into(),
             uninstall_string: "\"C:\\Games\\Orbit\\unins000.exe\"".into(),
+            quiet_uninstall_string: "\"C:\\Games\\Orbit\\unins000.exe\" /SILENT".into(),
             install_location: "C:\\Games\\Orbit".into(),
             publisher: "Orbit Studio".into(),
         };
         let unrelated = UninstallEntry {
             display_name: "Some Other Program".into(),
             uninstall_string: "\"C:\\Games\\Other\\unins000.exe\"".into(),
+            quiet_uninstall_string: String::new(),
             install_location: "C:\\Games\\Other".into(),
             publisher: "Other Studio".into(),
         };
         let launcher = UninstallEntry {
             display_name: "Steam".into(),
             uninstall_string: "\"C:\\Program Files (x86)\\Steam\\uninstall.exe\"".into(),
+            quiet_uninstall_string: String::new(),
             install_location: String::new(),
             publisher: "Valve Corporation".into(),
         };

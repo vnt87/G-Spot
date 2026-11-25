@@ -47,6 +47,7 @@ export type UninstallPlan = {
   source: string;
   command: string;
   arguments: string[];
+  quiet: boolean;
   detail: string;
 };
 
