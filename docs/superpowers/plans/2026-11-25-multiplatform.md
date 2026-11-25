@@ -130,29 +130,29 @@ git commit -m "refactor: isolate native platform operations"
 - Consumes `LaunchTracking`, `start_program`, `wait_for_exit`, and `is_supported_target` from Task 1.
 - Direct executable launch returns `LaunchTracking::Child`; GIO `.desktop` activation returns tracked or detached status according to the process the native activation mechanism can observe.
 
-- [ ] **Step 1: Add Linux validation and launch-orchestration tests**
+- [x] **Step 1: Add Linux validation and launch-orchestration tests**
 
 Test executable files, `.desktop` suffix/path validation, safe Steam URLs, rejection of Windows-only shortcuts, and paths/entry data containing shell metacharacters. Use injected/fake activation so unit tests do not start desktop apps.
 
-- [ ] **Step 2: Run focused tests and confirm they fail**
+- [x] **Step 2: Run focused tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::linux`
 Expected: Linux target validation/launcher tests fail until the Linux implementation exists.
 
-- [ ] **Step 3: Implement Linux direct and GIO launching**
+- [x] **Step 3: Implement Linux direct and GIO launching**
 
 Validate executable paths and use `std::process::Command` directly with the target directory as `cwd`. Delegate `.desktop` interpretation to GIO without a shell; do not parse or execute its `Exec` field. Detect unavailable GIO and return a clear message. Preserve restricted Steam URL validation.
 
 - [ ] **Step 4: Implement Linux waiting and compile for the supported Linux baseline**
 
-Track direct child processes; mark unobservable desktop/store handoffs as detached. Verify the app does not minimize before a launch failure is surfaced. Build on Ubuntu 22.04 or Debian 12 with WebKitGTK 4.1 development dependencies.
+Track direct child processes; mark unobservable desktop/store handoffs as detached. Verify the app does not minimize before a launch failure is surfaced. Build on Ubuntu 22.04 or Debian 12 with WebKitGTK 4.1 development dependencies. **Ruling:** This session runs on Windows and has no Linux Rust target or Linux build host, so native GIO/Tauri compilation is deferred to the Linux CI leg in Task 6; the cross-host unit tests and Windows regressions are not a substitute for that gate.
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Run: `npm run build`
 Run on Linux baseline: `npm run tauri build`
 Expected: Rust tests pass and Tauri creates Linux bundles without Windows-only dependencies.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/Cargo.toml

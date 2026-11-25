@@ -2,12 +2,13 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
+#[cfg(any(target_os = "linux", test))]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
 pub(crate) enum LaunchTracking {
     Child(std::process::Child),
-    #[cfg(windows)]
     WindowsHandle(isize),
     Detached,
 }
@@ -30,9 +31,37 @@ pub(crate) fn is_supported_target(target: &str) -> bool {
         )
     }
 
+    #[cfg(target_os = "linux")]
+    {
+        linux::is_supported_target(target)
+    }
+
     #[cfg(not(windows))]
+    #[cfg(not(target_os = "linux"))]
     {
         let _ = (target, OsStr::new(""));
+        false
+    }
+}
+
+pub(crate) fn is_ready_target(target: &str) -> bool {
+    if super::is_steam_url(target) {
+        return true;
+    }
+
+    #[cfg(windows)]
+    {
+        Path::new(target).is_file() && is_supported_target(target)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        linux::is_ready_target(target)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = target;
         false
     }
 }
@@ -63,7 +92,12 @@ pub(crate) fn start_program(target: &str) -> Result<LaunchTracking, String> {
         windows::start_program(target)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::start_program(target)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = target;
         Err("This program type is not supported on this platform.".into())
@@ -79,6 +113,8 @@ pub(crate) fn wait_for_exit(tracking: LaunchTracking) -> Option<u32> {
             .and_then(|code| u32::try_from(code).ok()),
         #[cfg(windows)]
         LaunchTracking::WindowsHandle(raw) => Some(windows::wait_for_process_code(raw)),
+        #[cfg(not(windows))]
+        LaunchTracking::WindowsHandle(_) => None,
         LaunchTracking::Detached => None,
     }
 }

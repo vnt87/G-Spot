@@ -1134,14 +1134,7 @@ fn remove_games_from_library(app: &AppHandle, ids: &[String]) -> Result<ShelfVie
 
 fn program_ready(exe: &str) -> bool {
     let exe = exe.trim();
-    if exe.is_empty() {
-        return false;
-    }
-    if is_steam_url(exe) {
-        return true;
-    }
-    let path = Path::new(exe);
-    path.is_file() && platform::is_supported_target(exe)
+    !exe.is_empty() && platform::is_ready_target(exe)
 }
 
 fn is_program_extension(path: &Path) -> bool {
@@ -1176,7 +1169,7 @@ fn validate_game(game: &Game) -> Result<(), String> {
     }
     let path = Path::new(exe);
     if !is_program_extension(path) {
-        return Err("Link an .exe or a shortcut.".into());
+        return Err("Link a program supported on this platform or use a safe Steam link.".into());
     }
     Ok(())
 }
