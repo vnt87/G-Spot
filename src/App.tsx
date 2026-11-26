@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Gamepad2 } from "lucide-react";
 import Settings from "./Settings";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
@@ -12,6 +13,11 @@ import {
 } from "./audio";
 import { localizedError, translate, type TranslationKey } from "./i18n";
 import { faceButtonColor, gamepadButtonLabel, gamepadButtonName } from "./controllerLabels";
+import {
+  associateNativeController,
+  batteryStatusForLevel,
+  type NativeControllerDetails,
+} from "./controllerDetails";
 import {
   resetGamepadHolds,
   shouldToggleBgm,
@@ -50,6 +56,7 @@ import {
   saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
+  readControllerSystemDetails,
   scanInstalledGames,
   searchArtwork,
   steamGridDbStatus,
@@ -87,24 +94,19 @@ type Picker = {
 
 type ControllerInfo = {
   index: number;
+  id: string;
   name: string;
   mapping: string;
-  battery: string;
 };
 
 type ReorderPhase = "raising" | "held" | "dropping";
 
 function controllerInfo(pad: Gamepad, language: Language): ControllerInfo {
-  const battery = (pad as Gamepad & { battery?: { level?: number; charging?: boolean } }).battery;
-  const level = battery?.level;
-  const batteryText = typeof level === "number" && Number.isFinite(level) && level >= 0 && level <= 1
-    ? `${Math.round(level * 100)}%${battery?.charging ? ` · ${translate(language, "charging")}` : ""}`
-    : translate(language, "notAvailable");
   return {
     index: pad.index,
+    id: pad.id,
     name: pad.id.trim() || translate(language, "unknownController"),
     mapping: pad.mapping === "standard" ? translate(language, "standard") : pad.mapping || translate(language, "unspecified"),
-    battery: batteryText,
   };
 }
 
@@ -206,6 +208,7 @@ export default function App() {
   const [picker, setPicker] = useState<Picker | null>(null);
   const [controllerConnected, setControllerConnected] = useState(false);
   const [controllers, setControllers] = useState<ControllerInfo[]>([]);
+  const [nativeControllers, setNativeControllers] = useState<NativeControllerDetails[]>([]);
   const [controllerDetailsOpen, setControllerDetailsOpen] = useState(false);
   const controllerDetailsRef = useRef(false);
   const controllerButtonRef = useRef<HTMLButtonElement>(null);
@@ -288,6 +291,31 @@ export default function App() {
 
   useEffect(() => {
     if (controllerDetailsOpen) controllerCloseRef.current?.focus();
+  }, [controllerDetailsOpen]);
+
+  useEffect(() => {
+    if (!controllerDetailsOpen) {
+      setNativeControllers([]);
+      return;
+    }
+
+    let active = true;
+    const refresh = () => {
+      void readControllerSystemDetails()
+        .then((details) => {
+          if (active) setNativeControllers(details);
+        })
+        .catch(() => {
+          if (active) setNativeControllers([]);
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 8000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [controllerDetailsOpen]);
 
   const openExit = useCallback(() => {
@@ -2057,17 +2085,66 @@ export default function App() {
           >
             <p className="eyebrow">{t("inputDevice")}</p>
             <h2 id="controller-details-title">{t("controllerDetails")}</h2>
-            {controllers.map((controller) => (
-              <div className="controller-detail" key={controller.index}>
-                <h3>{controller.name}</h3>
-                <dl>
-                  <div><dt>{t("connection")}</dt><dd>{t("connected")}</dd></div>
-                  <div><dt>{t("mapping")}</dt><dd>{controller.mapping}</dd></div>
-                  <div><dt>{t("battery")}</dt><dd>{controller.battery}</dd></div>
-                </dl>
-              </div>
-            ))}
-            <p className="controller-note">{t("batterySystemNote")}</p>
+            {controllers.map((controller) => {
+              const native = associateNativeController(
+                controller,
+                controllers,
+                nativeControllers,
+              );
+              const reportedLevel = native?.batteryPercent ?? null;
+              const batteryStatus = batteryStatusForLevel(reportedLevel);
+              const hasBattery = batteryStatus !== null && reportedLevel !== null;
+              const displayName = native?.displayName.trim() || controller.name;
+
+              return (
+                <div className="controller-detail" key={controller.index}>
+                  <div className="controller-identity">
+                    <span className="controller-device-icon" aria-hidden="true">
+                      <Gamepad2 size="62%" strokeWidth={1.7} />
+                    </span>
+                    <div>
+                      <p className="controller-kicker">{t("connected")}</p>
+                      <h3>{displayName}</h3>
+                    </div>
+                  </div>
+                  <section className="controller-battery" aria-label={t("battery")}>
+                    <div className="controller-battery-heading">
+                      <h4>{t("battery")}</h4>
+                      {hasBattery ? (
+                        <span className={`battery-percent is-${batteryStatus}`}>
+                          {reportedLevel}%
+                          {native?.charging ? ` · ${t("charging")}` : ""}
+                        </span>
+                      ) : (
+                        <span className="battery-percent is-unavailable">{t("batteryUnavailable")}</span>
+                      )}
+                    </div>
+                    {hasBattery && (
+                      <div
+                        className={`battery-meter is-${batteryStatus}`}
+                        role="progressbar"
+                        aria-label={t("battery")}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={reportedLevel}
+                        aria-valuetext={`${reportedLevel}%${native?.charging ? `, ${t("charging")}` : ""}`}
+                      >
+                        <span className="battery-meter-fill" style={{ width: `${reportedLevel}%` }} />
+                      </div>
+                    )}
+                  </section>
+                  <dl className="controller-facts">
+                    <div>
+                      <dt>{t("connection")}</dt>
+                      <dd>{native?.isWireless === null || native?.isWireless === undefined
+                        ? t("notAvailable")
+                        : t(native.isWireless ? "wireless" : "wired")}</dd>
+                    </div>
+                    <div><dt>{t("mapping")}</dt><dd>{controller.mapping}</dd></div>
+                  </dl>
+                </div>
+              );
+            })}
             <div className="exit-actions">
               <button ref={controllerCloseRef} type="button" className="art-button is-focused" onClick={closeControllerDetails}>
                 {t("close")}
