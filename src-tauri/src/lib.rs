@@ -375,6 +375,137 @@ fn battery_percentage(remaining: Option<u64>, full: Option<u64>) -> Option<u8> {
     Some(((remaining * 100 + full / 2) / full) as u8)
 }
 
+fn preferred_controller_display_name(system_name: &str, device_name: Option<&str>) -> String {
+    if let Some(device_name) = device_name {
+        let device_name = device_name.trim();
+        let unwrapped = device_name
+            .strip_prefix("Controller (")
+            .or_else(|| device_name.strip_prefix("controller ("))
+            .unwrap_or(device_name);
+        let unwrapped = unwrapped.strip_suffix(')').unwrap_or(unwrapped).trim();
+        if !unwrapped.is_empty() {
+            return unwrapped.to_string();
+        }
+    }
+
+    system_name.trim().to_string()
+}
+
+fn device_property(
+    device_info_set: &windows::Win32::Devices::DeviceAndDriverInstallation::HDEVINFO,
+    device_info: &windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVINFO_DATA,
+    key: &windows::Win32::Foundation::DEVPROPKEY,
+) -> Option<(windows::Win32::Devices::Properties::DEVPROPTYPE, Vec<u8>)> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::SetupDiGetDevicePropertyW;
+
+    let mut property_type = windows::Win32::Devices::Properties::DEVPROPTYPE::default();
+    let mut buffer = vec![0_u8; 4096];
+    let mut required_size = 0;
+    unsafe {
+        SetupDiGetDevicePropertyW(
+            *device_info_set,
+            device_info,
+            key,
+            &mut property_type,
+            Some(&mut buffer),
+            Some(&mut required_size),
+            0,
+        )
+        .ok()?;
+    }
+    buffer.truncate(required_size as usize);
+    Some((property_type, buffer))
+}
+
+fn decode_device_property_strings(bytes: &[u8]) -> Vec<String> {
+    let wide = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    wide.split(|unit| *unit == 0)
+        .filter(|part| !part.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect()
+}
+
+fn device_reported_controller_name(vendor_id: u16, product_id: u16) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
+        SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_HardwareIds, DEVPROP_TYPE_STRING,
+        DEVPROP_TYPE_STRING_LIST,
+    };
+    use windows::core::PCWSTR;
+
+    let device_info_set = unsafe {
+        SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_ALLCLASSES | DIGCF_PRESENT)
+    }
+    .ok()?;
+
+    let result = (|| {
+        let expected_id = format!("USB\\VID_{vendor_id:04X}&PID_{product_id:04X}");
+        let mut resolved_name: Option<String> = None;
+        let mut index = 0;
+
+        loop {
+            let mut device_info = SP_DEVINFO_DATA {
+                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
+            if unsafe { SetupDiEnumDeviceInfo(device_info_set, index, &mut device_info) }.is_err() {
+                break;
+            }
+            index += 1;
+
+            let Some((hardware_type, hardware_bytes)) =
+                device_property(&device_info_set, &device_info, &DEVPKEY_Device_HardwareIds)
+            else {
+                continue;
+            };
+            if hardware_type != DEVPROP_TYPE_STRING_LIST
+                || !decode_device_property_strings(&hardware_bytes)
+                    .iter()
+                    .any(|id| {
+                        id.get(..expected_id.len())
+                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&expected_id))
+                    })
+            {
+                continue;
+            }
+
+            let Some((name_type, name_bytes)) = device_property(
+                &device_info_set,
+                &device_info,
+                &DEVPKEY_Device_BusReportedDeviceDesc,
+            ) else {
+                continue;
+            };
+            if name_type != DEVPROP_TYPE_STRING {
+                continue;
+            }
+            let Some(name) = decode_device_property_strings(&name_bytes)
+                .into_iter()
+                .next()
+            else {
+                continue;
+            };
+            let name = preferred_controller_display_name("", Some(&name));
+            match &resolved_name {
+                Some(existing) if existing != &name => return None,
+                Some(_) => {}
+                None => resolved_name = Some(name),
+            }
+        }
+
+        resolved_name
+    })();
+
+    let _ = unsafe { SetupDiDestroyDeviceInfoList(device_info_set) };
+    result
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeControllerDetails {
@@ -422,10 +553,16 @@ fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
         let Ok(controller) = controllers.GetAt(index) else {
             continue;
         };
-        let display_name = controller
+        let system_name = controller
             .DisplayName()
             .map(|name| name.to_string())
             .unwrap_or_default();
+        let vendor_id = controller.HardwareVendorId().unwrap_or_default();
+        let product_id = controller.HardwareProductId().unwrap_or_default();
+        let display_name = preferred_controller_display_name(
+            &system_name,
+            device_reported_controller_name(vendor_id, product_id).as_deref(),
+        );
         let battery = controller
             .TryGetBatteryReport()
             .ok()
@@ -433,8 +570,8 @@ fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
             .unwrap_or((None, None));
         details.push(NativeControllerDetails {
             display_name,
-            vendor_id: controller.HardwareVendorId().unwrap_or_default(),
-            product_id: controller.HardwareProductId().unwrap_or_default(),
+            vendor_id,
+            product_id,
             is_wireless: controller.IsWireless().ok(),
             battery_percent: battery.0,
             charging: battery.1,
@@ -4023,5 +4160,24 @@ mod tests {
         assert_eq!(super::battery_percentage(None, Some(100)), None);
         assert_eq!(super::battery_percentage(Some(50), None), None);
         assert_eq!(super::battery_percentage(Some(50), Some(0)), None);
+    }
+
+    #[test]
+    fn controller_display_name_prefers_the_physical_device_descriptor() {
+        assert_eq!(
+            super::preferred_controller_display_name(
+                "Xbox 360 Controller for Windows",
+                Some("Controller (Ultimate C 2.4G Wireless Controller )")
+            ),
+            "Ultimate C 2.4G Wireless Controller"
+        );
+    }
+
+    #[test]
+    fn controller_display_name_keeps_system_name_when_device_descriptor_is_missing() {
+        assert_eq!(
+            super::preferred_controller_display_name("Xbox 360 Controller for Windows", None),
+            "Xbox 360 Controller for Windows"
+        );
     }
 }

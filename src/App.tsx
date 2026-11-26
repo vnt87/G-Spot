@@ -16,6 +16,7 @@ import { faceButtonColor, gamepadButtonLabel, gamepadButtonName } from "./contro
 import {
   associateNativeController,
   batteryStatusForLevel,
+  nativeTelemetryIsTrustworthyFor,
   type NativeControllerDetails,
 } from "./controllerDetails";
 import {
@@ -2197,10 +2198,15 @@ export default function App() {
                 controllers,
                 nativeControllers,
               );
-              const reportedLevel = native?.batteryPercent ?? null;
+              const nativeTelemetryIsTrusted = native !== null
+                && nativeTelemetryIsTrustworthyFor(controller, native);
+              const reportedLevel = nativeTelemetryIsTrusted ? native?.batteryPercent ?? null : null;
               const batteryStatus = batteryStatusForLevel(reportedLevel);
               const hasBattery = batteryStatus !== null && reportedLevel !== null;
               const displayName = native?.displayName.trim() || controller.name;
+              const connectionText = native && nativeTelemetryIsTrusted && native.isWireless !== null
+                ? t(native.isWireless ? "wireless" : "wired")
+                : t("notAvailable");
 
               return (
                 <div className="controller-detail" key={controller.index}>
@@ -2222,7 +2228,11 @@ export default function App() {
                           {native?.charging ? ` · ${t("charging")}` : ""}
                         </span>
                       ) : (
-                        <span className="battery-percent is-unavailable">{t("batteryUnavailable")}</span>
+                        <span className="battery-percent is-unavailable">
+                          {native && !nativeTelemetryIsTrusted
+                            ? t("batteryUnavailableXInput")
+                            : t("batteryUnavailable")}
+                        </span>
                       )}
                     </div>
                     {hasBattery && (
@@ -2242,9 +2252,7 @@ export default function App() {
                   <dl className="controller-facts">
                     <div>
                       <dt>{t("connection")}</dt>
-                      <dd>{native?.isWireless === null || native?.isWireless === undefined
-                        ? t("notAvailable")
-                        : t(native.isWireless ? "wireless" : "wired")}</dd>
+                      <dd>{connectionText}</dd>
                     </div>
                     <div><dt>{t("mapping")}</dt><dd>{controller.mapping}</dd></div>
                   </dl>
