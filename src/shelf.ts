@@ -23,6 +23,19 @@ let previewAlwaysAnimate = false;
 let previewControllerScheme: ControllerScheme = "playstation";
 let previewLanguage: Language = "en";
 
+function previewShelf(): Shelf {
+  return {
+    games: previewGames.map((game) => ({ ...game })),
+    lastId: previewLastId,
+    theme: previewTheme,
+    hideCoverLabels: previewHideCoverLabels,
+    keepDisplayAwake: previewKeepDisplayAwake,
+    alwaysAnimate: previewAlwaysAnimate,
+    controllerScheme: previewControllerScheme,
+    language: previewLanguage,
+  };
+}
+
 export function asTheme(value: string | null | undefined): ThemeName {
   return value === "skeu" || value === "famicom" ? value : "night";
 }
@@ -48,16 +61,7 @@ export function titleFromPath(path: string): string {
 
 export async function loadShelf(): Promise<Shelf> {
   if (!isDesktop()) {
-    return {
-      games: previewGames.map((game) => ({ ...game })),
-      lastId: previewLastId,
-      theme: previewTheme,
-      hideCoverLabels: previewHideCoverLabels,
-      keepDisplayAwake: previewKeepDisplayAwake,
-      alwaysAnimate: previewAlwaysAnimate,
-      controllerScheme: previewControllerScheme,
-      language: previewLanguage,
-    };
+    return previewShelf();
   }
   const shelf = await invoke<Shelf>("load_shelf");
   return {
@@ -191,6 +195,23 @@ export async function uninstallGame(id: string): Promise<UninstallOutcome> {
   return {
     ...outcome,
     shelf: { ...outcome.shelf, theme: asTheme(outcome.shelf.theme) },
+  };
+}
+
+export async function removeGame(id: string): Promise<Shelf> {
+  if (!isDesktop()) {
+    const exists = previewGames.some((game) => game.id === id);
+    if (!exists) throw new Error("That game is not on the shelf.");
+    previewGames = previewGames.filter((game) => game.id !== id);
+    if (previewLastId === id) previewLastId = previewGames[0]?.id ?? null;
+    return previewShelf();
+  }
+  const shelf = await invoke<Shelf>("remove_game", { gameId: id });
+  return {
+    ...shelf,
+    theme: asTheme(shelf.theme),
+    controllerScheme: asControllerScheme(shelf.controllerScheme),
+    language: asLanguage(shelf.language),
   };
 }
 

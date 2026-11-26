@@ -62,6 +62,37 @@ struct StateFile {
     controller_scheme: String,
     #[serde(default = "default_language")]
     language: String,
+    #[serde(default)]
+    pending_epic_uninstalls: Vec<EpicPendingUninstall>,
+    #[serde(default)]
+    manually_removed_game_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct EpicPendingUninstall {
+    game_id: String,
+    install_location: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EpicInstalledEntry {
+    game_id: String,
+    install_location: String,
+    executable: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EpicManifestScan {
+    Complete(Vec<EpicInstalledEntry>),
+    Incomplete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EpicReconciliation {
+    removed_game_ids: Vec<String>,
+    pending: Vec<EpicPendingUninstall>,
+    reinstalled_game_ids: Vec<String>,
 }
 
 struct KeepDisplayAwakePreference(AtomicBool);
@@ -143,8 +174,178 @@ impl Default for StateFile {
             always_animate: false,
             controller_scheme: default_controller_scheme(),
             language: default_language(),
+            pending_epic_uninstalls: Vec::new(),
+            manually_removed_game_ids: Vec::new(),
         }
     }
+}
+
+fn normalized_install_location(value: &str) -> String {
+    let normalized = normalized_link(value);
+    if normalized.len() > 3 {
+        normalized.trim_end_matches('\\').to_string()
+    } else {
+        normalized
+    }
+}
+
+fn reconcile_epic_pending(
+    pending: &[EpicPendingUninstall],
+    scan: &EpicManifestScan,
+) -> EpicReconciliation {
+    let EpicManifestScan::Complete(installed) = scan else {
+        return EpicReconciliation {
+            removed_game_ids: Vec::new(),
+            pending: pending.to_vec(),
+            reinstalled_game_ids: Vec::new(),
+        };
+    };
+
+    let mut result = EpicReconciliation {
+        removed_game_ids: Vec::new(),
+        pending: Vec::new(),
+        reinstalled_game_ids: Vec::new(),
+    };
+    for pending_game in pending {
+        let installed_game = installed
+            .iter()
+            .find(|entry| entry.game_id == pending_game.game_id);
+        match installed_game {
+            None => result.removed_game_ids.push(pending_game.game_id.clone()),
+            Some(entry) => {
+                let pending_location = normalized_install_location(&pending_game.install_location);
+                let installed_location = normalized_install_location(&entry.install_location);
+                if !pending_location.is_empty()
+                    && !installed_location.is_empty()
+                    && pending_location != installed_location
+                {
+                    result
+                        .reinstalled_game_ids
+                        .push(pending_game.game_id.clone());
+                } else {
+                    result.pending.push(pending_game.clone());
+                }
+            }
+        }
+    }
+    result
+}
+
+fn epic_uninstall_confirmed_removed(
+    pending: &EpicPendingUninstall,
+    scan: &EpicManifestScan,
+) -> bool {
+    matches!(
+        scan,
+        EpicManifestScan::Complete(installed)
+            if !installed.iter().any(|entry| entry.game_id == pending.game_id)
+    )
+}
+
+fn suppress_manual_removal(state: &mut StateFile, game_id: &str) {
+    if !state
+        .manually_removed_game_ids
+        .iter()
+        .any(|id| id == game_id)
+    {
+        state.manually_removed_game_ids.push(game_id.to_string());
+    }
+}
+
+fn is_manual_removal_suppressed(game_ids: &[String], game_id: &str) -> bool {
+    game_ids.iter().any(|id| id == game_id)
+}
+
+fn mark_epic_uninstall_pending(state: &mut StateFile, pending: EpicPendingUninstall) {
+    if let Some(existing) = state
+        .pending_epic_uninstalls
+        .iter_mut()
+        .find(|existing| existing.game_id == pending.game_id)
+    {
+        *existing = pending;
+    } else {
+        state.pending_epic_uninstalls.push(pending);
+    }
+}
+
+fn restore_epic_pending_after_failed_launch(
+    state: &mut StateFile,
+    game_id: &str,
+    previous: Option<EpicPendingUninstall>,
+) {
+    state
+        .pending_epic_uninstalls
+        .retain(|pending| pending.game_id != game_id);
+    if let Some(previous) = previous {
+        state.pending_epic_uninstalls.push(previous);
+    }
+}
+
+fn apply_epic_reconciliation(
+    library: &mut LibraryFile,
+    state: &mut StateFile,
+    reconciliation: EpicReconciliation,
+) {
+    library
+        .games
+        .retain(|game| !reconciliation.removed_game_ids.contains(&game.id));
+    if state
+        .last_id
+        .as_ref()
+        .is_some_and(|id| reconciliation.removed_game_ids.contains(id))
+    {
+        state.last_id = None;
+    }
+    state.pending_epic_uninstalls = reconciliation.pending;
+}
+
+fn update_reinstalled_epic_links(
+    library: &mut LibraryFile,
+    reinstalled_game_ids: &[String],
+    scan: &EpicManifestScan,
+) -> bool {
+    let EpicManifestScan::Complete(installed) = scan else {
+        return false;
+    };
+    let mut changed = false;
+    for game in &mut library.games {
+        if !reinstalled_game_ids.contains(&game.id) {
+            continue;
+        }
+        if let Some(entry) = installed.iter().find(|entry| entry.game_id == game.id) {
+            if game.exe != entry.executable {
+                game.exe = entry.executable.clone();
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+fn game_and_dlc_removal_ids(game_id: &str, dlc_parents: &HashMap<String, String>) -> Vec<String> {
+    let mut ids = vec![game_id.to_string()];
+    ids.extend(
+        dlc_parents
+            .iter()
+            .filter_map(|(child, parent)| (parent == game_id).then_some(child.clone())),
+    );
+    ids[1..].sort();
+    ids
+}
+
+fn remove_game_records(library: &mut LibraryFile, state: &mut StateFile, ids: &[String]) -> bool {
+    let before = library.games.len();
+    library.games.retain(|game| !ids.contains(&game.id));
+    if library.games.len() == before {
+        return false;
+    }
+    if state.last_id.as_ref().is_some_and(|id| ids.contains(id)) {
+        state.last_id = None;
+    }
+    state
+        .pending_epic_uninstalls
+        .retain(|pending| !ids.contains(&pending.game_id));
+    true
 }
 
 fn canonical_theme(value: &str) -> String {
@@ -640,14 +841,9 @@ fn scan_epic(
     existing_links: &HashSet<String>,
     found: &mut Vec<ScannedGame>,
 ) {
-    let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
+    let Some(manifests) = epic_manifest_directory() else {
         return;
     };
-    let manifests = PathBuf::from(program_data)
-        .join("Epic")
-        .join("EpicGamesLauncher")
-        .join("Data")
-        .join("Manifests");
     let Ok(entries) = fs::read_dir(manifests) else {
         return;
     };
@@ -871,6 +1067,64 @@ struct EpicManifest {
     is_application: Option<bool>,
 }
 
+fn epic_manifest_directory() -> Option<PathBuf> {
+    let program_data = std::env::var_os("PROGRAMDATA")?;
+    Some(
+        PathBuf::from(program_data)
+            .join("Epic")
+            .join("EpicGamesLauncher")
+            .join("Data")
+            .join("Manifests"),
+    )
+}
+
+fn scan_epic_manifest_directory(directory: &Path) -> EpicManifestScan {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(_) => return EpicManifestScan::Incomplete,
+    };
+    let mut installed = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return EpicManifestScan::Incomplete;
+        };
+        let path = entry.path();
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("item"))
+        {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(path) else {
+            return EpicManifestScan::Incomplete;
+        };
+        let Ok(manifest) = serde_json::from_str::<EpicManifest>(&text) else {
+            return EpicManifestScan::Incomplete;
+        };
+        if manifest.is_application == Some(false) {
+            continue;
+        }
+        let Some(app_name) = manifest
+            .app_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        else {
+            return EpicManifestScan::Incomplete;
+        };
+        installed.push(EpicInstalledEntry {
+            game_id: stable_scan_id("epic", app_name),
+            install_location: manifest.install_location.clone().unwrap_or_default(),
+            executable: clean_executable(
+                manifest.launch_executable.as_deref(),
+                manifest.install_location.as_deref(),
+            ),
+        });
+    }
+    EpicManifestScan::Complete(installed)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ArtCandidate {
@@ -903,6 +1157,8 @@ struct UninstallPlan {
     arguments: Vec<String>,
     quiet: bool,
     detail: String,
+    #[serde(skip)]
+    install_location: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1169,6 +1425,7 @@ fn gog_plan_from_commands(
         } else {
             "GOG's regular uninstaller may show prompts. G-Spot leaves the saved-games choice unchanged.".into()
         },
+        install_location: None,
     })
 }
 
@@ -1316,6 +1573,7 @@ fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         } else {
             "The program's own uninstaller will open. Follow its prompts.".into()
         },
+        install_location: None,
     })
 }
 
@@ -1368,18 +1626,12 @@ fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
         arguments: vec![format!("steam://uninstall/{app_id}")],
         quiet: false,
         detail: "Steam will open its uninstall confirmation.".into(),
+        install_location: None,
     })
 }
 
 fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
-    let Some(program_data) = std::env::var_os("PROGRAMDATA") else {
-        return None;
-    };
-    let manifests = PathBuf::from(program_data)
-        .join("Epic")
-        .join("EpicGamesLauncher")
-        .join("Data")
-        .join("Manifests");
+    let manifests = epic_manifest_directory()?;
     let entries = fs::read_dir(manifests).ok()?;
     for entry in entries.flatten() {
         let Ok(text) = fs::read_to_string(entry.path()) else {
@@ -1405,6 +1657,7 @@ fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
                 arguments: Vec::new(),
                 quiet: false,
                 detail: "Epic's uninstaller will open. Follow its prompts.".into(),
+                install_location: Some(root.to_string_lossy().into_owned()),
             });
         }
     }
@@ -1449,24 +1702,19 @@ fn remove_games_from_library(app: &AppHandle, ids: &[String]) -> Result<ShelfVie
     with_shelf(|| {
         let (library_path, state_path) = shelf_paths(app)?;
         let mut library = read_library(&library_path)?;
-        let before = library.games.len();
-        library.games.retain(|game| !ids.contains(&game.id));
-        if library.games.len() == before {
+        let mut state = read_state_file(&state_path);
+        if !remove_game_records(&mut library, &mut state, ids) {
             return Err("That game is no longer on the shelf.".into());
         }
-        prune_artwork(app, &library.games);
         write_json(
             &library_path,
             &LibraryFile {
                 version: LIBRARY_VERSION,
-                games: library.games,
+                games: library.games.clone(),
             },
         )?;
-        let mut state = read_state_file(&state_path);
-        if state.last_id.as_ref().is_some_and(|id| ids.contains(id)) {
-            state.last_id = None;
-            write_json(&state_path, &state)?;
-        }
+        write_json(&state_path, &state)?;
+        prune_artwork(app, &library.games);
         view_for(app)
     })
 }
@@ -1569,6 +1817,44 @@ fn artwork_path_for(app: &AppHandle, game: &Game) -> Option<PathBuf> {
     }
     let path = artwork_dir(app).ok()?.join(name);
     path.is_file().then_some(path)
+}
+
+fn reconcile_pending_epic_uninstalls(app: &AppHandle) -> Result<(), String> {
+    let (library_path, state_path) = shelf_paths(app)?;
+    let mut library = read_library(&library_path)?;
+    let mut state = read_state_file(&state_path);
+    if state.pending_epic_uninstalls.is_empty() {
+        return Ok(());
+    }
+    let scan = epic_manifest_directory()
+        .map(|directory| scan_epic_manifest_directory(&directory))
+        .unwrap_or(EpicManifestScan::Incomplete);
+    let result = reconcile_epic_pending(&state.pending_epic_uninstalls, &scan);
+    let mut library_changed = !result.removed_game_ids.is_empty();
+    library_changed |=
+        update_reinstalled_epic_links(&mut library, &result.reinstalled_game_ids, &scan);
+    let state_changed = result.pending != state.pending_epic_uninstalls
+        || state
+            .last_id
+            .as_ref()
+            .is_some_and(|id| result.removed_game_ids.contains(id));
+    apply_epic_reconciliation(&mut library, &mut state, result);
+    if library_changed {
+        write_json(
+            &library_path,
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games: library.games.clone(),
+            },
+        )?;
+    }
+    if state_changed {
+        write_json(&state_path, &state)?;
+    }
+    if library_changed {
+        prune_artwork(app, &library.games);
+    }
+    Ok(())
 }
 
 fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
@@ -1735,13 +2021,16 @@ fn set_language(app: AppHandle, language: String) -> Result<(), String> {
 
 #[tauri::command]
 fn load_shelf(app: AppHandle) -> Result<ShelfView, String> {
-    with_shelf(|| view_for(&app))
+    with_shelf(|| {
+        reconcile_pending_epic_uninstalls(&app)?;
+        view_for(&app)
+    })
 }
 
 #[tauri::command]
 fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
     with_shelf(|| {
-        let (library_path, _) = shelf_paths(&app)?;
+        let (library_path, state_path) = shelf_paths(&app)?;
         let previous = read_library(&library_path)?;
         let dlc_parents = gog_dlc_parents();
         let hidden_dlc: Vec<Game> = previous
@@ -1774,14 +2063,20 @@ fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
         }
 
         validate_library(&games)?;
-        prune_artwork(&app, &games);
+        let mut state = read_state_file(&state_path);
+        let saved_ids: HashSet<String> = games.iter().map(|game| game.id.clone()).collect();
+        state
+            .manually_removed_game_ids
+            .retain(|id| !saved_ids.contains(id));
         write_json(
             &library_path,
             &LibraryFile {
                 version: LIBRARY_VERSION,
-                games,
+                games: games.clone(),
             },
         )?;
+        write_json(&state_path, &state)?;
+        prune_artwork(&app, &games);
         view_for(&app)
     })
 }
@@ -1799,9 +2094,11 @@ fn scan_all_installed(
 
 #[tauri::command]
 async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
-    let (existing_ids, existing_links) = with_shelf(|| {
-        let (library_path, _) = shelf_paths(&app)?;
+    let (existing_ids, existing_links, manually_removed_game_ids) = with_shelf(|| {
+        reconcile_pending_epic_uninstalls(&app)?;
+        let (library_path, state_path) = shelf_paths(&app)?;
         let library = read_library(&library_path)?;
+        let state = read_state_file(&state_path);
         let existing_ids: HashSet<String> =
             library.games.iter().map(|game| game.id.clone()).collect();
         let existing_links: HashSet<String> = library
@@ -1810,11 +2107,16 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
             .filter(|game| !game.exe.trim().is_empty())
             .map(|game| normalized_link(&game.exe))
             .collect();
-        Ok((existing_ids, existing_links))
+        Ok((
+            existing_ids,
+            existing_links,
+            state.manually_removed_game_ids,
+        ))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut found = Vec::new();
         scan_all_installed(&existing_ids, &existing_links, &mut found);
+        found.retain(|game| !is_manual_removal_suppressed(&manually_removed_game_ids, &game.id));
         found
     })
     .await
@@ -2268,7 +2570,7 @@ async fn apply_artwork_inner(
             &library_path,
             &LibraryFile {
                 version: LIBRARY_VERSION,
-                games: library.games,
+                games: library.games.clone(),
             },
         )?;
         view_for(&app)
@@ -2338,7 +2640,7 @@ fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
             &library_path,
             &LibraryFile {
                 version: LIBRARY_VERSION,
-                games: library.games,
+                games: library.games.clone(),
             },
         )?;
         view_for(&app)
@@ -2420,6 +2722,62 @@ fn uninstall_plan(app: AppHandle, game_id: String) -> Result<UninstallPlan, Stri
 }
 
 #[tauri::command]
+fn remove_game(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
+    with_shelf(|| {
+        let (library_path, state_path) = shelf_paths(&app)?;
+        let mut library = read_library(&library_path)?;
+        if !library.games.iter().any(|game| game.id == game_id) {
+            return Err("That game is no longer on the shelf.".into());
+        }
+        let mut state = read_state_file(&state_path);
+        suppress_manual_removal(&mut state, &game_id);
+        let ids = game_and_dlc_removal_ids(&game_id, &gog_dlc_parents());
+        remove_game_records(&mut library, &mut state, &ids);
+        write_json(
+            &library_path,
+            &LibraryFile {
+                version: LIBRARY_VERSION,
+                games: library.games.clone(),
+            },
+        )?;
+        write_json(&state_path, &state)?;
+        prune_artwork(&app, &library.games);
+        view_for(&app)
+    })
+}
+
+fn persist_epic_pending_uninstall(
+    app: &AppHandle,
+    pending: EpicPendingUninstall,
+) -> Result<Option<EpicPendingUninstall>, String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(app)?;
+        let mut state = read_state_file(&state_path);
+        let previous = state
+            .pending_epic_uninstalls
+            .iter()
+            .find(|existing| existing.game_id == pending.game_id)
+            .cloned();
+        mark_epic_uninstall_pending(&mut state, pending);
+        write_json(&state_path, &state)?;
+        Ok(previous)
+    })
+}
+
+fn restore_epic_pending_uninstall(
+    app: &AppHandle,
+    game_id: &str,
+    previous: Option<EpicPendingUninstall>,
+) -> Result<(), String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(app)?;
+        let mut state = read_state_file(&state_path);
+        restore_epic_pending_after_failed_launch(&mut state, game_id, previous);
+        write_json(&state_path, &state)
+    })
+}
+
+#[tauri::command]
 async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutcome, String> {
     let (plan, game, dlc_children) = with_shelf(|| {
         let (library_path, _) = shelf_paths(&app)?;
@@ -2439,10 +2797,36 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
 
     let track = plan.source != "Steam";
     let parameters = command_line(&plan.arguments);
-    let tracked = shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track)?
-        .map(Tracked::Handle);
+    let pending_epic = if plan.source == "Epic Games" {
+        Some(EpicPendingUninstall {
+            game_id: game_id.clone(),
+            install_location: plan
+                .install_location
+                .clone()
+                .filter(|location| !location.trim().is_empty())
+                .ok_or_else(|| {
+                    "The Epic installation location could not be verified.".to_string()
+                })?,
+        })
+    } else {
+        None
+    };
+    let previous_pending_epic = match pending_epic.clone() {
+        Some(pending) => Some(persist_epic_pending_uninstall(&app, pending)?),
+        None => None,
+    };
+    let tracked = match shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track) {
+        Ok(tracked) => tracked.map(Tracked::Handle),
+        Err(error) => {
+            if let Some(previous) = previous_pending_epic {
+                let _ = restore_epic_pending_uninstall(&app, &game_id, previous);
+            }
+            return Err(error);
+        }
+    };
 
     let game_for_check = game.clone();
+    let is_epic_uninstall = pending_epic.is_some();
     let completed = tauri::async_runtime::spawn_blocking(move || {
         if let Some(tracked) = tracked {
             let success = match tracked {
@@ -2464,7 +2848,7 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
             }
             return !game_still_installed(&game_for_check);
         }
-        !game_still_installed(&game_for_check)
+        is_epic_uninstall || !game_still_installed(&game_for_check)
     })
     .await
     .map_err(|_| "The uninstaller could not be monitored.".to_string())?;
@@ -2476,6 +2860,28 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
         } else {
             "The game is still installed, so it was kept on your shelf. Confirm the uninstaller if it is still open."
                 .into()
+        });
+    }
+
+    if let Some(pending) = pending_epic.as_ref() {
+        let scan = epic_manifest_directory()
+            .map(|directory| scan_epic_manifest_directory(&directory))
+            .unwrap_or(EpicManifestScan::Incomplete);
+        let confirmed_removed = epic_uninstall_confirmed_removed(pending, &scan);
+        reconcile_pending_epic_uninstalls(&app)?;
+        if !confirmed_removed {
+            return Err(
+                "Epic still reports this game, or its install status could not be verified. It was kept on your shelf."
+                    .into(),
+            );
+        }
+        let shelf = with_shelf(|| view_for(&app))?;
+        return Ok(UninstallOutcome {
+            shelf,
+            message: format!(
+                "{} was uninstalled and removed from your shelf.",
+                plan.title
+            ),
         });
     }
 
@@ -2637,6 +3043,7 @@ pub fn run() {
             launch_game,
             uninstall_plan,
             uninstall_game,
+            remove_game,
             set_theme,
             set_hide_cover_labels,
             set_keep_display_awake,
@@ -2694,6 +3101,319 @@ mod tests {
             artwork: None,
             artwork_credit: None,
         }
+    }
+
+    fn pending_epic(game_id: &str, install_location: &str) -> EpicPendingUninstall {
+        EpicPendingUninstall {
+            game_id: game_id.into(),
+            install_location: install_location.into(),
+        }
+    }
+
+    fn installed_epic(game_id: &str, install_location: &str) -> EpicInstalledEntry {
+        EpicInstalledEntry {
+            game_id: game_id.into(),
+            install_location: install_location.into(),
+            executable: String::new(),
+        }
+    }
+
+    #[test]
+    fn epic_pending_defaults_for_old_state_files() {
+        let state: StateFile = serde_json::from_str(r#"{"theme":"night"}"#).unwrap();
+        assert!(state.pending_epic_uninstalls.is_empty());
+    }
+
+    #[test]
+    fn epic_pending_records_round_trip_with_install_location() {
+        let mut state = StateFile::default();
+        state.pending_epic_uninstalls = vec![pending_epic("epic-orbit", r"C:\Games\Orbit")];
+
+        let serialized = serde_json::to_string(&state).unwrap();
+        let decoded: StateFile = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(
+            decoded.pending_epic_uninstalls,
+            state.pending_epic_uninstalls
+        );
+    }
+
+    #[test]
+    fn epic_pending_reconciliation_removes_only_confirmed_absence() {
+        let pending = vec![
+            pending_epic("epic-orbit", r"C:\Games\Orbit"),
+            pending_epic("epic-ridge", r"D:\Games\Ridge"),
+        ];
+        let scan =
+            EpicManifestScan::Complete(vec![installed_epic("epic-ridge", r"D:\Games\Ridge")]);
+
+        let result = reconcile_epic_pending(&pending, &scan);
+
+        assert_eq!(result.removed_game_ids, vec!["epic-orbit"]);
+        assert!(result.reinstalled_game_ids.is_empty());
+        assert_eq!(
+            result.pending,
+            vec![pending_epic("epic-ridge", r"D:\Games\Ridge")]
+        );
+    }
+
+    #[test]
+    fn epic_pending_reconciliation_keeps_same_install_location() {
+        let pending = vec![pending_epic("epic-orbit", r"C:\Games\Orbit\")];
+        let scan =
+            EpicManifestScan::Complete(vec![installed_epic("epic-orbit", r"c:\games\orbit")]);
+
+        let result = reconcile_epic_pending(&pending, &scan);
+
+        assert!(result.removed_game_ids.is_empty());
+        assert!(result.reinstalled_game_ids.is_empty());
+        assert_eq!(result.pending, pending);
+    }
+
+    #[test]
+    fn epic_pending_reconciliation_keeps_incomplete_scan() {
+        let pending = vec![pending_epic("epic-orbit", r"C:\Games\Orbit")];
+
+        let result = reconcile_epic_pending(&pending, &EpicManifestScan::Incomplete);
+
+        assert!(result.removed_game_ids.is_empty());
+        assert!(result.reinstalled_game_ids.is_empty());
+        assert_eq!(result.pending, pending);
+    }
+
+    #[test]
+    fn epic_pending_reconciliation_detects_reinstall_at_another_location() {
+        let pending = vec![pending_epic("epic-orbit", r"C:\Games\Orbit")];
+        let scan =
+            EpicManifestScan::Complete(vec![installed_epic("epic-orbit", r"E:\Games\Orbit")]);
+
+        let result = reconcile_epic_pending(&pending, &scan);
+
+        assert!(result.removed_game_ids.is_empty());
+        assert_eq!(result.reinstalled_game_ids, vec!["epic-orbit"]);
+        assert!(result.pending.is_empty());
+    }
+
+    #[test]
+    fn relocated_epic_reinstall_updates_the_saved_executable_link() {
+        let mut game = game(r"C:\Old\Orbit.exe");
+        game.id = "epic-orbit".into();
+        let mut library = LibraryFile {
+            version: LIBRARY_VERSION,
+            games: vec![game],
+        };
+        let mut installed = installed_epic("epic-orbit", r"D:\New\Orbit");
+        installed.executable = r"D:\New\Orbit\Orbit.exe".into();
+        let scan = EpicManifestScan::Complete(vec![installed]);
+
+        let changed = update_reinstalled_epic_links(&mut library, &["epic-orbit".into()], &scan);
+
+        assert!(changed);
+        assert_eq!(library.games[0].exe, r"D:\New\Orbit\Orbit.exe");
+    }
+
+    #[test]
+    fn epic_uninstall_success_requires_a_complete_manifest_scan_confirming_absence() {
+        let pending = pending_epic("epic-orbit", r"C:\Games\Orbit");
+
+        assert!(epic_uninstall_confirmed_removed(
+            &pending,
+            &EpicManifestScan::Complete(Vec::new())
+        ));
+        assert!(!epic_uninstall_confirmed_removed(
+            &pending,
+            &EpicManifestScan::Incomplete
+        ));
+        assert!(!epic_uninstall_confirmed_removed(
+            &pending,
+            &EpicManifestScan::Complete(vec![installed_epic("epic-orbit", r"C:\Games\Orbit")])
+        ));
+        assert!(!epic_uninstall_confirmed_removed(
+            &pending,
+            &EpicManifestScan::Complete(vec![installed_epic("epic-orbit", r"D:\Games\Orbit")])
+        ));
+    }
+
+    fn epic_manifest_test_directory() -> PathBuf {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../.superpowers/sdd/2026-11-26-epic-uninstall-recovery/fixtures")
+            .join(format!("g-spot-epic-manifest-test-{}", uuid_like_id()));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn epic_manifest_scan_reads_game_ids_and_install_locations() {
+        let directory = epic_manifest_test_directory();
+        fs::write(
+            directory.join("orbit.item"),
+            r#"{"AppName":"Orbit","InstallLocation":"C:\\Games\\Orbit"}"#,
+        )
+        .unwrap();
+
+        let scan = scan_epic_manifest_directory(&directory);
+
+        let _ = fs::remove_dir_all(directory);
+        assert_eq!(
+            scan,
+            EpicManifestScan::Complete(vec![installed_epic("epic-orbit", r"C:\Games\Orbit")])
+        );
+    }
+
+    #[test]
+    fn epic_manifest_scan_is_incomplete_when_a_manifest_cannot_be_parsed() {
+        let directory = epic_manifest_test_directory();
+        fs::write(directory.join("broken.item"), "{ not valid JSON").unwrap();
+
+        let scan = scan_epic_manifest_directory(&directory);
+
+        let _ = fs::remove_dir_all(directory);
+        assert_eq!(scan, EpicManifestScan::Incomplete);
+    }
+
+    #[test]
+    fn epic_manifest_scan_is_incomplete_when_the_directory_is_missing() {
+        let directory = epic_manifest_test_directory().join("missing");
+
+        let scan = scan_epic_manifest_directory(&directory);
+
+        assert_eq!(scan, EpicManifestScan::Incomplete);
+    }
+
+    #[test]
+    fn marking_epic_uninstall_pending_replaces_the_original_location() {
+        let mut state = StateFile::default();
+        mark_epic_uninstall_pending(&mut state, pending_epic("epic-orbit", r"C:\Games\Orbit"));
+        mark_epic_uninstall_pending(&mut state, pending_epic("epic-orbit", r"D:\Games\Orbit"));
+
+        assert_eq!(
+            state.pending_epic_uninstalls,
+            vec![pending_epic("epic-orbit", r"D:\Games\Orbit")]
+        );
+    }
+
+    #[test]
+    fn failed_epic_retry_restores_the_preexisting_pending_record() {
+        let original = pending_epic("epic-orbit", r"C:\Games\Orbit");
+        let mut state = StateFile::default();
+        mark_epic_uninstall_pending(&mut state, original.clone());
+        let previous = state.pending_epic_uninstalls.first().cloned();
+        mark_epic_uninstall_pending(&mut state, pending_epic("epic-orbit", r"D:\Games\Orbit"));
+
+        restore_epic_pending_after_failed_launch(&mut state, "epic-orbit", previous);
+
+        assert_eq!(state.pending_epic_uninstalls, vec![original]);
+    }
+
+    #[test]
+    fn applying_epic_reconciliation_removes_only_confirmed_games_and_updates_state() {
+        let mut library = LibraryFile {
+            version: LIBRARY_VERSION,
+            games: vec![
+                {
+                    let mut orbit = game(r"C:\Games\Orbit\Orbit.exe");
+                    orbit.id = "epic-orbit".into();
+                    orbit
+                },
+                {
+                    let mut other = game(r"D:\Games\Ridge\Ridge.exe");
+                    other.id = "epic-ridge".into();
+                    other
+                },
+            ],
+        };
+        let mut state = StateFile::default();
+        state.last_id = Some("epic-orbit".into());
+        state.pending_epic_uninstalls = vec![
+            pending_epic("epic-orbit", r"C:\Games\Orbit"),
+            pending_epic("epic-ridge", r"D:\Games\Ridge"),
+        ];
+        let result = EpicReconciliation {
+            removed_game_ids: vec!["epic-orbit".into()],
+            pending: vec![pending_epic("epic-ridge", r"D:\Games\Ridge")],
+            reinstalled_game_ids: Vec::new(),
+        };
+
+        apply_epic_reconciliation(&mut library, &mut state, result);
+
+        assert_eq!(
+            library
+                .games
+                .iter()
+                .map(|game| game.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["epic-ridge"]
+        );
+        assert_eq!(
+            state.pending_epic_uninstalls,
+            vec![pending_epic("epic-ridge", r"D:\Games\Ridge")]
+        );
+        assert_eq!(state.last_id, None);
+    }
+
+    #[test]
+    fn manual_remove_ids_include_hidden_gog_dlc_children() {
+        let dlc_parents = HashMap::from([
+            ("gog-101".to_string(), "gog-100".to_string()),
+            ("gog-102".to_string(), "gog-100".to_string()),
+            ("gog-201".to_string(), "gog-200".to_string()),
+        ]);
+
+        assert_eq!(
+            game_and_dlc_removal_ids("gog-100", &dlc_parents),
+            vec!["gog-100", "gog-101", "gog-102"]
+        );
+    }
+
+    #[test]
+    fn manual_remove_records_clears_pending_and_last_selection_without_touching_other_games() {
+        let mut library = LibraryFile {
+            version: LIBRARY_VERSION,
+            games: vec![
+                {
+                    let mut orbit = game(r"C:\Games\Orbit\Orbit.exe");
+                    orbit.id = "epic-orbit".into();
+                    orbit
+                },
+                {
+                    let mut other = game(r"D:\Games\Ridge\Ridge.exe");
+                    other.id = "epic-ridge".into();
+                    other
+                },
+            ],
+        };
+        let mut state = StateFile::default();
+        state.last_id = Some("epic-orbit".into());
+        state.pending_epic_uninstalls = vec![pending_epic("epic-orbit", r"C:\Games\Orbit")];
+
+        let removed = remove_game_records(&mut library, &mut state, &["epic-orbit".into()]);
+
+        assert!(removed);
+        assert_eq!(
+            library
+                .games
+                .iter()
+                .map(|game| game.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["epic-ridge"]
+        );
+        assert!(state.pending_epic_uninstalls.is_empty());
+        assert_eq!(state.last_id, None);
+    }
+
+    #[test]
+    fn manual_removal_suppresses_a_detected_game_from_future_launcher_scans() {
+        let mut state = StateFile::default();
+
+        suppress_manual_removal(&mut state, "epic-orbit");
+
+        assert!(is_manual_removal_suppressed(
+            &state.manually_removed_game_ids,
+            "epic-orbit"
+        ));
+        assert!(!is_manual_removal_suppressed(
+            &state.manually_removed_game_ids,
+            "steam-123"
+        ));
     }
 
     #[test]

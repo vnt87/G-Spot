@@ -25,6 +25,10 @@ import {
   moveDropSlot,
   type ReorderState,
 } from "./gameReorder";
+import {
+  stepGameManagementChoice,
+  type GameManagementChoice,
+} from "./gameManagement";
 import executableSourceIcon from "./assets/source-icons/executable.svg";
 import epicGamesSourceIcon from "./assets/source-icons/epic-games.svg";
 import gogSourceIcon from "./assets/source-icons/gog.svg";
@@ -42,6 +46,7 @@ import {
   onGameLaunched,
   pickProgram,
   rememberGame,
+  removeGame,
   saveShelf,
   saveHideCoverLabels,
   saveKeepDisplayAwake,
@@ -221,14 +226,18 @@ export default function App() {
   const [uninstallPlan, setUninstallPlan] = useState<UninstallPlan | null>(null);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
   const [uninstallBusy, setUninstallBusy] = useState(false);
-  const [uninstallChoice, setUninstallChoice] = useState<"cancel" | "uninstall">("cancel");
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  const [uninstallChoice, setUninstallChoice] = useState<GameManagementChoice>("cancel");
   const uninstallOpenRef = useRef(false);
+  const removeConfirmOpenRef = useRef(false);
   const uninstallPlanRef = useRef<UninstallPlan | null>(null);
   const uninstallErrorRef = useRef<string | null>(null);
   const uninstallBusyRef = useRef(false);
-  const uninstallChoiceRef = useRef<"cancel" | "uninstall">("cancel");
+  const uninstallChoiceRef = useRef<GameManagementChoice>("cancel");
   const uninstallGameIdRef = useRef<string | null>(null);
   const cancelUninstallRef = useRef<HTMLButtonElement>(null);
+  const removeFromShelfRef = useRef<HTMLButtonElement>(null);
   const confirmUninstallRef = useRef<HTMLButtonElement>(null);
   const uninstallPreviousFocusRef = useRef<HTMLElement | null>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
@@ -397,6 +406,9 @@ export default function App() {
     uninstallGameIdRef.current = game.id;
     uninstallChoiceRef.current = "cancel";
     uninstallBusyRef.current = false;
+    removeConfirmOpenRef.current = false;
+    setRemoveConfirmOpen(false);
+    setRemoveBusy(false);
     uninstallPlanRef.current = null;
     uninstallErrorRef.current = null;
     setUninstallChoice("cancel");
@@ -418,11 +430,17 @@ export default function App() {
     }
   }, []);
 
-  const chooseUninstall = useCallback((choice: "cancel" | "uninstall") => {
+  const chooseUninstall = useCallback((choice: GameManagementChoice) => {
     if (uninstallBusyRef.current) return;
     uninstallChoiceRef.current = choice;
     setUninstallChoice(choice);
-    (choice === "cancel" ? cancelUninstallRef : confirmUninstallRef).current?.focus();
+    const ref =
+      choice === "cancel"
+        ? cancelUninstallRef
+        : choice === "remove"
+          ? removeFromShelfRef
+          : confirmUninstallRef;
+    ref.current?.focus();
   }, []);
 
   const confirmUninstall = useCallback(async () => {
@@ -448,7 +466,7 @@ export default function App() {
       uninstallOpenRef.current = false;
       uninstallGameIdRef.current = null;
       setUninstallOpen(false);
-        showToast(t("uninstalledToast", { title: plan.title }));
+      showToast(t("uninstalledToast", { title: plan.title }));
     } catch (error: unknown) {
       const message = messageFor(error);
       uninstallErrorRef.current = message;
@@ -456,6 +474,45 @@ export default function App() {
     } finally {
       uninstallBusyRef.current = false;
       setUninstallBusy(false);
+    }
+  }, [applyShelf, showToast]);
+
+  const confirmRemoveFromShelf = useCallback(async () => {
+    const gameId = uninstallGameIdRef.current;
+    const game = gamesRef.current.find((item) => item.id === gameId);
+    if (!gameId || !game || uninstallBusyRef.current) return;
+    uninstallBusyRef.current = true;
+    setUninstallBusy(true);
+    setRemoveBusy(true);
+    try {
+      const shelf = await removeGame(gameId);
+      const removedIndex = gamesRef.current.findIndex((item) => item.id === gameId);
+      const nextId =
+        gamesRef.current[removedIndex + 1]?.id ??
+        gamesRef.current[removedIndex - 1]?.id ??
+        null;
+      applyShelf(shelf.games, nextId);
+      requestedArt.current.delete(gameId);
+      autoArtworkSkipped.current.delete(gameId);
+      setArt((current) => {
+        const next = { ...current };
+        delete next[gameId];
+        return next;
+      });
+      uninstallOpenRef.current = false;
+      removeConfirmOpenRef.current = false;
+      uninstallGameIdRef.current = null;
+      setUninstallOpen(false);
+      setRemoveConfirmOpen(false);
+      showToast(t("removedFromShelfToast", { title: game.title }));
+    } catch (error: unknown) {
+      const message = messageFor(error);
+      uninstallErrorRef.current = message;
+      setUninstallError(message);
+    } finally {
+      uninstallBusyRef.current = false;
+      setUninstallBusy(false);
+      setRemoveBusy(false);
     }
   }, [applyShelf, showToast]);
 
@@ -499,7 +556,10 @@ export default function App() {
 
       const operation = (async () => {
         const discovered = await scanInstalledGames();
-        const currentGames = gamesRef.current;
+        const selectedId = gamesRef.current[indexRef.current]?.id;
+        const freshShelf = await loadShelf();
+        applyShelf(freshShelf.games, selectedId);
+        const currentGames = freshShelf.games;
         const knownIds = new Set(currentGames.map((game) => game.id));
         const knownLinks = new Set(
           currentGames.filter((game) => game.exe).map((game) => game.exe.trim().toLowerCase()),
@@ -515,7 +575,6 @@ export default function App() {
           return 0;
         }
 
-        const selectedId = currentGames[indexRef.current]?.id;
         const shelf = await saveShelf([...currentGames.map(toDraft), ...additions]);
         applyShelf(shelf.games, selectedId);
         queueAutomaticArtwork(additions.map((game) => game.id));
@@ -892,6 +951,23 @@ export default function App() {
     document.getElementById(target)?.focus();
   }, []);
 
+  const openRemoveConfirmation = useCallback(() => {
+    if (uninstallBusyRef.current) return;
+    removeConfirmOpenRef.current = true;
+    setRemoveConfirmOpen(true);
+    uninstallChoiceRef.current = "cancel";
+    setUninstallChoice("cancel");
+    cancelUninstallRef.current?.focus();
+  }, []);
+
+  const cancelRemoveConfirmation = useCallback(() => {
+    removeConfirmOpenRef.current = false;
+    setRemoveConfirmOpen(false);
+    uninstallChoiceRef.current = "cancel";
+    setUninstallChoice("cancel");
+    cancelUninstallRef.current?.focus();
+  }, []);
+
   const selectSettingsTab = useCallback((tab: SettingsTab) => {
     settingsTabRef.current = tab;
     setSettingsTab(tab);
@@ -1260,13 +1336,31 @@ export default function App() {
           closeUninstall();
         } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
-          chooseUninstall(event.key === "ArrowLeft" ? "cancel" : "uninstall");
+          chooseUninstall(
+            stepGameManagementChoice(
+              uninstallChoiceRef.current,
+              event.key === "ArrowLeft" ? -1 : 1,
+              !removeConfirmOpenRef.current &&
+                Boolean(uninstallPlanRef.current && !uninstallErrorRef.current),
+            ),
+          );
         } else if (event.key === "Tab") {
           event.preventDefault();
-          chooseUninstall(uninstallChoiceRef.current === "cancel" ? "uninstall" : "cancel");
+          chooseUninstall(
+            stepGameManagementChoice(
+              uninstallChoiceRef.current,
+              1,
+              !removeConfirmOpenRef.current &&
+                Boolean(uninstallPlanRef.current && !uninstallErrorRef.current),
+            ),
+          );
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+          if (removeConfirmOpenRef.current) {
+            if (uninstallChoiceRef.current === "remove") void confirmRemoveFromShelf();
+            else cancelRemoveConfirmation();
+          } else if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+          else if (uninstallChoiceRef.current === "remove") openRemoveConfirmation();
           else closeUninstall();
         }
         return;
@@ -1419,7 +1513,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1517,11 +1611,23 @@ export default function App() {
           }
         } else if (uninstallOpenRef.current) {
           held.clear();
-          if (left && !previousLeft) chooseUninstall("cancel");
-          if (right && !previousRight) chooseUninstall("uninstall");
+          if ((left && !previousLeft) || (right && !previousRight)) {
+            chooseUninstall(
+              stepGameManagementChoice(
+                uninstallChoiceRef.current,
+                left ? -1 : 1,
+                !removeConfirmOpenRef.current &&
+                  Boolean(uninstallPlanRef.current && !uninstallErrorRef.current),
+              ),
+            );
+          }
           if (buttonB && !previousB) closeUninstall();
           if (buttonA && !previousA) {
-            if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+            if (removeConfirmOpenRef.current) {
+              if (uninstallChoiceRef.current === "remove") void confirmRemoveFromShelf();
+              else cancelRemoveConfirmation();
+            } else if (uninstallChoiceRef.current === "uninstall") void confirmUninstall();
+            else if (uninstallChoiceRef.current === "remove") openRemoveConfirmation();
             else closeUninstall();
           }
         } else if (pickerRef.current) {
@@ -1633,7 +1739,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -2144,25 +2250,40 @@ export default function App() {
             aria-labelledby="uninstall-title"
             aria-describedby="uninstall-description"
           >
-            <p className="eyebrow">{t("uninstallEyebrow")}</p>
+            <p className="eyebrow">{removeConfirmOpen ? t("removeFromGSpot") : t("manageGame")}</p>
             <h2 id="uninstall-title">
-              {uninstallPlan ? t("uninstallQuestion", { title: uninstallPlan.title }) : t("uninstallGameQuestion")}
+              {removeConfirmOpen
+                ? t("removeFromGSpotConfirm", {
+                    title:
+                      uninstallPlan?.title ??
+                      games.find((game) => game.id === uninstallGameIdRef.current)?.title ??
+                      t("manageGame"),
+                  })
+                : t("manageGameTitle", {
+                    title:
+                      uninstallPlan?.title ??
+                      games.find((game) => game.id === uninstallGameIdRef.current)?.title ??
+                      t("manageGame"),
+                  })}
             </h2>
             <p id="uninstall-description">
-              {uninstallError ??
-                (uninstallPlan
-                  ? uninstallPlan.source === "GOG"
-                    ? t("gogUninstallDetail")
-                    : uninstallPlan.source === "Steam"
-                      ? t("steamUninstallDetail")
-                      : uninstallPlan.source === "Epic Games"
-                        ? t("epicUninstallDetail")
-                        : uninstallPlan.quiet
-                          ? t("quietUninstallDetail")
-                          : t("interactiveUninstallDetail")
-                  : t("checkingUninstaller"))}
+              {removeConfirmOpen
+                ? t("removeFromShelfDescription")
+                : uninstallError ??
+                  (uninstallPlan
+                    ? uninstallPlan.source === "GOG"
+                      ? t("gogUninstallDetail")
+                      : uninstallPlan.source === "Steam"
+                        ? t("steamUninstallDetail")
+                        : uninstallPlan.source === "Epic Games"
+                          ? t("epicUninstallDetail")
+                          : uninstallPlan.quiet
+                            ? t("quietUninstallDetail")
+                            : t("interactiveUninstallDetail")
+                    : t("checkingUninstaller"))}
             </p>
-            {uninstallPlan && (
+            {!removeConfirmOpen && <p>{t("removeFromShelfDescription")}</p>}
+            {!removeConfirmOpen && uninstallPlan && (
               <dl className="uninstall-details">
                 <div>
                   <dt>{t("source")}</dt>
@@ -2188,31 +2309,51 @@ export default function App() {
                   uninstallChoiceRef.current = "cancel";
                   setUninstallChoice("cancel");
                 }}
-                onClick={closeUninstall}
+                onClick={removeConfirmOpen ? cancelRemoveConfirmation : closeUninstall}
               >
                 {t("cancel")}
               </button>
               <button
-                ref={confirmUninstallRef}
+                ref={removeFromShelfRef}
                 type="button"
-                className={uninstallChoice === "uninstall" ? "art-button is-danger is-focused" : "art-button is-danger"}
-                disabled={!uninstallPlan || Boolean(uninstallError) || uninstallBusy}
+                className={uninstallChoice === "remove" ? "art-button is-focused" : "art-button"}
+                disabled={uninstallBusy}
                 onFocus={() => {
-                  uninstallChoiceRef.current = "uninstall";
-                  setUninstallChoice("uninstall");
+                  uninstallChoiceRef.current = "remove";
+                  setUninstallChoice("remove");
                 }}
-                onClick={() => void confirmUninstall()}
+                onClick={() => {
+                  if (removeConfirmOpen) void confirmRemoveFromShelf();
+                  else openRemoveConfirmation();
+                }}
               >
-                {uninstallBusy
-                  ? t("uninstalling")
-                  : uninstallPlan?.quiet
-                    ? t("uninstallSilently")
-                    : t("uninstall")}
+                {t("removeFromGSpot")}
               </button>
+              {!removeConfirmOpen && (
+                <button
+                  ref={confirmUninstallRef}
+                  type="button"
+                  className={uninstallChoice === "uninstall" ? "art-button is-danger is-focused" : "art-button is-danger"}
+                  disabled={!uninstallPlan || Boolean(uninstallError) || uninstallBusy}
+                  onFocus={() => {
+                    uninstallChoiceRef.current = "uninstall";
+                    setUninstallChoice("uninstall");
+                  }}
+                  onClick={() => void confirmUninstall()}
+                >
+                  {uninstallBusy
+                    ? t("uninstalling")
+                    : uninstallPlan?.quiet
+                      ? t("uninstallSilently")
+                      : t("uninstall")}
+                </button>
+              )}
             </div>
             <p className="exit-hint">
-              {uninstallBusy
-                ? t("waitingUninstaller")
+              {removeBusy
+                ? t("waitingRemoval")
+                : uninstallBusy
+                  ? t("waitingUninstaller")
                 : controllerConnected
                   ? t("chooseConfirmCancelGamepad", {
                       confirm: gamepadButtonLabel(0, controllerScheme),
