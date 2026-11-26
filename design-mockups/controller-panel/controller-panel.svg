@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17191e"/><stop offset=".55" stop-color="#101216"/><stop offset="1" stop-color="#202227"/></linearGradient>
+  <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#202329"/><stop offset="1" stop-color="#17191e"/></linearGradient>
+  <linearGradient id="battery" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#e7a423"/><stop offset=".58" stop-color="#ffbd36"/><stop offset="1" stop-color="#ffe07a"/></linearGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+  <filter id="blur"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="glow"><feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<!-- dimmed launcher backdrop -->
+<rect width="1440" height="900" fill="url(#bg)"/>
+<ellipse cx="230" cy="530" rx="270" ry="180" fill="#74432a" opacity=".16" filter="url(#blur)"/>
+<ellipse cx="1190" cy="430" rx="280" ry="210" fill="#394052" opacity=".22" filter="url(#blur)"/>
+<rect width="1440" height="900" fill="#050608" opacity=".52"/>
+<!-- modal outer glow and shell -->
+<rect x="367" y="112" width="706" height="676" rx="34" fill="#000" opacity=".48" filter="url(#blur)"/>
+<rect x="390" y="91" width="660" height="718" rx="30" fill="url(#panel)" stroke="#555960" stroke-width="1.5"/>
+<rect x="391" y="92" width="658" height="160" rx="29" fill="url(#sheen)"/>
+<path d="M421 92h94" stroke="#ffb526" stroke-width="4" stroke-linecap="round"/>
+<!-- header -->
+<text x="437" y="143" fill="#ff674f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="4">INPUT DEVICE</text>
+<text x="437" y="196" fill="#f7f4ef" font-family="Segoe UI,Arial,sans-serif" font-size="37" font-weight="700">Controller details</text>
+<!-- connected badge -->
+<rect x="844" y="122" width="158" height="37" rx="18.5" fill="#16332c" stroke="#285d4d"/>
+<circle cx="864" cy="140" r="5" fill="#55d39b" filter="url(#glow)"/>
+<text x="879" y="146" fill="#8de4bb" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1">CONNECTED</text>
+<path d="M437 222H1003" stroke="#41444a"/>
+<!-- device identification row -->
+<rect x="437" y="246" width="566" height="86" rx="15" fill="#282b31" stroke="#383b42"/>
+<rect x="455" y="263" width="51" height="51" rx="13" fill="#34373e"/>
+<!-- controller glyph -->
+<path d="M466 281c1-5 4-8 8-8h13c4 0 7 3 8 8l3 13c.8 4-3 6-6 3l-5-5h-13l-5 5c-3 3-7 1-6-3z" fill="none" stroke="#f2b63b" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M472 282v9m-4.5-4.5h9m10-2h.1m4 5h.1" stroke="#f2b63b" stroke-width="2" stroke-linecap="round"/>
+<text x="523" y="279" fill="#989ba3" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.7">DEVICE NAME</text>
+<text x="523" y="307" fill="#f5f3ee" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="650">8BitDo Ultimate C 2.4G Wireless Controller</text>
+<!-- battery card -->
+<rect x="437" y="353" width="566" height="208" rx="18" fill="#282b31" stroke="#4b4130" stroke-width="1.2"/>
+<rect x="437" y="353" width="566" height="208" rx="18" fill="url(#sheen)" opacity=".55"/>
+<text x="462" y="388" fill="#b7b9bf" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">BATTERY</text>
+<text x="462" y="447" fill="#fffaf0" font-family="Segoe UI,Arial,sans-serif" font-size="48" font-weight="750">78<tspan font-size="25" fill="#d2c7ad">%</tspan></text>
+<text x="462" y="477" fill="#a8abb1" font-family="Segoe UI,Arial,sans-serif" font-size="14">Good — plenty of play time</text>
+<!-- battery outline and fill -->
+<rect x="462" y="502" width="498" height="18" rx="9" fill="#17191d" stroke="#555960" stroke-width="1.3"/>
+<rect x="465" y="505" width="383" height="12" rx="6" fill="url(#battery)" filter="url(#glow)"/>
+<path d="M847 508h10" stroke="#fff0ba" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+<rect x="964" y="507" width="5" height="8" rx="2" fill="#85878c"/>
+<!-- shine glint -->
+<path d="M479 507h78" stroke="#fff4d3" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
+<!-- details -->
+<text x="437" y="610" fill="#ffb526" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">DEVICE INFO</text>
+<rect x="437" y="628" width="271" height="72" rx="13" fill="#22252a" stroke="#393c43"/>
+<text x="456" y="655" fill="#999da5" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">CONNECTION</text>
+<text x="456" y="682" fill="#f1eee8" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600">2.4 GHz · Wireless</text>
+<rect x="725" y="628" width="278" height="72" rx="13" fill="#22252a" stroke="#393c43"/>
+<text x="744" y="655" fill="#999da5" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">INPUT PROFILE</text>
+<text x="744" y="682" fill="#f1eee8" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600">XInput · Standard layout</text>
+<!-- caveat -->
+<circle cx="445" cy="733" r="7" fill="none" stroke="#84878f" stroke-width="1.4"/>
+<text x="442.5" y="737" fill="#9ea1a7" font-family="Segoe UI,Arial,sans-serif" font-size="10" font-weight="700">i</text>
+<text x="460" y="738" fill="#9699a1" font-family="Segoe UI,Arial,sans-serif" font-size="13">Battery readings are provided by Windows and may not be available for every controller.</text>
+<!-- footer action -->
+<rect x="437" y="757" width="566" height="1" fill="#41444a"/>
+<rect x="437" y="773" width="566" height="1" fill="#41444a" opacity=".5"/>
+<text x="437" y="785" fill="#c2c3c8" font-family="Segoe UI,Arial,sans-serif" font-size="14">A / B  ·  Close</text>
+<rect x="810" y="749" width="193" height="47" rx="12" fill="#55411d" stroke="#f5b31d" stroke-width="2.5"/>
+<rect x="815" y="754" width="183" height="37" rx="8" fill="#40351f" stroke="#806328"/>
+<text x="906" y="779" text-anchor="middle" fill="#fff7e8" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">Close</text>
+</svg>

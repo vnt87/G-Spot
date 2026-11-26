@@ -363,6 +363,87 @@ fn canonical_language(value: &str) -> String {
     }
 }
 
+fn battery_percentage(remaining: Option<u64>, full: Option<u64>) -> Option<u8> {
+    let (Some(remaining), Some(full)) = (remaining, full) else {
+        return None;
+    };
+    if full == 0 {
+        return None;
+    }
+    let full = u128::from(full);
+    let remaining = u128::from(remaining.min(full as u64));
+    Some(((remaining * 100 + full / 2) / full) as u8)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeControllerDetails {
+    display_name: String,
+    vendor_id: u16,
+    product_id: u16,
+    is_wireless: Option<bool>,
+    battery_percent: Option<u8>,
+    charging: Option<bool>,
+}
+
+#[tauri::command]
+fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
+    use windows::Devices::Power::BatteryReport;
+    use windows::Gaming::Input::RawGameController;
+    use windows::System::Power::BatteryStatus;
+
+    fn read_battery(report: BatteryReport) -> (Option<u8>, Option<bool>) {
+        let remaining = report
+            .RemainingCapacityInMilliwattHours()
+            .ok()
+            .and_then(|value| value.Value().ok())
+            .and_then(|value| u64::try_from(value).ok());
+        let full = report
+            .FullChargeCapacityInMilliwattHours()
+            .ok()
+            .and_then(|value| value.Value().ok())
+            .and_then(|value| u64::try_from(value).ok());
+        let charging = report
+            .Status()
+            .ok()
+            .map(|status| status == BatteryStatus::Charging);
+        (battery_percentage(remaining, full), charging)
+    }
+
+    let Ok(controllers) = RawGameController::RawGameControllers() else {
+        return Ok(Vec::new());
+    };
+    let Ok(count) = controllers.Size() else {
+        return Ok(Vec::new());
+    };
+
+    let mut details = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let Ok(controller) = controllers.GetAt(index) else {
+            continue;
+        };
+        let display_name = controller
+            .DisplayName()
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        let battery = controller
+            .TryGetBatteryReport()
+            .ok()
+            .map(read_battery)
+            .unwrap_or((None, None));
+        details.push(NativeControllerDetails {
+            display_name,
+            vendor_id: controller.HardwareVendorId().unwrap_or_default(),
+            product_id: controller.HardwareProductId().unwrap_or_default(),
+            is_wireless: controller.IsWireless().ok(),
+            battery_percent: battery.0,
+            charging: battery.1,
+        });
+    }
+
+    Ok(details)
+}
+
 const SCAN_ACCENTS: [&str; 6] = [
     "#E25B45", "#2F8F86", "#E0A045", "#7B86E6", "#D4532C", "#C6B49A",
 ];
@@ -3041,6 +3122,7 @@ pub fn run() {
             scan_installed_games,
             remember_game,
             launch_game,
+            controller_system_details,
             uninstall_plan,
             uninstall_game,
             remove_game,
@@ -3927,5 +4009,19 @@ mod tests {
         assert_eq!(state.language, "en");
         assert_eq!(super::canonical_language("vi"), "vi");
         assert_eq!(super::canonical_language("unknown"), "en");
+    }
+
+    #[test]
+    fn battery_percentage_rounds_capacity_ratio_and_caps_at_full() {
+        assert_eq!(super::battery_percentage(Some(78), Some(100)), Some(78));
+        assert_eq!(super::battery_percentage(Some(3), Some(8)), Some(38));
+        assert_eq!(super::battery_percentage(Some(110), Some(100)), Some(100));
+    }
+
+    #[test]
+    fn battery_percentage_is_unavailable_without_valid_full_capacity() {
+        assert_eq!(super::battery_percentage(None, Some(100)), None);
+        assert_eq!(super::battery_percentage(Some(50), None), None);
+        assert_eq!(super::battery_percentage(Some(50), Some(0)), None);
     }
 }

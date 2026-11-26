@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { accents, sampleGames } from "./sampleLibrary";
+import { loadControllerSystemDetails, type NativeControllerDetails } from "./controllerDetails";
 import type {
   ArtSearch,
   Game,
@@ -50,6 +51,12 @@ export function asControllerScheme(value: string | null | undefined): Controller
 
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function readControllerSystemDetails(): Promise<NativeControllerDetails[]> {
+  return loadControllerSystemDetails(isDesktop(), () =>
+    invoke<NativeControllerDetails[]>("controller_system_details"),
+  );
 }
 
 export function titleFromPath(path: string): string {
