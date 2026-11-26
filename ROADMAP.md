@@ -87,7 +87,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 | --- | --- | --- | --- |
 | Controller-first game editor: title, developer, blurb, accent, program path | Feature | P0 | L |
 | Delete a game with confirmation and sensible focus recovery | Feature | P0 | M |
-| Reorder games and persist custom order | Feature | P0 | M |
+| Reorder games and persist custom order (implemented) | Feature | P0 | M |
 | Replace/relink a program from the editor | Feature | P0 | S |
 | Inline validation and actionable save errors | UX | P1 | M |
 | Atomic library writes with backup and recovery | Tech | P0 | M |
@@ -99,7 +99,6 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 ### Design questions
 
 - Is editing a modal, a dedicated screen, or an expanded card? It must be fully operable with a controller and not fight the shelf navigation.
-- How is reordering invoked? A dedicated "Move" mode is easier to explain than a hidden chord.
 - Does deleting a game also delete its artwork later? Decide before artwork ships.
 - Should Add offer manual creation in addition to picking a program?
 
