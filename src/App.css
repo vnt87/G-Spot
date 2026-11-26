@@ -933,6 +933,43 @@ kbd {
   .reorder-gap[data-active="true"] {
     transform: none;
   }
+
+  html[data-motion="always"] .card {
+    transition:
+      transform 420ms var(--ease),
+      translate 420ms var(--ease),
+      rotate 420ms var(--ease),
+      opacity 420ms var(--ease),
+      box-shadow 420ms var(--ease);
+  }
+
+  html[data-motion="always"] .track.is-settled {
+    transition: transform 680ms var(--ease);
+  }
+
+  html[data-motion="always"] .card.is-shuffle-in-next {
+    animation: card-shuffle-in-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  }
+
+  html[data-motion="always"] .card.is-shuffle-out-next {
+    animation: card-shuffle-out-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  }
+
+  html[data-motion="always"] .card.is-shuffle-in-previous {
+    animation: card-shuffle-in-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  }
+
+  html[data-motion="always"] .card.is-shuffle-out-previous {
+    animation: card-shuffle-out-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  }
+
+  html[data-motion="always"] .card.reorder-lifted.is-raising {
+    animation: reorder-raise 460ms var(--ease) both;
+  }
+
+  html[data-motion="always"] .card.reorder-lifted.is-dropping {
+    animation: reorder-drop 420ms var(--ease) both;
+  }
 }
 
 .shell.is-settings .hero {

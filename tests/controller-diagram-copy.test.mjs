@@ -14,8 +14,8 @@ test("controller diagram has accessible English and Vietnamese descriptions", ()
 });
 
 test("controller scheme settings and gamepad prompts are localized and use chosen labels", () => {
-  assert.equal(translate("en", "settingCount"), "Ten settings");
-  assert.equal(translate("vi", "settingCount"), "Mười cài đặt");
+  assert.equal(translate("en", "settingCount"), "Eleven settings");
+  assert.equal(translate("vi", "settingCount"), "Mười một cài đặt");
   assert.match(translate("en", "controllerLabelScheme"), /Controller labels/);
   assert.match(translate("vi", "controllerLabelScheme"), /Nhãn nút tay cầm/);
   assert.match(

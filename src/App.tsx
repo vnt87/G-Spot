@@ -44,6 +44,7 @@ import {
   saveShelf,
   saveHideCoverLabels,
   saveKeepDisplayAwake,
+  saveAlwaysAnimate,
   saveControllerScheme,
   saveLanguage,
   saveSteamGridDbKey,
@@ -195,6 +196,7 @@ export default function App() {
   const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(readAudioPreferences);
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
+  const [alwaysAnimate, setAlwaysAnimate] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
@@ -545,6 +547,9 @@ export default function App() {
         setTheme(shelf.theme);
         setHideCoverLabels(shelf.hideCoverLabels);
         setKeepDisplayAwake(shelf.keepDisplayAwake);
+        setAlwaysAnimate(shelf.alwaysAnimate);
+        if (shelf.alwaysAnimate) document.documentElement.dataset.motion = "always";
+        else delete document.documentElement.dataset.motion;
         setControllerScheme(shelf.controllerScheme);
         languageRef.current = shelf.language;
         setLanguage(shelf.language);
@@ -763,6 +768,22 @@ export default function App() {
     [showToast],
   );
 
+  const applyAlwaysAnimate = useCallback(
+    (always: boolean) => {
+      const previous = alwaysAnimate;
+      setAlwaysAnimate(always);
+      if (always) document.documentElement.dataset.motion = "always";
+      else delete document.documentElement.dataset.motion;
+      void saveAlwaysAnimate(always).catch((error: unknown) => {
+        setAlwaysAnimate(previous);
+        if (previous) document.documentElement.dataset.motion = "always";
+        else delete document.documentElement.dataset.motion;
+        showToast(messageFor(error));
+      });
+    },
+    [alwaysAnimate, showToast],
+  );
+
   const applyControllerScheme = useCallback(
     (next: ControllerScheme) => {
       const previous = controllerSchemeRef.current;
@@ -859,8 +880,10 @@ export default function App() {
                       : row === 8
                         ? "scan-launchers"
                         : row === 9
-                          ? "keep-display-awake"
-                          : "settings-done";
+                          ? "always-animate"
+                          : row === 10
+                            ? "keep-display-awake"
+                            : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1263,7 +1286,7 @@ export default function App() {
           focusSettingsRow(
             event.key === "ArrowUp"
               ? Math.max(0, rowRef.current - 1)
-              : Math.min(10, rowRef.current + 1),
+              : Math.min(11, rowRef.current + 1),
           );
         }
         return;
@@ -1288,7 +1311,7 @@ export default function App() {
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(10, rowRef.current + 1));
+          chooseRow(Math.min(11, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
@@ -1303,7 +1326,8 @@ export default function App() {
             if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
             else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
           } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
-          else if (rowRef.current === 9) document.getElementById("keep-display-awake")?.click();
+          else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
+          else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1487,7 +1511,7 @@ export default function App() {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(10, rowRef.current + 1));
+            focusSettingsRow(Math.min(11, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
@@ -1504,7 +1528,8 @@ export default function App() {
               if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
               else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
             } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
-            else if (rowRef.current === 9) document.getElementById("keep-display-awake")?.click();
+            else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
+            else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
             else closeSettings();
           }
         } else {
@@ -1682,6 +1707,7 @@ export default function App() {
             controllerScheme={controllerScheme}
             hideCoverLabels={hideCoverLabels}
             keepDisplayAwake={keepDisplayAwake}
+            alwaysAnimate={alwaysAnimate}
             audioPreferences={audioPreferences}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
@@ -1690,6 +1716,7 @@ export default function App() {
             onControllerScheme={applyControllerScheme}
             onHideCoverLabels={applyHideCoverLabels}
             onKeepDisplayAwake={applyKeepDisplayAwake}
+            onAlwaysAnimate={applyAlwaysAnimate}
             onBgmEnabled={(enabled) =>
               applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }))
             }

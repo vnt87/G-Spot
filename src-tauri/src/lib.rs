@@ -56,6 +56,8 @@ struct StateFile {
     hide_cover_labels: bool,
     #[serde(default)]
     keep_display_awake: bool,
+    #[serde(default)]
+    always_animate: bool,
     #[serde(default = "default_controller_scheme")]
     controller_scheme: String,
     #[serde(default = "default_language")]
@@ -138,6 +140,7 @@ impl Default for StateFile {
             steamgriddb_key: None,
             hide_cover_labels: false,
             keep_display_awake: false,
+            always_animate: false,
             controller_scheme: default_controller_scheme(),
             language: default_language(),
         }
@@ -841,6 +844,7 @@ struct ShelfView {
     theme: String,
     hide_cover_labels: bool,
     keep_display_awake: bool,
+    always_animate: bool,
     controller_scheme: String,
     language: String,
 }
@@ -1610,6 +1614,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         theme: state.theme,
         hide_cover_labels: state.hide_cover_labels,
         keep_display_awake: state.keep_display_awake,
+        always_animate: state.always_animate,
         controller_scheme: canonical_controller_scheme(&state.controller_scheme),
         language: state.language,
     })
@@ -1690,6 +1695,16 @@ fn set_keep_display_awake(app: AppHandle, keep: bool) -> Result<(), String> {
         });
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_always_animate(app: AppHandle, always_animate: bool) -> Result<(), String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.always_animate = always_animate;
+        write_json(&state_path, &state)
+    })
 }
 
 #[tauri::command]
@@ -2625,6 +2640,7 @@ pub fn run() {
             set_theme,
             set_hide_cover_labels,
             set_keep_display_awake,
+            set_always_animate,
             set_controller_scheme,
             set_language,
             steamgriddb_status,
@@ -3135,6 +3151,23 @@ mod tests {
         )
         .unwrap();
         assert!(state.keep_display_awake);
+    }
+
+    #[test]
+    fn state_file_defaults_always_animate_to_false() {
+        let state: StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
+        let serialized = serde_json::to_value(state).unwrap();
+        assert_eq!(serialized["always_animate"], false);
+    }
+
+    #[test]
+    fn state_file_preserves_always_animate() {
+        let state: StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night","always_animate":true}"#)
+                .unwrap();
+        let serialized = serde_json::to_value(state).unwrap();
+        assert_eq!(serialized["always_animate"], true);
     }
 
     #[test]

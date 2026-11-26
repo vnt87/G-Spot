@@ -52,7 +52,7 @@ data/
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
 - `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
-- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, and cover-label visibility preference, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, and local display preferences, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
 - `ready` is computed backend-side: safe `steam://` URL, or an existing file with an `.exe`/`.lnk` extension. Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
@@ -75,6 +75,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `uninstall_game` | `{ gameId: string }` | `UninstallOutcome` |
 | `set_theme` | `{ theme: "night" \| "skeu" \| "famicom" }` | `void` |
 | `set_hide_cover_labels` | `{ hide: boolean }` | `void` |
+| `set_always_animate` | `{ alwaysAnimate: boolean }` | `void` |
 | `set_language` | `{ language: "en" \| "vi" }` | `void` |
 | `steamgriddb_status` | — | `boolean` |
 | `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |

@@ -19,6 +19,7 @@ let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
 let previewHideCoverLabels = false;
 let previewKeepDisplayAwake = false;
+let previewAlwaysAnimate = false;
 let previewControllerScheme: ControllerScheme = "playstation";
 let previewLanguage: Language = "en";
 
@@ -53,6 +54,7 @@ export async function loadShelf(): Promise<Shelf> {
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
       keepDisplayAwake: previewKeepDisplayAwake,
+      alwaysAnimate: previewAlwaysAnimate,
       controllerScheme: previewControllerScheme,
       language: previewLanguage,
     };
@@ -83,6 +85,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
       keepDisplayAwake: previewKeepDisplayAwake,
+      alwaysAnimate: previewAlwaysAnimate,
       controllerScheme: previewControllerScheme,
       language: previewLanguage,
     };
@@ -123,6 +126,14 @@ export async function saveKeepDisplayAwake(keep: boolean): Promise<void> {
     return;
   }
   await invoke("set_keep_display_awake", { keep });
+}
+
+export async function saveAlwaysAnimate(alwaysAnimate: boolean): Promise<void> {
+  if (!isDesktop()) {
+    previewAlwaysAnimate = alwaysAnimate;
+    return;
+  }
+  await invoke("set_always_animate", { alwaysAnimate });
 }
 
 export async function saveControllerScheme(scheme: ControllerScheme): Promise<void> {

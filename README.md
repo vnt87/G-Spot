@@ -48,6 +48,7 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **Theme audio** — each theme has its own background track and game-switch sound. Toggle BGM and SFX independently, and select one or more BGM tracks in Settings.
 - **Keep the display awake** — optionally prevent display idle while G-Spot is visible without preventing system sleep.
+- **Motion preferences** — respect the system reduced-motion setting by default, with an optional override for card transitions and shelf rearrangement.
 - **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.

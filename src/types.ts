@@ -23,6 +23,7 @@ export type Shelf = {
   theme: ThemeName;
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
+  alwaysAnimate: boolean;
   controllerScheme: ControllerScheme;
   language: Language;
 };

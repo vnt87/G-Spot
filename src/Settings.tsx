@@ -10,6 +10,7 @@ type SettingsProps = {
   controllerScheme: ControllerScheme;
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
+  alwaysAnimate: boolean;
   audioPreferences: AudioPreferences;
   row: number;
   sgdbConfigured: boolean;
@@ -18,6 +19,7 @@ type SettingsProps = {
   onControllerScheme: (scheme: ControllerScheme) => void;
   onHideCoverLabels: (hide: boolean) => void;
   onKeepDisplayAwake: (keep: boolean) => void;
+  onAlwaysAnimate: (alwaysAnimate: boolean) => void;
   onBgmEnabled: (enabled: boolean) => void;
   onSfxEnabled: (enabled: boolean) => void;
   onToggleBgmTrack: (trackId: string) => void;
@@ -40,6 +42,7 @@ export default function Settings({
   controllerScheme,
   hideCoverLabels,
   keepDisplayAwake,
+  alwaysAnimate,
   audioPreferences,
   row,
   sgdbConfigured,
@@ -48,6 +51,7 @@ export default function Settings({
   onControllerScheme,
   onHideCoverLabels,
   onKeepDisplayAwake,
+  onAlwaysAnimate,
   onBgmEnabled,
   onSfxEnabled,
   onToggleBgmTrack,
@@ -125,7 +129,7 @@ export default function Settings({
           </p>
         </div>
         <span className="settings-count" aria-label={t("settingCount")}>
-          10
+          11
         </span>
       </header>
 
@@ -518,12 +522,46 @@ export default function Settings({
 
         <section
           className={row === 9 ? "setting is-focused" : "setting"}
+          aria-labelledby="always-animate-title"
+          aria-describedby="always-animate-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">10</span>
+            <div>
+              <h2 id="always-animate-title">{t("alwaysAnimate")}</h2>
+              <p id="always-animate-description">{t("alwaysAnimateDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="always-animate"
+              type="button"
+              className={alwaysAnimate ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={alwaysAnimate}
+              aria-labelledby="always-animate-title"
+              aria-describedby="always-animate-description"
+              onFocus={() => onRow(9)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(9);
+                onAlwaysAnimate(!alwaysAnimate);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{alwaysAnimate ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>
+
+        <section
+          className={row === 10 ? "setting is-focused" : "setting"}
           aria-labelledby="display-awake-title"
           aria-describedby="display-awake-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              10
+              11
             </span>
             <div>
               <h2 id="display-awake-title">{t("displayAwake")}</h2>
@@ -539,10 +577,10 @@ export default function Settings({
               aria-checked={keepDisplayAwake}
               aria-labelledby="display-awake-title"
               aria-describedby="display-awake-description"
-              onFocus={() => onRow(9)}
+              onFocus={() => onRow(10)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(9);
+                onRow(10);
                 onKeepDisplayAwake(!keepDisplayAwake);
               }}
             >
@@ -558,8 +596,8 @@ export default function Settings({
         <button
           id="settings-done"
           type="button"
-          className={row === 10 ? "setting-done is-focused" : "setting-done"}
-          onFocus={() => onRow(10)}
+          className={row === 11 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(11)}
           onClick={(event) => {
             event.stopPropagation();
             onClose();
