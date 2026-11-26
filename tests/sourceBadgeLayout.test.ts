@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+const cssSource = readFileSync(new URL("../src/App.css", import.meta.url), "utf8");
 
 test("source logo shares the hero status row and is not overlaid on game cards", () => {
   const heroStatusRow = appSource.indexOf('className="hero-status-row"');
@@ -22,9 +23,24 @@ test("source logo shares the hero status row and is not overlaid on game cards",
     "Steam should use a compact vector mark rather than the square badge",
   );
   assert.match(
-    readFileSync(new URL("../src/App.css", import.meta.url), "utf8"),
-    /\.hero-source-mark img\s*\{[^}]*filter:[^}]*\}/s,
-    "source marks should be recolored to match the status text",
+    cssSource,
+    /\.hero-source-mark\s*\{[^}]*height:\s*1\.25em;[^}]*font-size:\s*clamp\(18px,\s*1\.35vw,\s*24px\)/s,
+    "source marks should use the status text size and a full-line height",
+  );
+  assert.match(
+    cssSource,
+    /\.hero-source-mark img\s*\{[^}]*height:\s*1\.25em;[^}]*filter:[^}]*\}/s,
+    "source mark artwork should fill the status line and keep its tint",
+  );
+  assert.match(
+    cssSource,
+    /\.hero-status-row\s*\{[^}]*margin-top:\s*0\.85em/s,
+    "the spacing above the status line should belong to the row, not its text child",
+  );
+  assert.match(
+    cssSource,
+    /\.hero-status-row \.status\s*\{[^}]*margin:\s*0/s,
+    "status text and its source mark should align on the same centered line",
   );
   assert.equal(cardSourceBadge, -1, "source logo should not be placed over a card");
 });

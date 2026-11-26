@@ -90,6 +90,8 @@ type ControllerInfo = {
   battery: string;
 };
 
+type ReorderPhase = "raising" | "held" | "dropping";
+
 function controllerInfo(pad: Gamepad, language: Language): ControllerInfo {
   const battery = (pad as Gamepad & { battery?: { level?: number; charging?: boolean } }).battery;
   const level = battery?.level;
@@ -174,6 +176,9 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [index, setIndex] = useState(0);
   const [reorderState, setReorderState] = useState<ReorderState | null>(null);
+  const [reorderPhase, setReorderPhase] = useState<ReorderPhase | null>(null);
+  const [reorderTop, setReorderTop] = useState(0);
+  const [reorderLiftDistance, setReorderLiftDistance] = useState(0);
   const [reorderAnnouncement, setReorderAnnouncement] = useState("");
   const [cardTransition, setCardTransition] = useState<{
     from: number;
@@ -223,10 +228,13 @@ export default function App() {
   const uninstallPreviousFocusRef = useRef<HTMLElement | null>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const heroTitleRef = useRef<HTMLHeadingElement>(null);
   const artChoiceRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const gamesRef = useRef(games);
   const indexRef = useRef(index);
   const reorderRef = useRef(reorderState);
+  const reorderPhaseRef = useRef<ReorderPhase | null>(reorderPhase);
+  const reorderDropCompleteRef = useRef<(() => void) | null>(null);
   const reorderSavingRef = useRef(false);
   const previousCardIndex = useRef(index);
   const cardTransitionTimer = useRef<number | null>(null);
@@ -250,6 +258,7 @@ export default function App() {
   gamesRef.current = games;
   indexRef.current = index;
   reorderRef.current = reorderState;
+  reorderPhaseRef.current = reorderPhase;
   screenRef.current = screen;
   themeRef.current = theme;
   languageRef.current = language;
@@ -311,6 +320,15 @@ export default function App() {
     reorderRef.current = next;
     setReorderState(next);
   }, []);
+  const changeReorderPhase = useCallback((next: ReorderPhase | null) => {
+    reorderPhaseRef.current = next;
+    setReorderPhase(next);
+  }, []);
+  const dropReorder = useCallback((complete: () => void) => {
+    if (!reorderRef.current || reorderPhaseRef.current === "dropping") return;
+    reorderDropCompleteRef.current = complete;
+    changeReorderPhase("dropping");
+  }, [changeReorderPhase]);
   const confirmExit = useCallback(async () => {
     if (!isDesktop()) {
       cancelExit();
@@ -900,13 +918,19 @@ export default function App() {
     const currentGames = gamesRef.current;
     const next = beginReorder(currentGames, indexRef.current);
     if (!next) return;
+    const title = heroTitleRef.current;
+    const selectedCard = trackRef.current?.querySelector<HTMLElement>("[data-active='true']");
+    if (title && selectedCard) {
+      setReorderLiftDistance(Math.max(0, selectedCard.getBoundingClientRect().top - title.getBoundingClientRect().top));
+    }
+    changeReorderPhase("raising");
     setReorder(next);
     setReorderAnnouncement(t("reorderStarted", { title: currentGames[indexRef.current].title }));
-  }, [setReorder, t]);
+  }, [changeReorderPhase, setReorder, t]);
 
   const shiftReorder = useCallback((delta: -1 | 1) => {
     const current = reorderRef.current;
-    if (!current) return;
+    if (!current || reorderPhaseRef.current === "dropping") return;
     const next = moveDropSlot(current, delta, gamesRef.current.length);
     setReorder(next);
     setReorderAnnouncement(t("reorderPosition", {
@@ -917,34 +941,46 @@ export default function App() {
 
   const cancelReorder = useCallback(() => {
     if (!reorderRef.current) return;
-    setReorder(null);
     setReorderAnnouncement(t("reorderCancelled"));
-  }, [setReorder, t]);
+    dropReorder(() => {
+      setReorder(null);
+      changeReorderPhase(null);
+    });
+  }, [changeReorderPhase, dropReorder, setReorder, t]);
 
   const commitReorder = useCallback(async () => {
     const current = reorderRef.current;
-    if (!current || reorderSavingRef.current) return;
+    if (!current || reorderSavingRef.current || reorderPhaseRef.current === "dropping") return;
     const reordered = insertGameAt(gamesRef.current, current.originalIndex, current.dropSlot);
     if (reordered.every((game, gameIndex) => game.id === gamesRef.current[gameIndex]?.id)) {
-      setReorder(null);
       setReorderAnnouncement(t("reorderUnchanged"));
+      dropReorder(() => {
+        setReorder(null);
+        changeReorderPhase(null);
+      });
       return;
     }
     reorderSavingRef.current = true;
     setReorderAnnouncement(t("reorderSaving"));
     try {
       const shelf = await saveShelf(reordered.map(toDraft));
-      applyShelf(shelf.games, current.gameId);
-      setReorder(null);
-      setReorderAnnouncement(t("reorderSaved"));
+      dropReorder(() => {
+        applyShelf(shelf.games, current.gameId);
+        setReorder(null);
+        changeReorderPhase(null);
+        setReorderAnnouncement(t("reorderSaved"));
+      });
     } catch (error: unknown) {
-      setReorder(null);
       showToast(messageFor(error));
       setReorderAnnouncement(t("reorderSaveFailed"));
+      dropReorder(() => {
+        setReorder(null);
+        changeReorderPhase(null);
+      });
     } finally {
       reorderSavingRef.current = false;
     }
-  }, [applyShelf, setReorder, showToast, t]);
+  }, [applyShelf, changeReorderPhase, dropReorder, setReorder, showToast, t]);
 
   const activate = useCallback(async () => {
     const currentGames = gamesRef.current;
@@ -1529,15 +1565,22 @@ export default function App() {
 
     const place = () => {
       const card = track.querySelector<HTMLElement>("[data-active='true']");
-      if (!card) return;
-      const delta = shelf.clientWidth / 2 - (card.offsetLeft + card.offsetWidth / 2);
-      track.style.transform = `translate3d(${delta}px, 0, 0)`;
+      if (card) {
+        const delta = shelf.clientWidth / 2 - (card.offsetLeft + card.offsetWidth / 2);
+        track.style.transform = `translate3d(${delta}px, 0, 0)`;
+      }
+      const title = heroTitleRef.current;
+      if (title) {
+        const top = title.getBoundingClientRect().top - shelf.getBoundingClientRect().top;
+        setReorderTop((current) => current === top ? current : top);
+      }
     };
 
     place();
     const frame = window.requestAnimationFrame(() => track.classList.add("is-settled"));
     const observer = new ResizeObserver(place);
     observer.observe(shelf);
+    if (heroTitleRef.current) observer.observe(heroTitleRef.current);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
@@ -1678,7 +1721,7 @@ export default function App() {
           loaded && (
             <div className="hero-copy" key={selected?.id ?? "add"}>
               {(selected?.developer || adding) && <p className="eyebrow">{selected?.developer || t("shelf")}</p>}
-              <h1 style={{ "--title-length": title.length } as CSSProperties}>{title}</h1>
+              <h1 ref={heroTitleRef} style={{ "--title-length": title.length } as CSSProperties}>{title}</h1>
               {(selected?.blurb || adding) && (
                 <p className="blurb">
                   {selected?.blurb || t("addBlurb")}
@@ -1708,11 +1751,32 @@ export default function App() {
       </section>
 
       <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen}>
-        {liftedGame && reorderState && (
+        {liftedGame && reorderState && reorderPhase && (
           <article
-            className="card reorder-lifted"
+            className={`card reorder-lifted is-${reorderPhase}`}
             aria-hidden="true"
-            style={{ "--accent": liftedGame.accent, "--ink": inkFor(liftedGame.accent) } as CSSProperties}
+            style={{
+              "--accent": liftedGame.accent,
+              "--ink": inkFor(liftedGame.accent),
+              "--reorder-top": `${reorderTop}px`,
+              "--reorder-lift-distance": `${reorderLiftDistance}px`,
+            } as CSSProperties}
+            onAnimationEnd={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (
+                reorderPhase === "raising" &&
+                (event.animationName === "reorder-raise" || event.animationName === "reorder-fade-in")
+              ) {
+                changeReorderPhase("held");
+              } else if (
+                reorderPhase === "dropping" &&
+                (event.animationName === "reorder-drop" || event.animationName === "reorder-fade-out")
+              ) {
+                const complete = reorderDropCompleteRef.current;
+                reorderDropCompleteRef.current = null;
+                complete?.();
+              }
+            }}
           >
             <span className="card-index">{String(reorderState.originalIndex + 1).padStart(2, "0")}</span>
             {!liftedGame.ready && <span className="card-pill">{t("link")}</span>}

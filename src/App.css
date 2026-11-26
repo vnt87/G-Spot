@@ -316,6 +316,7 @@ a {
   margin: 0.85em 0 0;
   color: var(--quiet);
   font-size: clamp(18px, 1.35vw, 24px);
+  line-height: 1.25;
   letter-spacing: 0.04em;
 }
 
@@ -324,10 +325,11 @@ a {
   align-items: center;
   gap: 0.65em;
   width: fit-content;
+  margin-top: 0.85em;
 }
 
 .hero-status-row .status {
-  margin-bottom: 0;
+  margin: 0;
 }
 
 .credit {
@@ -410,7 +412,7 @@ a {
 
 .card.reorder-lifted {
   position: absolute;
-  top: -32px;
+  top: var(--reorder-top);
   left: 50%;
   z-index: 4;
   pointer-events: none;
@@ -420,6 +422,14 @@ a {
   box-shadow:
     0 0 0 3px var(--signal),
     0 28px 52px rgba(0, 0, 0, 0.48);
+}
+
+.card.reorder-lifted.is-raising {
+  animation: reorder-raise 460ms var(--ease) both;
+}
+
+.card.reorder-lifted.is-dropping {
+  animation: reorder-drop 420ms var(--ease) both;
 }
 
 .reorder-gap {
@@ -497,14 +507,15 @@ a {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  height: 1.1em;
+  height: 1.25em;
+  font-size: clamp(18px, 1.35vw, 24px);
 }
 
 .hero-source-mark img {
   display: block;
   width: auto;
   max-width: 4.5em;
-  height: 1em;
+  height: 1.25em;
   object-fit: contain;
   filter: brightness(0) saturate(100%) invert(69%) sepia(5%) saturate(280%) hue-rotate(356deg) brightness(90%) contrast(88%);
 }
@@ -851,6 +862,34 @@ kbd {
   to { opacity: 1; }
 }
 
+@keyframes reorder-raise {
+  from {
+    transform: translateX(-50%) translateY(var(--reorder-lift-distance, 0px));
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes reorder-drop {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(-50%) translateY(var(--reorder-lift-distance, 0px));
+  }
+}
+
+@keyframes reorder-fade-in {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@keyframes reorder-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .led,
   .hero-copy,
@@ -881,6 +920,14 @@ kbd {
   .preference-toggle-indicator::after,
   .card.has-art .card-copy {
     transition: none;
+  }
+
+  .card.reorder-lifted.is-raising {
+    animation: reorder-fade-in 120ms ease-out both;
+  }
+
+  .card.reorder-lifted.is-dropping {
+    animation: reorder-fade-out 120ms ease-in both;
   }
 
   .reorder-gap[data-active="true"] {
@@ -2342,13 +2389,6 @@ html[data-theme="famicom"] .theme-option.is-on .theme-option-detail {
 
 html[data-theme="famicom"] .theme-option.is-on .theme-check {
   color: #ffc880;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html[data-theme="skeu"] .card.reorder-lifted,
-  html[data-theme="famicom"] .card.reorder-lifted {
-    transform: translateX(-50%);
-  }
 }
 
 html[data-theme="famicom"] .hints {
