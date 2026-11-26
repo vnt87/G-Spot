@@ -72,10 +72,10 @@ Expected: strict TypeScript check and Vite build pass.
 
 Browser preview (1082×764): the status row and mark share a baseline; the lifted card measured 194×290 px (same as the other cards), with all bounds visible. The rest of the interface dimmed while the shelf and drop gap stayed bright. Browser console had no errors after reload.
 
-- [ ] **Step 6: Build and deploy**
+- [x] **Step 6: Build and deploy**
 
-Confirm G-Spot is closed. Run `npm run desktop:build`.
-Expected: release build succeeds and deploys to `%LOCALAPPDATA%\G-Spot\g-spot.exe`.
+Confirmed G-Spot was closed and ran `npm run desktop:build`.
+Result: release build succeeded and deployed to `%LOCALAPPDATA%\G-Spot\g-spot.exe`. SHA-256: `DD283BED08424EC5E4D661F457C67B799C1790463C08273B42310D7CF1262A91`.
 
 ### Final verification
 
@@ -84,4 +84,4 @@ Expected: release build succeeds and deploys to `%LOCALAPPDATA%\G-Spot\g-spot.ex
 - [x] `npm run build` passes.
 - [x] `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` passes.
 - [x] `cargo test --manifest-path src-tauri/Cargo.toml` passes.
-- [ ] `npm run desktop:build` deploys the verified executable.
+- [x] `npm run desktop:build` deploys the verified executable.
