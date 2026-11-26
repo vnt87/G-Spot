@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   associateNativeController,
   batteryStatusForLevel,
+  nativeTelemetryIsTrustworthyFor,
   loadControllerSystemDetails,
   type BrowserControllerIdentity,
   type NativeControllerDetails,
@@ -67,6 +68,20 @@ test("missing native details do not fabricate an association", () => {
   const controller = browser(0, "Xbox 360 Controller (XInput STANDARD GAMEPAD)");
 
   assert.equal(associateNativeController(controller, [controller], []), null);
+});
+
+test("8BitDo XInput battery and transport telemetry are not treated as trustworthy", () => {
+  const controller = browser(0, "Xbox 360 Controller (XInput STANDARD GAMEPAD)");
+  const adapterDetails = native(0x2dc8, 0x3106);
+
+  assert.equal(nativeTelemetryIsTrustworthyFor(controller, adapterDetails), false);
+});
+
+test("native telemetry remains available for a directly identified controller", () => {
+  const controller = browser(0, "Controller (Vendor: 2dc8 Product: 3106)");
+  const details = native(0x2dc8, 0x3106);
+
+  assert.equal(nativeTelemetryIsTrustworthyFor(controller, details), true);
 });
 
 test("battery status uses red, yellow, and green thresholds", () => {

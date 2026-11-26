@@ -22,6 +22,16 @@ export async function loadControllerSystemDetails(
   return invoke();
 }
 
+export function nativeTelemetryIsTrustworthyFor(
+  controller: BrowserControllerIdentity,
+  native: NativeControllerDetails,
+): boolean {
+  const isXInputAlias = /xinput|xbox 360 controller/i.test(controller.id);
+  const isEightBitDoUltimateC = native.vendorId === 0x2dc8 && native.productId === 0x3106;
+
+  return !(isXInputAlias && isEightBitDoUltimateC);
+}
+
 type HardwareIds = {
   vendorId: number;
   productId: number;
