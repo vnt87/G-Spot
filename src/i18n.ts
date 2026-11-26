@@ -7,6 +7,12 @@ const en = {
   openSettings: "Open settings",
   closeSettings: "Close settings",
   settings: "Settings",
+  settingsDisplay: "Display",
+  settingsAudio: "Audio",
+  settingsControlsTab: "Controls",
+  settingsLibrary: "Library",
+  settingsGeneral: "General",
+  switchTab: "Switch tab",
   shelf: "Shelf",
   addGame: "Add a game",
   newGame: "New game",
@@ -186,6 +192,12 @@ const en = {
 export type TranslationKey = keyof typeof en;
 
 const vi: Record<TranslationKey, string> = {
+  settingsDisplay: "Hiển thị",
+  settingsAudio: "Âm thanh",
+  settingsControlsTab: "Điều khiển",
+  settingsLibrary: "Thư viện",
+  settingsGeneral: "Chung",
+  switchTab: "Chuyển thẻ",
   browserPreview: "Bản xem trước trên trình duyệt",
   keyboardMode: "Chế độ bàn phím",
   controllerMode: "Chế độ tay cầm",

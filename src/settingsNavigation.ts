@@ -1,0 +1,20 @@
+export const SETTINGS_TABS = [
+  { id: "display", rows: [0, 4, 9, 10] },
+  { id: "audio", rows: [5, 6, 7] },
+  { id: "controls", rows: [2] },
+  { id: "library", rows: [3, 8] },
+  { id: "general", rows: [1] },
+] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+
+export function moveSettingsTab(tab: SettingsTab, delta: number): SettingsTab {
+  const index = SETTINGS_TABS.findIndex((item) => item.id === tab);
+  return SETTINGS_TABS[(index + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length].id;
+}
+
+export function moveSettingsRow(tab: SettingsTab, row: number, delta: number): number {
+  const rows: readonly number[] = SETTINGS_TABS.find((item) => item.id === tab)!.rows;
+  const index = Math.max(0, rows.indexOf(row));
+  return rows[Math.max(0, Math.min(rows.length - 1, index + delta))];
+}

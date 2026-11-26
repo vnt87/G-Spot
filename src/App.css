@@ -266,6 +266,7 @@ a {
 }
 
 .hero {
+  z-index: 2;
   flex: 1;
   display: flex;
   align-items: flex-end;
@@ -345,7 +346,8 @@ a {
   min-width: 0;
   height: calc(clamp(210px, 38vh, 430px) + 64px);
   flex: 0 0 auto;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   padding: 32px 0;
   animation: shelf-in 360ms var(--ease);
 }
@@ -992,6 +994,94 @@ kbd {
 }
 
 .shell.is-settings .shelf {
+  display: none;
+}
+
+.shell.is-settings .top {
+  visibility: hidden;
+}
+
+.shell.is-settings .hints {
+  position: fixed;
+  z-index: 4;
+  left: clamp(28px, 5vw, 96px);
+  bottom: clamp(12px, 2.2vh, 28px);
+}
+
+.shell.is-settings .settings {
+  position: fixed;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: clamp(22px, 4vh, 48px) clamp(28px, 5vw, 96px) clamp(64px, 8vh, 92px);
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.settings-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(4px, 0.8vw, 14px);
+  flex-shrink: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid color-mix(in srgb, var(--paper) 25%, transparent);
+}
+
+.settings-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 54px;
+  padding: 0.65em 1em;
+  border-bottom: 4px solid transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: clamp(16px, 1.2vw, 22px);
+  font-weight: 650;
+}
+
+.settings-tab.is-active {
+  color: var(--paper);
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+}
+
+.settings-tab:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: -4px;
+}
+
+.settings-bumper {
+  align-self: center;
+  padding: 0.2em 0.5em;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-list[data-tab="display"] > :not(:nth-child(1)):not(:nth-child(5)):not(:nth-child(10)):not(:nth-child(11)),
+.settings-list[data-tab="audio"] > :not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)),
+.settings-list[data-tab="controls"] > :not(:nth-child(3)),
+.settings-list[data-tab="library"] > :not(:nth-child(4)):not(:nth-child(9)),
+.settings-list[data-tab="general"] > :not(:nth-child(2)) {
+  display: none;
+}
+
+.settings .settings-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  padding: 5px;
+  overscroll-behavior: contain;
+}
+
+.settings .setting-index {
   display: none;
 }
 

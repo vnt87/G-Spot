@@ -24,7 +24,8 @@ test("Always animate is an accessible eleventh setting and navigation reaches Do
   assert.match(settingsSource, /11\s*</);
   assert.match(settingsSource, /row === 10[\s\S]*?keep-display-awake/);
   assert.match(settingsSource, /row === 11[\s\S]*?setting-done/);
-  assert.match(appSource, /Math\.min\(11, rowRef\.current \+ 1\)/);
+  assert.match(appSource, /moveSettingsFocus\(event\.key === "ArrowUp" \? -1 : 1\)/);
+  assert.match(appSource, /moveSettingsFocus\(1\)/);
   assert.match(appSource, /rowRef\.current === 9\) document\.getElementById\("always-animate"\)\?\.click\(\)/);
   assert.match(appSource, /rowRef\.current === 10\) document\.getElementById\("keep-display-awake"\)\?\.click\(\)/);
 });

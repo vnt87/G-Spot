@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Monitor, Volume2, Gamepad2, Library, Settings2 } from "lucide-react";
+import { SETTINGS_TABS, type SettingsTab } from "./settingsNavigation";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import ControllerDiagram from "./ControllerDiagram";
 import { translate } from "./i18n";
@@ -13,6 +15,8 @@ type SettingsProps = {
   alwaysAnimate: boolean;
   audioPreferences: AudioPreferences;
   row: number;
+  tab: SettingsTab;
+  onTab: (tab: SettingsTab) => void;
   sgdbConfigured: boolean;
   onTheme: (theme: ThemeName) => void;
   onLanguage: (language: Language) => void;
@@ -45,6 +49,8 @@ export default function Settings({
   alwaysAnimate,
   audioPreferences,
   row,
+  tab,
+  onTab,
   sgdbConfigured,
   onTheme,
   onLanguage,
@@ -63,6 +69,8 @@ export default function Settings({
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
+  const icons = [Monitor, Volume2, Gamepad2, Library, Settings2];
+  const tabLabels = ["settingsDisplay", "settingsAudio", "settingsControlsTab", "settingsLibrary", "settingsGeneral"] as const;
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -128,12 +136,25 @@ export default function Settings({
             {t("settingsIntro")}
           </p>
         </div>
-        <span className="settings-count" aria-label={t("settingCount")}>
-          11
-        </span>
       </header>
 
-      <div className="settings-list">
+      <nav className="settings-tabs" role="tablist" aria-label={t("settings")}>
+        <span className="settings-bumper" aria-hidden="true">LB</span>
+        {SETTINGS_TABS.map((item, index) => {
+          const Icon = icons[index];
+          return (
+            <button key={item.id} id={`settings-tab-${item.id}`} type="button" role="tab"
+              aria-selected={tab === item.id} aria-controls="settings-tab-panel"
+              tabIndex={tab === item.id ? 0 : -1}
+              className={tab === item.id ? "settings-tab is-active" : "settings-tab"}
+              onClick={() => onTab(item.id)}>
+              <Icon size={22} aria-hidden="true" /> <span>{t(tabLabels[index])}</span>
+            </button>
+          );
+        })}
+        <span className="settings-bumper" aria-hidden="true">RB</span>
+      </nav>
+      <div id="settings-tab-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`} className="settings-list" data-tab={tab}>
         <section
           className={row === 0 ? "setting is-focused" : "setting"}
           aria-labelledby="appearance-title"

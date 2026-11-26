@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Settings from "./Settings";
+import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
   playSwitchSfx,
   readAudioPreferences,
@@ -198,6 +199,8 @@ export default function App() {
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("display");
+  const settingsTabRef = useRef<SettingsTab>("display");
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
@@ -725,6 +728,8 @@ export default function App() {
     rowRef.current = 0;
     setScreen("settings");
     setSettingsRow(0);
+    settingsTabRef.current = "display";
+    setSettingsTab("display");
     void steamGridDbStatus()
       .then(setSgdbConfigured)
       .catch(() => {});
@@ -885,6 +890,33 @@ export default function App() {
                             ? "keep-display-awake"
                             : "settings-done";
     document.getElementById(target)?.focus();
+  }, []);
+
+  const selectSettingsTab = useCallback((tab: SettingsTab) => {
+    settingsTabRef.current = tab;
+    setSettingsTab(tab);
+    const row = SETTINGS_TABS.find((item) => item.id === tab)!.rows[0];
+    rowRef.current = row;
+    setSettingsRow(row);
+    requestAnimationFrame(() => focusSettingsRow(row));
+  }, [focusSettingsRow]);
+
+  const stepSettingsTab = useCallback((delta: number) => {
+    selectSettingsTab(moveSettingsTab(settingsTabRef.current, delta));
+  }, [selectSettingsTab]);
+
+  const moveSettingsFocus = useCallback((delta: number) => {
+    focusSettingsRow(moveSettingsRow(settingsTabRef.current, rowRef.current, delta));
+  }, [focusSettingsRow]);
+
+  const moveSettingsControl = useCallback((delta: number) => {
+    const active = document.activeElement as HTMLElement | null;
+    const section = active?.closest(".setting");
+    if (!section) return;
+    const controls = Array.from(section.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"));
+    if (controls.length < 2) return;
+    const index = controls.indexOf(active!);
+    controls[(Math.max(0, index) + delta + controls.length) % controls.length]?.focus();
   }, []);
 
   const saveKey = useCallback(
@@ -1185,9 +1217,6 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
-    const chooseRow = (row: number) => {
-      focusSettingsRow(row);
-    };
     const onKey = (event: KeyboardEvent) => {
       if (shouldToggleBgm({
         key: event.key,
@@ -1272,6 +1301,17 @@ export default function App() {
       }
 
       const target = event.target as HTMLElement | null;
+      if (screenRef.current === "settings" && (event.key === "PageUp" || event.key === "PageDown")) {
+        event.preventDefault();
+        stepSettingsTab(event.key === "PageUp" ? -1 : 1);
+        return;
+      }
+      if (screenRef.current === "settings" && target?.getAttribute("role") === "tab" &&
+          (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        stepSettingsTab(event.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
       if (target === controllerButtonRef.current && (event.key === "Enter" || event.key === " ")) {
         return;
       }
@@ -1283,11 +1323,7 @@ export default function App() {
           (event.key === "ArrowUp" || event.key === "ArrowDown")
         ) {
           event.preventDefault();
-          focusSettingsRow(
-            event.key === "ArrowUp"
-              ? Math.max(0, rowRef.current - 1)
-              : Math.min(11, rowRef.current + 1),
-          );
+          moveSettingsFocus(event.key === "ArrowUp" ? -1 : 1);
         }
         return;
       }
@@ -1306,12 +1342,13 @@ export default function App() {
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
           else if (rowRef.current === 1) nudgeLanguage();
           else if (rowRef.current === 2) nudgeControllerScheme(event.key === "ArrowLeft" ? -1 : 1);
+          else if (rowRef.current === 3 || rowRef.current === 7) moveSettingsControl(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
-          chooseRow(Math.max(0, rowRef.current - 1));
+          moveSettingsFocus(-1);
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(11, rowRef.current + 1));
+          moveSettingsFocus(1);
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
@@ -1382,7 +1419,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1417,6 +1454,7 @@ export default function App() {
     let previousY = false;
     let previousX = false;
     let previousRightBumper = false;
+    let previousLeftBumper = false;
     let wasConnected = false;
     let controllerSignature = "";
 
@@ -1431,6 +1469,7 @@ export default function App() {
         let buttonY = false;
         let buttonX = false;
         let rightBumper = false;
+        let leftBumper = false;
         let start = false;
         let connected = false;
         const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
@@ -1449,6 +1488,7 @@ export default function App() {
           buttonY = buttonY || Boolean(pad.buttons[3]?.pressed);
           buttonX = buttonX || Boolean(pad.buttons[2]?.pressed);
           leftBumperInputs.push({ index: pad.index, leftBumper: Boolean(pad.buttons[4]?.pressed) });
+          leftBumper = leftBumper || Boolean(pad.buttons[4]?.pressed);
           rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
         }
@@ -1461,7 +1501,8 @@ export default function App() {
           controllerSignature = signature;
           setControllers(availableControllers);
         }
-        if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
+        if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
+        else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
         if (controllerDetailsRef.current) {
           held.clear();
           if ((buttonB && !previousB) || (buttonA && !previousA) || !connected) closeControllerDetails();
@@ -1500,18 +1541,23 @@ export default function App() {
           }
         } else if (screenRef.current === "settings") {
           held.clear();
+          if (leftBumper && !previousLeftBumper) stepSettingsTab(-1);
+          else if (rightBumper && !previousRightBumper) stepSettingsTab(1);
           if (buttonX && !previousX) openControllerDetails();
             if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
             if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
             if ((left && !previousLeft || right && !previousRight) && rowRef.current === 1) nudgeLanguage();
-            if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
-              nudgeControllerScheme(left && !previousLeft ? -1 : 1);
-            }
+             if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
+               nudgeControllerScheme(left && !previousLeft ? -1 : 1);
+             }
+          if ((left && !previousLeft || right && !previousRight) && (rowRef.current === 3 || rowRef.current === 7)) {
+            moveSettingsControl(left && !previousLeft ? -1 : 1);
+          }
           if (up && !previousUp) {
-            focusSettingsRow(Math.max(0, rowRef.current - 1));
+            moveSettingsFocus(-1);
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(11, rowRef.current + 1));
+            moveSettingsFocus(1);
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
@@ -1519,7 +1565,11 @@ export default function App() {
             if (rowRef.current === 0) nudgeTheme(1);
             else if (rowRef.current === 1) nudgeLanguage();
             else if (rowRef.current === 2) nudgeControllerScheme(1);
-            else if (rowRef.current === 3) document.getElementById("sgdb-key")?.focus();
+            else if (rowRef.current === 3) {
+              const active = document.activeElement;
+              if (active instanceof HTMLButtonElement && active.closest(".setting-key")) active.click();
+              else document.getElementById("sgdb-key")?.focus();
+            }
             else if (rowRef.current === 4) document.getElementById("hide-cover-labels")?.click();
             else if (rowRef.current === 5) document.getElementById("audio-bgm-toggle")?.click();
             else if (rowRef.current === 6) document.getElementById("audio-sfx-toggle")?.click();
@@ -1559,6 +1609,7 @@ export default function App() {
         previousY = buttonY;
         previousX = buttonX;
         previousRightBumper = rightBumper;
+        previousLeftBumper = leftBumper;
       } else {
         held.clear();
         resetGamepadHolds(gamepadHoldsRef.current);
@@ -1572,6 +1623,7 @@ export default function App() {
         previousY = false;
         previousX = false;
         previousRightBumper = false;
+        previousLeftBumper = false;
       }
       frame = window.requestAnimationFrame(loop);
     };
@@ -1581,7 +1633,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -1710,6 +1762,8 @@ export default function App() {
             alwaysAnimate={alwaysAnimate}
             audioPreferences={audioPreferences}
             row={settingsRow}
+            tab={settingsTab}
+            onTab={selectSettingsTab}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
             onLanguage={applyLanguage}
@@ -1929,6 +1983,10 @@ export default function App() {
           </>
         ) : settingsOpen ? (
           <>
+            <p>
+              <kbd>{controllerConnected ? "LB / RB" : "PgUp / PgDn"}</kbd>
+              <span>{t("switchTab")}</span>
+            </p>
             <p>
               <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
               <span>{t("choose")}</span>
