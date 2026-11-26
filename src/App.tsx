@@ -2003,17 +2003,13 @@ export default function App() {
         ) : (
           <>
             <p>
-              <kbd>{controllerConnected ? "D-pad / stick" : "← →"}</kbd>
-              <span>{t("move")}</span>
-            </p>
-            <p>
               {controllerConnected ? <GamepadButtonHint index={0} scheme={controllerScheme} /> : <kbd>Enter</kbd>}
               <span>{actionLabel}</span>
             </p>
             {selected && (
               <p>
                 {controllerConnected ? <GamepadButtonHint index={3} scheme={controllerScheme} /> : <kbd>C</kbd>}
-                <span>{t("coverArt")}</span>
+                <span>{t("cover")}</span>
               </p>
             )}
             {selected && (
@@ -2038,18 +2034,12 @@ export default function App() {
         )}
         <p className="hint-quiet">
           <kbd>{controllerConnected ? t("holdLbForMute") : "M"}</kbd>
-          <span>{t(audioPreferences.bgmEnabled ? "muteBgm" : "unmuteBgm")}</span>
+          <span>{t(audioPreferences.bgmEnabled ? "muteBgmHint" : "unmuteBgmHint")}</span>
         </p>
         {controllerConnected && (
           <p>
             <GamepadButtonHint index={2} scheme={controllerScheme} />
             <span>{t("controllerInfo")}</span>
-          </p>
-        )}
-        {!controllerConnected && (
-          <p className="hint-quiet">
-            <kbd>F11</kbd>
-            <span>{t("fullScreen")}</span>
           </p>
         )}
       </footer>

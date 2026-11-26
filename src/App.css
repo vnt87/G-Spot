@@ -677,13 +677,14 @@ a {
 
 .hints {
   display: flex;
-  flex-wrap: wrap;
-  gap: clamp(18px, 2vw, 36px);
+  flex-wrap: nowrap;
+  gap: clamp(8px, 1vw, 18px);
   align-items: center;
   min-height: 2.4em;
   margin-top: 0.4vh;
   color: var(--muted);
-  font-size: clamp(18px, 1.35vw, 24px);
+  font-size: clamp(14px, 1.25vw, 22px);
+  white-space: nowrap;
 }
 
 .hints p {
