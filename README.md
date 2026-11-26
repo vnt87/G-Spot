@@ -44,12 +44,14 @@ Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 - **Link what you own** — point G-Spot at a Windows `.exe` or `.lnk` shortcut. Titles and accent colors are generated automatically; no account or store integration is required.
 - **Launch and restore** — the launcher minimizes while the game runs, waits for it to exit, then restores and refocuses itself. It remembers whether it was fullscreen.
 - **Keyboard and gamepad first** — every action works without a mouse. Standard-mapping controllers are supported, including hold-to-repeat navigation.
+- **Rearrange the shelf** — move games between insertion gaps with the keyboard or controller; the Add card stays last.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **Theme audio** — each theme has its own background track and game-switch sound. Toggle BGM and SFX independently, and select one or more BGM tracks in Settings.
+- **Keep the display awake** — optionally prevent display idle while G-Spot is visible without preventing system sleep.
 - **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
 - **Cover art** — search SteamGridDB with your own API key, or use Steam's library art for `steam://` entries. Images are validated, cropped to a 600×900 portrait, and stored locally. Portrait shelf cards show the cover, and the selected art softly fills the background.
 - **Launcher autoscan** — detects installed Steam, Epic Games, and GOG games on startup, imports new entries, and skips games already on the shelf.
-- **Uninstall from the couch** — removes GOG, Steam, Epic, and registered Windows games with a confirmation dialog that defaults to Cancel. GOG and Windows uninstallers use their quiet mode, so no keyboard-only wizard appears.
+- **Uninstall from the couch** — removes GOG, Steam, Epic, and registered Windows games with a confirmation dialog that defaults to Cancel. G-Spot uses supported quiet options; some game-specific prompts may still appear, and saved-game choices are left unchanged.
 - **Persistent shelf** — games, cover art, the last selected title, and the theme are stored locally and restored on startup.
 - **Safe launching** — only `.exe`, `.lnk`, and carefully restricted `steam://` targets are accepted. See [Security and privacy](#security-and-privacy).
 - **Browser preview** — the React UI can run in a normal browser for quick layout work, with an in-memory sample library.
@@ -182,12 +184,14 @@ The API key is stored locally in `state.json` and is never sent back to the inte
 
 ### Settings
 
-Open Settings with the header button, **↑** on the shelf, or gamepad **Start**.
+Open Settings with the header button, **,** on the shelf, or gamepad **Start**.
 
 - Switch between **Night**, **Physical**, and **Famicom**.
 - Choose **English** or **Tiếng Việt**; the interface language applies immediately and is saved on this device.
+- Choose **PlayStation**, **Xbox**, or **Nintendo** controller labels; button hints and the controller diagram update without changing input mappings.
 - Toggle **Cover labels** to hide game names and developers on cards with cover art. The selected game's title remains visible in the hero.
 - Toggle **Background music** and **Game switching sound** independently. **Music tracks** is a per-theme multi-select playlist; selected songs play in order and repeat.
+- Toggle **Keep display awake** to prevent the display from turning off while G-Spot is visible. It releases the request when minimized or closed and does not prevent system sleep.
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
@@ -210,7 +214,12 @@ Press **F11** in the desktop app to toggle fullscreen. The window starts fullscr
 | Shelf | `←` / `→` | Move selection |
 | Shelf | `Enter` | Launch, link, or activate the focused card |
 | Shelf | `C` | Open cover art for the focused game |
-| Shelf | `↑` | Open Settings |
+| Shelf | `↑` | Rearrange the focused game |
+| Shelf | `,` | Open Settings |
+| Shelf / Rearranging | `M` | Toggle background music |
+| Rearranging | `←` / `→` | Move the drop position |
+| Rearranging | `↓` / `Enter` | Drop the game |
+| Rearranging | `Esc` / `Backspace` | Cancel |
 | Shelf | `Esc` / `Backspace` | Open the exit confirmation |
 | Shelf | `F11` | Toggle fullscreen (desktop only) |
 | Exit confirmation | `←` / `→`, `Enter`, `Esc` | Choose, confirm, or cancel |
@@ -228,13 +237,17 @@ G-Spot reads standard gamepad mappings through the browser Gamepad API. Most XIn
 
 | Control | Action |
 | --- | --- |
-| D-pad 12–15 or left stick | Move selection |
+| D-pad 12–15 or left stick | Move selection / drop position |
+| D-pad Up | Rearrange the focused game |
+| **LB** held for 1 second | Toggle background music |
 | **A** (button 0) | Activate / select |
 | **B** (button 1) | Back / close; on the shelf, open the exit confirmation |
 | **Y** (button 3) | Open cover art for the focused game |
 | **RB** (button 5) | Uninstall the focused game |
 | **X** (button 2) | Open controller details |
 | **Start** (button 9) | Open or close Settings |
+| D-pad Down / **A** while rearranging | Drop the game |
+| **B** while rearranging | Cancel rearrangement |
 
 Holding left or right repeats navigation after a 380 ms delay, then every 160 ms. Gamepad polling pauses when the window is hidden.
 When a controller is connected, on-screen hints show controller controls. In the exit confirmation, use left/right to choose, **A** to confirm, or **B** to cancel. Cancel is selected by default.

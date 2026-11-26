@@ -19,6 +19,13 @@ test("rearrangement dims non-card UI while keeping the shelf above the dimmer", 
   assert.match(cssSource, /\.shelf\.is-rearranging\s*\{[^}]*z-index:\s*3/s);
 });
 
+test("hero activation is ignored while rearrangement is active", () => {
+  assert.match(
+    appSource,
+    /onClick=\{\(\) => \{\s*if \(!settingsOpen && !reorderRef\.current\) activateRef\.current\(\);/,
+  );
+});
+
 test("rearranged shelf permits vertical lift and the lifted card stays full-size", () => {
   assert.match(cssSource, /\.shelf\.is-rearranging\s*\{[^}]*overflow-x:\s*clip;[^}]*overflow-y:\s*visible/s);
   assert.match(

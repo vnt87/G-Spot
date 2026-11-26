@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
+import ControllerDiagram from "./ControllerDiagram";
 import { translate } from "./i18n";
 import type { ControllerScheme, Language, ThemeName } from "./types";
 
@@ -8,6 +9,7 @@ type SettingsProps = {
   language: Language;
   controllerScheme: ControllerScheme;
   hideCoverLabels: boolean;
+  keepDisplayAwake: boolean;
   audioPreferences: AudioPreferences;
   row: number;
   sgdbConfigured: boolean;
@@ -15,6 +17,7 @@ type SettingsProps = {
   onLanguage: (language: Language) => void;
   onControllerScheme: (scheme: ControllerScheme) => void;
   onHideCoverLabels: (hide: boolean) => void;
+  onKeepDisplayAwake: (keep: boolean) => void;
   onBgmEnabled: (enabled: boolean) => void;
   onSfxEnabled: (enabled: boolean) => void;
   onToggleBgmTrack: (trackId: string) => void;
@@ -36,6 +39,7 @@ export default function Settings({
   language,
   controllerScheme,
   hideCoverLabels,
+  keepDisplayAwake,
   audioPreferences,
   row,
   sgdbConfigured,
@@ -43,6 +47,7 @@ export default function Settings({
   onLanguage,
   onControllerScheme,
   onHideCoverLabels,
+  onKeepDisplayAwake,
   onBgmEnabled,
   onSfxEnabled,
   onToggleBgmTrack,
@@ -120,7 +125,7 @@ export default function Settings({
           </p>
         </div>
         <span className="settings-count" aria-label={t("settingCount")}>
-          08
+          10
         </span>
       </header>
 
@@ -255,7 +260,7 @@ export default function Settings({
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              03
+              04
             </span>
             <div>
               <h2 id="steamgriddb-title">SteamGridDB</h2>
@@ -335,7 +340,7 @@ export default function Settings({
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              04
+              05
             </span>
             <div>
               <h2 id="cover-labels-title">{t("coverLabels")}</h2>
@@ -367,12 +372,12 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 4 ? "setting is-focused" : "setting"}
+          className={row === 5 ? "setting is-focused" : "setting"}
           aria-labelledby="bgm-title"
           aria-describedby="bgm-description"
         >
           <div className="setting-copy">
-            <span className="setting-index" aria-hidden="true">05</span>
+            <span className="setting-index" aria-hidden="true">06</span>
             <div>
               <h2 id="bgm-title">{t("backgroundMusic")}</h2>
               <p id="bgm-description">{t("backgroundMusicDescription")}</p>
@@ -387,10 +392,10 @@ export default function Settings({
               aria-checked={audioPreferences.bgmEnabled}
               aria-labelledby="bgm-title"
               aria-describedby="bgm-description"
-              onFocus={() => onRow(4)}
+              onFocus={() => onRow(5)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(4);
+                onRow(5);
                 onBgmEnabled(!audioPreferences.bgmEnabled);
               }}
             >
@@ -401,12 +406,12 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 5 ? "setting is-focused" : "setting"}
+          className={row === 6 ? "setting is-focused" : "setting"}
           aria-labelledby="sfx-title"
           aria-describedby="sfx-description"
         >
           <div className="setting-copy">
-            <span className="setting-index" aria-hidden="true">06</span>
+            <span className="setting-index" aria-hidden="true">07</span>
             <div>
               <h2 id="sfx-title">{t("navigationSound")}</h2>
               <p id="sfx-description">{t("navigationSoundDescription")}</p>
@@ -421,10 +426,10 @@ export default function Settings({
               aria-checked={audioPreferences.sfxEnabled}
               aria-labelledby="sfx-title"
               aria-describedby="sfx-description"
-              onFocus={() => onRow(5)}
+              onFocus={() => onRow(6)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(5);
+                onRow(6);
                 onSfxEnabled(!audioPreferences.sfxEnabled);
               }}
             >
@@ -435,12 +440,12 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 6 ? "setting is-focused" : "setting"}
+          className={row === 7 ? "setting is-focused" : "setting"}
           aria-labelledby="bgm-tracks-title"
           aria-describedby="bgm-tracks-description"
         >
           <div className="setting-copy">
-            <span className="setting-index" aria-hidden="true">07</span>
+            <span className="setting-index" aria-hidden="true">08</span>
             <div>
               <h2 id="bgm-tracks-title">{t("musicTracks")}</h2>
               <p id="bgm-tracks-description">{t("musicTracksDescription")}</p>
@@ -457,10 +462,10 @@ export default function Settings({
                   className={checked ? "key-button audio-track is-on" : "key-button audio-track"}
                   role="checkbox"
                   aria-checked={checked}
-                  onFocus={() => onRow(6)}
+                  onFocus={() => onRow(7)}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onRow(6);
+                    onRow(7);
                     onToggleBgmTrack(track.id);
                   }}
                 >
@@ -473,13 +478,13 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 7 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          className={row === 8 ? "setting setting-scan is-focused" : "setting setting-scan"}
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              08
+              09
             </span>
             <div>
               <h2 id="launchers-title">{t("installedLaunchers")}</h2>
@@ -496,10 +501,10 @@ export default function Settings({
               disabled={scanning}
               aria-busy={scanning}
               aria-describedby="launchers-description scan-status"
-              onFocus={() => onRow(7)}
+              onFocus={() => onRow(8)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(7);
+                onRow(8);
                 void scan();
               }}
             >
@@ -518,7 +523,7 @@ export default function Settings({
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              09
+              10
             </span>
             <div>
               <h2 id="display-awake-title">{t("displayAwake")}</h2>
@@ -553,8 +558,8 @@ export default function Settings({
         <button
           id="settings-done"
           type="button"
-          className={row === 8 ? "setting-done is-focused" : "setting-done"}
-          onFocus={() => onRow(5)}
+          className={row === 10 ? "setting-done is-focused" : "setting-done"}
+          onFocus={() => onRow(10)}
           onClick={(event) => {
             event.stopPropagation();
             onClose();

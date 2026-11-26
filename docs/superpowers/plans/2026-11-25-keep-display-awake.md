@@ -40,21 +40,21 @@
 - Produces `set_keep_display_awake(app: AppHandle, keep: bool) -> Result<(), String>`.
 - Produces a Windows-only helper that applies or clears the display execution-state request.
 
-- [x] **Step 1: Write failing Rust tests**
+- [ ] **Step 1: Write failing Rust tests**
 
 Add `state_file_defaults_keep_display_awake_to_false`, which deserializes state JSON lacking `keep_display_awake` and asserts `false`; add `state_file_preserves_keep_display_awake`, which asserts an explicit `true` is retained. Add `execution_state_flags_follow_keep_awake_preference`, asserting enabled maps to `ES_CONTINUOUS | ES_DISPLAY_REQUIRED` and disabled maps to `ES_CONTINUOUS`.
 
-- [x] **Step 2: Run the targeted tests and verify they fail**
+- [ ] **Step 2: Run the targeted tests and verify they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml keep_display_awake`
 
 Expected: FAIL because the persisted field/helper does not exist yet.
 
-- [x] **Step 3: Implement persistence and native request**
+- [ ] **Step 3: Implement persistence and native request**
 
 Add `keep_display_awake` to `StateFile` with serde default and `Default` value `false`; expose it through `ShelfView` and `view_for`; implement/register the setter command, persisting the value and applying it. Add the `Win32_System_Power` feature to the existing `windows` dependency and call `SetThreadExecutionState` with continuous display-required flags when enabled, or continuous-only to clear it. Wire window minimize/hide/restore and destruction lifecycle to apply or clear according to the persisted preference and current visibility. Ensure the initial request is synchronized at startup and the final state is cleared on exit.
 
-- [x] **Step 4: Run targeted Rust tests**
+- [ ] **Step 4: Run targeted Rust tests**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml keep_display_awake`
 
@@ -75,23 +75,23 @@ Expected: PASS for missing-field default, persisted true value, and enabled/disa
 - Produces `saveKeepDisplayAwake(keep: boolean): Promise<void>` in `src/shelf.ts`.
 - Produces an accessible Settings switch with stable id `keep-display-awake`.
 
-- [x] **Step 1: Add the setting to the frontend shelf and preview preference**
+- [ ] **Step 1: Add the setting to the frontend shelf and preview preference**
 
 Extend `Shelf`, desktop result handling, and the in-memory browser preview with `keepDisplayAwake`, defaulting to `false`.
 
-- [x] **Step 2: Add the Tauri persistence bridge and app state handler**
+- [ ] **Step 2: Add the Tauri persistence bridge and app state handler**
 
 Implement `saveKeepDisplayAwake` in `src/shelf.ts`; call `set_keep_display_awake` only in desktop mode. Load the setting into React state and persist changes using the same immediate-update/error-toast pattern as cover-label visibility.
 
-- [x] **Step 3: Add the switch, navigation, and translations**
+- [ ] **Step 3: Add the switch, navigation, and translations**
 
 Add a labelled `role="switch"` row in `src/Settings.tsx`, English and Vietnamese strings, and keyboard/gamepad activation/focus mapping in `src/App.tsx`. Keep all existing rows and controls reachable and update the settings count.
 
-- [x] **Step 4: Document the setting**
+- [ ] **Step 4: Document the setting**
 
 Update the README Settings instructions to explain that the toggle prevents display idle only while G-Spot is visible and does not prevent system sleep.
 
-- [x] **Step 5: Run frontend verification**
+- [ ] **Step 5: Run frontend verification**
 
 Run: `npm run build`
 
@@ -102,20 +102,14 @@ Expected: strict TypeScript check and Vite production build pass.
 **Files:**
 - No additional files unless verification reveals a defect.
 
-- [x] **Step 1: Run all Rust tests**
+- [ ] **Step 1: Run all Rust tests**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 
 Expected: all Rust unit tests pass.
 
-- [x] **Step 2: Build the Windows app**
+- [ ] **Step 2: Build and manually verify the Windows app**
 
 Run: `npm run desktop:build`
 
-Expected: Tauri release build and deployment succeed.
-
-- [ ] **Step 3: Manually verify the Windows app lifecycle**
-
-In the app, enable the toggle and confirm the display stays on while G-Spot is visible; minimize it by launching a game or minimizing the window and confirm Windows idle behavior is no longer suppressed; restore G-Spot and confirm the request resumes; disable the toggle and confirm it stays released. Exit with the setting enabled and confirm closing G-Spot releases the request. Also confirm the setting survives restart and keyboard/gamepad navigation reaches it. In `npm run dev` preview, toggle the preference and confirm the UI remains functional without a native invocation.
-
-Manual Windows lifecycle verification was deferred after desktop input focus shifted to unrelated browser content; the saved G-Spot preference remained off.
+Expected: Tauri release build and deployment succeed. In the app, enable the toggle and confirm the display stays on while G-Spot is visible; minimize it by launching a game or minimizing the window and confirm Windows idle behavior is no longer suppressed; restore G-Spot and confirm the request resumes; disable the toggle and confirm it stays released. Exit with the setting enabled and confirm closing G-Spot releases the request. Also confirm the setting survives restart and keyboard/gamepad navigation reaches it. In `npm run dev` preview, toggle the preference and confirm the UI remains functional without a native invocation.
