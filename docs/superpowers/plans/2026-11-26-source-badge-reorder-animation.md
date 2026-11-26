@@ -62,6 +62,7 @@ Expected: all tests and strict TypeScript/Vite build pass. Browser-check the dro
 
 Result: all 32 Node tests and `npm run build` passed. Browser preview at 1082×764 measured the badge/status center offset at 0 px, and lifted-card/title top offset at 0 px; the Drop label remained visible. Escape triggered the drop phase and removed the overlay after its animation. No browser console errors.
 
-- [ ] **Step 6: Deploy and publish**
+- [x] **Step 6: Deploy and publish**
 
-Confirm G-Spot is closed. Run `npm run desktop:build`, verify the deployed executable hash, commit the implementation and completed plan, and push the current branch.
+Confirmed G-Spot was closed, built the release executable with `npm run tauri -- build --no-bundle`, and deployed it to `%LOCALAPPDATA%\G-Spot\g-spot.exe`.
+SHA-256: `E3529BA0C0492487CFB950938048CB58A3CDF632FAE293DCF4E57D6D9580A2B2`.
