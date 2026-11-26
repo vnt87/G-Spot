@@ -6,6 +6,7 @@ import type {
   ArtSearch,
   Game,
   GameDraft,
+  ControllerScheme,
   Language,
   Shelf,
   ThemeName,
@@ -17,6 +18,8 @@ let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
 let previewLastId: string | null = sampleGames[0]?.id ?? null;
 let previewTheme: ThemeName = "night";
 let previewHideCoverLabels = false;
+let previewKeepDisplayAwake = false;
+let previewControllerScheme: ControllerScheme = "playstation";
 let previewLanguage: Language = "en";
 
 export function asTheme(value: string | null | undefined): ThemeName {
@@ -25,6 +28,10 @@ export function asTheme(value: string | null | undefined): ThemeName {
 
 export function asLanguage(value: string | null | undefined): Language {
   return value === "vi" ? "vi" : "en";
+}
+
+export function asControllerScheme(value: string | null | undefined): ControllerScheme {
+  return value === "xbox" || value === "nintendo" ? value : "playstation";
 }
 
 export function isDesktop(): boolean {
@@ -45,11 +52,18 @@ export async function loadShelf(): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      keepDisplayAwake: previewKeepDisplayAwake,
+      controllerScheme: previewControllerScheme,
       language: previewLanguage,
     };
   }
   const shelf = await invoke<Shelf>("load_shelf");
-  return { ...shelf, theme: asTheme(shelf.theme), language: asLanguage(shelf.language) };
+  return {
+    ...shelf,
+    theme: asTheme(shelf.theme),
+    controllerScheme: asControllerScheme(shelf.controllerScheme),
+    language: asLanguage(shelf.language),
+  };
 }
 
 export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
@@ -68,11 +82,18 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       lastId: previewLastId,
       theme: previewTheme,
       hideCoverLabels: previewHideCoverLabels,
+      keepDisplayAwake: previewKeepDisplayAwake,
+      controllerScheme: previewControllerScheme,
       language: previewLanguage,
     };
   }
   const shelf = await invoke<Shelf>("save_shelf", { games });
-  return { ...shelf, theme: asTheme(shelf.theme), language: asLanguage(shelf.language) };
+  return {
+    ...shelf,
+    theme: asTheme(shelf.theme),
+    controllerScheme: asControllerScheme(shelf.controllerScheme),
+    language: asLanguage(shelf.language),
+  };
 }
 
 export async function scanInstalledGames(): Promise<GameDraft[]> {
@@ -94,6 +115,22 @@ export async function saveHideCoverLabels(hide: boolean): Promise<void> {
     return;
   }
   await invoke("set_hide_cover_labels", { hide });
+}
+
+export async function saveKeepDisplayAwake(keep: boolean): Promise<void> {
+  if (!isDesktop()) {
+    previewKeepDisplayAwake = keep;
+    return;
+  }
+  await invoke("set_keep_display_awake", { keep });
+}
+
+export async function saveControllerScheme(scheme: ControllerScheme): Promise<void> {
+  if (!isDesktop()) {
+    previewControllerScheme = scheme;
+    return;
+  }
+  await invoke("set_controller_scheme", { scheme });
 }
 
 export async function saveLanguage(language: Language): Promise<void> {

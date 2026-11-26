@@ -10,6 +10,7 @@ import {
   type AudioPreferences,
 } from "./audio";
 import { localizedError, translate, type TranslationKey } from "./i18n";
+import { faceButtonColor, gamepadButtonLabel, gamepadButtonName } from "./controllerLabels";
 import {
   resetGamepadHolds,
   shouldToggleBgm,
@@ -42,6 +43,8 @@ import {
   rememberGame,
   saveShelf,
   saveHideCoverLabels,
+  saveKeepDisplayAwake,
+  saveControllerScheme,
   saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
@@ -111,6 +114,20 @@ function inkFor(hex: string): string {
   return luminance > 0.62 ? "#1a140f" : "#fffaf3";
 }
 
+function GamepadButtonHint({ index, scheme }: { index: number; scheme: ControllerScheme }) {
+  const color = faceButtonColor(index, scheme);
+  return (
+    <kbd
+      role="img"
+      className={color ? "gamepad-button-hint has-color" : "gamepad-button-hint"}
+      aria-label={gamepadButtonName(index, scheme)}
+      style={color ? { "--button-color": color } as CSSProperties : undefined}
+    >
+      {gamepadButtonLabel(index, scheme)}
+    </kbd>
+  );
+}
+
 function markFor(title: string): string {
   return Array.from(title)[0] ?? "•";
 }
@@ -171,6 +188,7 @@ export default function App() {
   const [language, setLanguage] = useState<Language>("en");
   const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(readAudioPreferences);
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
+  const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
@@ -505,6 +523,8 @@ export default function App() {
         setGames(shelf.games);
         setTheme(shelf.theme);
         setHideCoverLabels(shelf.hideCoverLabels);
+        setKeepDisplayAwake(shelf.keepDisplayAwake);
+        setControllerScheme(shelf.controllerScheme);
         languageRef.current = shelf.language;
         setLanguage(shelf.language);
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
@@ -711,6 +731,31 @@ export default function App() {
     [showToast],
   );
 
+  const applyKeepDisplayAwake = useCallback(
+    (keep: boolean) => {
+      setKeepDisplayAwake(keep);
+      void saveKeepDisplayAwake(keep).catch((error: unknown) => {
+        setKeepDisplayAwake(!keep);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
+  const applyControllerScheme = useCallback(
+    (next: ControllerScheme) => {
+      const previous = controllerSchemeRef.current;
+      controllerSchemeRef.current = next;
+      setControllerScheme(next);
+      void saveControllerScheme(next).catch((error: unknown) => {
+        controllerSchemeRef.current = previous;
+        setControllerScheme(previous);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
   const applyLanguage = useCallback(
     (next: Language) => {
       const previous = languageRef.current;
@@ -759,17 +804,30 @@ export default function App() {
     [applyLanguage],
   );
 
+  const nudgeControllerScheme = useCallback(
+    (delta: number) => {
+      const order: ControllerScheme[] = ["playstation", "xbox", "nintendo"];
+      const current = order.indexOf(controllerSchemeRef.current);
+      const next = order[(current + delta + order.length) % order.length] ?? "playstation";
+      document.getElementById(`controller-scheme-${next}`)?.focus({ preventScroll: true });
+      applyControllerScheme(next);
+    },
+    [applyControllerScheme],
+  );
+
   const focusSettingsRow = useCallback((row: number) => {
     rowRef.current = row;
     setSettingsRow(row);
     const target =
       row === 0
         ? `theme-${themeRef.current}`
-        : row === 1
-          ? `language-${languageRef.current}`
-          : row === 2
-            ? "sgdb-key"
+          : row === 1
+            ? `language-${languageRef.current}`
+            : row === 2
+              ? `controller-scheme-${controllerSchemeRef.current}`
             : row === 3
+              ? "sgdb-key"
+            : row === 4
               ? "hide-cover-labels"
               : row === 4
                 ? "audio-bgm-toggle"
@@ -1183,6 +1241,7 @@ export default function App() {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
           else if (rowRef.current === 1) nudgeLanguage();
+          else if (rowRef.current === 2) nudgeControllerScheme(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           chooseRow(Math.max(0, rowRef.current - 1));
@@ -1378,6 +1437,9 @@ export default function App() {
             if (left && !previousLeft && rowRef.current === 0) nudgeTheme(-1);
             if (right && !previousRight && rowRef.current === 0) nudgeTheme(1);
             if ((left && !previousLeft || right && !previousRight) && rowRef.current === 1) nudgeLanguage();
+            if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
+              nudgeControllerScheme(left && !previousLeft ? -1 : 1);
+            }
           if (up && !previousUp) {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
@@ -1565,12 +1627,14 @@ export default function App() {
           <Settings
             theme={theme}
             language={language}
+            controllerScheme={controllerScheme}
             hideCoverLabels={hideCoverLabels}
             audioPreferences={audioPreferences}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
             onLanguage={applyLanguage}
+            onControllerScheme={applyControllerScheme}
             onHideCoverLabels={applyHideCoverLabels}
             onBgmEnabled={(enabled) =>
               applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }))
@@ -1772,7 +1836,7 @@ export default function App() {
               <span>{t("move")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={1} scheme={controllerScheme} /> : <kbd>Esc</kbd>}
               <span>{t("back")}</span>
             </p>
           </>
@@ -1783,18 +1847,18 @@ export default function App() {
               <span>{t("move")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
+              {controllerConnected ? <GamepadButtonHint index={0} scheme={controllerScheme} /> : <kbd>Enter</kbd>}
               <span>{actionLabel}</span>
             </p>
             {selected && (
               <p>
-                <kbd>{controllerConnected ? "Y" : "C"}</kbd>
+                {controllerConnected ? <GamepadButtonHint index={3} scheme={controllerScheme} /> : <kbd>C</kbd>}
                 <span>{t("coverArt")}</span>
               </p>
             )}
             {selected && (
               <p>
-                <kbd>{controllerConnected ? "RB" : "U"}</kbd>
+                {controllerConnected ? <GamepadButtonHint index={5} scheme={controllerScheme} /> : <kbd>U</kbd>}
                 <span>{t("uninstall")}</span>
               </p>
             )}
@@ -1818,7 +1882,7 @@ export default function App() {
         </p>
         {controllerConnected && (
           <p>
-            <kbd>X</kbd>
+            <GamepadButtonHint index={2} scheme={controllerScheme} />
             <span>{t("controllerInfo")}</span>
           </p>
         )}
@@ -1860,7 +1924,12 @@ export default function App() {
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? t("closeControllerHint") : t("closeKeyboardHint")}
+              {controllerConnected
+                ? t("closeControllerHint", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("closeKeyboardHint")}
             </p>
           </section>
         </div>
@@ -1905,7 +1974,12 @@ export default function App() {
               </button>
             </div>
             <p className="exit-hint">
-              {controllerConnected ? t("chooseConfirmCancelGamepad") : t("chooseConfirmCancelKeyboard")}
+              {controllerConnected
+                ? t("chooseConfirmCancelGamepad", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
         </div>
@@ -1990,7 +2064,10 @@ export default function App() {
               {uninstallBusy
                 ? t("waitingUninstaller")
                 : controllerConnected
-                  ? t("chooseConfirmCancelGamepad")
+                  ? t("chooseConfirmCancelGamepad", {
+                      confirm: gamepadButtonLabel(0, controllerScheme),
+                      cancel: gamepadButtonLabel(1, controllerScheme),
+                    })
                   : t("chooseConfirmCancelKeyboard")}
             </p>
           </div>
@@ -2101,7 +2178,11 @@ export default function App() {
             </footer>
             <p className="art-hint">
               {controllerConnected
-                ? t("pickerControllerHint")
+                  ? t("pickerControllerHint", {
+                      confirm: gamepadButtonLabel(0, controllerScheme),
+                      remove: gamepadButtonLabel(2, controllerScheme),
+                      cancel: gamepadButtonLabel(1, controllerScheme),
+                    })
                 : t("pickerKeyboardHint")}
             </p>
           </div>

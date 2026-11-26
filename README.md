@@ -193,6 +193,7 @@ Open Settings with the header button, **↑** on the shelf, or gamepad **Start**
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
 - The theme and language are applied immediately and saved to the local state file.
 - The cover-label preference is saved on this device.
+- The display-awake preference is saved on this device.
 
 ### Fullscreen
 

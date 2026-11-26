@@ -15,12 +15,15 @@ export type Game = {
 export type GameSource = "steam" | "epic" | "gog" | "custom";
 export type ThemeName = "night" | "skeu" | "famicom";
 export type Language = "en" | "vi";
+export type ControllerScheme = "playstation" | "xbox" | "nintendo";
 
 export type Shelf = {
   games: Game[];
   lastId: string | null;
   theme: ThemeName;
   hideCoverLabels: boolean;
+  keepDisplayAwake: boolean;
+  controllerScheme: ControllerScheme;
   language: Language;
 };
 
