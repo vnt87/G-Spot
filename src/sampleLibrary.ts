@@ -5,6 +5,7 @@ const artwork = { artworkPath: null, artworkCredit: null, dlcCount: 0 };
 export const sampleGames: Game[] = [
   {
     id: "ridge",
+    source: "custom",
     title: "Ridge",
     developer: "Sample",
     blurb: "Headlights on a road that does not exist yet.",
@@ -15,6 +16,7 @@ export const sampleGames: Game[] = [
   },
   {
     id: "low-tide",
+    source: "custom",
     title: "Low Tide",
     developer: "Sample",
     blurb: "Walk the harbor before the town wakes.",
@@ -25,6 +27,7 @@ export const sampleGames: Game[] = [
   },
   {
     id: "paper-orbit",
+    source: "custom",
     title: "Paper Orbit",
     developer: "Sample",
     blurb: "Fold the sky until the moon fits.",
@@ -35,6 +38,7 @@ export const sampleGames: Game[] = [
   },
   {
     id: "north-switch",
+    source: "custom",
     title: "North Switch",
     developer: "Sample",
     blurb: "A storm, a signal, and one working speaker.",
@@ -45,6 +49,7 @@ export const sampleGames: Game[] = [
   },
   {
     id: "kiln",
+    source: "custom",
     title: "Kiln",
     developer: "Sample",
     blurb: "Everything useful starts as a glow.",

@@ -1,6 +1,32 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Settings from "./Settings";
+import {
+  playSwitchSfx,
+  readAudioPreferences,
+  resumeThemeAudio,
+  saveAudioPreferences,
+  syncBgm,
+  pauseThemeAudio,
+  type AudioPreferences,
+} from "./audio";
 import { localizedError, translate, type TranslationKey } from "./i18n";
+import {
+  resetGamepadHolds,
+  shouldToggleBgm,
+  updateGamepadHolds,
+  type LongPressState,
+} from "./audioShortcuts";
+import {
+  beginReorder,
+  buildReorderItems,
+  insertGameAt,
+  moveDropSlot,
+  type ReorderState,
+} from "./gameReorder";
+import executableSourceIcon from "./assets/source-icons/executable.svg";
+import epicGamesSourceIcon from "./assets/source-icons/epic-games.svg";
+import gogSourceIcon from "./assets/source-icons/gog.svg";
+import steamSourceIcon from "./assets/source-icons/steam.svg";
 import {
   applyArtwork,
   autoArtwork,
@@ -10,6 +36,8 @@ import {
   isDesktop,
   launchGame,
   loadShelf,
+  onGameExited,
+  onGameLaunched,
   pickProgram,
   rememberGame,
   saveShelf,
@@ -24,10 +52,23 @@ import {
   uninstallGame,
   uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, Game, Language, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, Game, GameSource, Language, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
 
 const ADD_ACCENT = "#F0B429";
+const SOURCE_ICONS: Record<GameSource, string> = {
+  steam: steamSourceIcon,
+  epic: epicGamesSourceIcon,
+  gog: gogSourceIcon,
+  custom: executableSourceIcon,
+};
+
+const SOURCE_LABELS: Record<GameSource, TranslationKey> = {
+  steam: "sourceSteam",
+  epic: "sourceEpicGames",
+  gog: "sourceGog",
+  custom: "sourceCustom",
+};
 
 type Picker = {
   gameId: string;
@@ -103,28 +144,10 @@ function Clock({ language }: { language: Language }) {
 }
 
 function ArtworkBackdrop({ src }: { src: string | null }) {
-  const [layers, setLayers] = useState<{ current: string | null; previous: string | null }>({
-    current: src,
-    previous: null,
-  });
-
-  useEffect(() => {
-    setLayers((old) => (old.current === src ? old : { current: src, previous: old.current }));
-    const timer = window.setTimeout(() => {
-      setLayers((old) => (old.previous ? { ...old, previous: null } : old));
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [src]);
-
   return (
     <div className="artwork-backdrop" aria-hidden="true">
-      {layers.previous && (
-        <img key={`previous-${layers.previous}`} className="backdrop-image is-previous" src={layers.previous} alt="" />
-      )}
-      {layers.current && (
-        <img key={`current-${layers.current}`} className="backdrop-image is-current" src={layers.current} alt="" />
-      )}
-      {(layers.current || layers.previous) && <div className="backdrop-scrim" />}
+      {src && <img className="backdrop-image" src={src} alt="" />}
+      {src && <div className="backdrop-scrim" />}
     </div>
   );
 }
@@ -133,12 +156,20 @@ export default function App() {
   const desktop = isDesktop();
   const [games, setGames] = useState<Game[]>([]);
   const [index, setIndex] = useState(0);
+  const [reorderState, setReorderState] = useState<ReorderState | null>(null);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState("");
+  const [cardTransition, setCardTransition] = useState<{
+    from: number;
+    to: number;
+    direction: "next" | "previous";
+  } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
   const [theme, setTheme] = useState<ThemeName>("night");
   const [language, setLanguage] = useState<Language>("en");
+  const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(readAudioPreferences);
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
@@ -176,11 +207,18 @@ export default function App() {
   const artChoiceRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const gamesRef = useRef(games);
   const indexRef = useRef(index);
+  const reorderRef = useRef(reorderState);
+  const reorderSavingRef = useRef(false);
+  const previousCardIndex = useRef(index);
+  const cardTransitionTimer = useRef<number | null>(null);
   const toastTimer = useRef(0);
   const activateRef = useRef<() => void>(() => {});
   const screenRef = useRef(screen);
   const themeRef = useRef(theme);
   const languageRef = useRef(language);
+  const audioPreferencesRef = useRef(audioPreferences);
+  const gamepadHoldsRef = useRef(new Map<number, LongPressState>());
+  const gameTrackedRef = useRef<boolean | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
@@ -191,9 +229,11 @@ export default function App() {
   const autoArtworkSkipped = useRef(new Set<string>());
   gamesRef.current = games;
   indexRef.current = index;
+  reorderRef.current = reorderState;
   screenRef.current = screen;
   themeRef.current = theme;
   languageRef.current = language;
+  audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
   uninstallPlanRef.current = uninstallPlan;
@@ -246,6 +286,10 @@ export default function App() {
       translate(languageRef.current, key, values),
     [],
   );
+  const setReorder = useCallback((next: ReorderState | null) => {
+    reorderRef.current = next;
+    setReorderState(next);
+  }, []);
   const confirmExit = useCallback(async () => {
     if (!isDesktop()) {
       cancelExit();
@@ -524,6 +568,56 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [games, index, loaded]);
 
+  useEffect(() => {
+    saveAudioPreferences(audioPreferences);
+    syncBgm(theme, audioPreferences);
+  }, [audioPreferences, theme]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) pauseThemeAudio();
+      else syncBgm(themeRef.current, audioPreferencesRef.current);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let disposed = false;
+    const unlistenLaunch = onGameLaunched(({ tracked }) => {
+      if (disposed) return;
+      pauseThemeAudio(true);
+      gameTrackedRef.current = tracked;
+    });
+    const unlistenExit = onGameExited(() => {
+      if (disposed) return;
+      gameTrackedRef.current = null;
+      resumeThemeAudio(themeRef.current, audioPreferencesRef.current);
+    });
+    let resumeTimer: number | null = null;
+    const scheduleResume = () => {
+      if (disposed || gameTrackedRef.current !== false) return;
+      if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = null;
+        if (disposed || gameTrackedRef.current !== false || document.hidden) return;
+        gameTrackedRef.current = null;
+        resumeThemeAudio(themeRef.current, audioPreferencesRef.current);
+      }, 400);
+    };
+    window.addEventListener("focus", scheduleResume);
+    document.addEventListener("visibilitychange", scheduleResume);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", scheduleResume);
+      document.removeEventListener("visibilitychange", scheduleResume);
+      if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      void unlistenLaunch.then((unlisten) => unlisten());
+      void unlistenExit.then((unlisten) => unlisten());
+    };
+  }, [desktop]);
+
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = language === "vi" ? "vi" : "en";
@@ -539,6 +633,46 @@ export default function App() {
       settingsButtonRef.current?.focus({ preventScroll: true });
     }
   }, [screen]);
+
+  useEffect(() => {
+    if (!loaded || screen !== "shelf") {
+      previousCardIndex.current = index;
+      return;
+    }
+    const from = previousCardIndex.current;
+    previousCardIndex.current = index;
+    if (from === index) return;
+
+    const itemCount = games.length + 1;
+    const delta = index - from;
+    const wrappedDelta =
+      itemCount > 1 && Math.abs(delta) > itemCount / 2
+        ? delta > 0
+          ? delta - itemCount
+          : delta + itemCount
+        : delta;
+    setCardTransition({
+      from,
+      to: index,
+      direction: wrappedDelta > 0 ? "next" : "previous",
+    });
+    if (cardTransitionTimer.current !== null) {
+      window.clearTimeout(cardTransitionTimer.current);
+    }
+    cardTransitionTimer.current = window.setTimeout(() => {
+      setCardTransition(null);
+      cardTransitionTimer.current = null;
+    }, 760);
+  }, [games.length, index, loaded, screen]);
+
+  useEffect(
+    () => () => {
+      if (cardTransitionTimer.current !== null) {
+        window.clearTimeout(cardTransitionTimer.current);
+      }
+    },
+    [],
+  );
 
   const openSettings = useCallback(() => {
     screenRef.current = "settings";
@@ -591,6 +725,20 @@ export default function App() {
     [showToast],
   );
 
+  const applyAudioPreferences = useCallback((update: (current: AudioPreferences) => AudioPreferences) => {
+    setAudioPreferences((current) => {
+      const next = update(current);
+      audioPreferencesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const toggleBgm = useCallback(() => {
+    const enabled = !audioPreferencesRef.current.bgmEnabled;
+    applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }));
+    showToast(t(enabled ? "bgmEnabledToast" : "bgmMutedToast"));
+  }, [applyAudioPreferences, showToast, t]);
+
   const nudgeTheme = useCallback(
     (delta: number) => {
       const order: ThemeName[] = ["night", "skeu", "famicom"];
@@ -624,6 +772,12 @@ export default function App() {
             : row === 3
               ? "hide-cover-labels"
               : row === 4
+                ? "audio-bgm-toggle"
+                : row === 5
+                  ? "audio-sfx-toggle"
+                  : row === 6
+                    ? document.querySelector<HTMLElement>("[id^='bgm-track-']")?.id ?? "settings-done"
+                    : row === 7
                 ? "scan-launchers"
                 : "settings-done";
     document.getElementById(target)?.focus();
@@ -656,15 +810,20 @@ export default function App() {
     }
   }, [showToast]);
 
-  const move = useCallback((delta: number) => {
-    const last = gamesRef.current.length;
-    const current = indexRef.current;
-    let next = current + delta;
-    if (next < 0) next = last;
-    else if (next > last) next = 0;
+  const selectIndex = useCallback((next: number) => {
+    if (next === indexRef.current) return;
+    playSwitchSfx(themeRef.current, audioPreferencesRef.current);
     indexRef.current = next;
     setIndex(next);
   }, []);
+
+  const move = useCallback((delta: number) => {
+    const last = gamesRef.current.length;
+    let next = indexRef.current + delta;
+    if (next < 0) next = last;
+    else if (next > last) next = 0;
+    selectIndex(next);
+  }, [selectIndex]);
 
   const persist = useCallback(
     async (drafts: ReturnType<typeof toDraft>[], preferId: string) => {
@@ -673,6 +832,56 @@ export default function App() {
     },
     [applyShelf],
   );
+
+  const startReorder = useCallback(() => {
+    const currentGames = gamesRef.current;
+    const next = beginReorder(currentGames, indexRef.current);
+    if (!next) return;
+    setReorder(next);
+    setReorderAnnouncement(t("reorderStarted", { title: currentGames[indexRef.current].title }));
+  }, [setReorder, t]);
+
+  const shiftReorder = useCallback((delta: -1 | 1) => {
+    const current = reorderRef.current;
+    if (!current) return;
+    const next = moveDropSlot(current, delta, gamesRef.current.length);
+    setReorder(next);
+    setReorderAnnouncement(t("reorderPosition", {
+      position: next.dropSlot + 1,
+      count: gamesRef.current.length,
+    }));
+  }, [setReorder, t]);
+
+  const cancelReorder = useCallback(() => {
+    if (!reorderRef.current) return;
+    setReorder(null);
+    setReorderAnnouncement(t("reorderCancelled"));
+  }, [setReorder, t]);
+
+  const commitReorder = useCallback(async () => {
+    const current = reorderRef.current;
+    if (!current || reorderSavingRef.current) return;
+    const reordered = insertGameAt(gamesRef.current, current.originalIndex, current.dropSlot);
+    if (reordered.every((game, gameIndex) => game.id === gamesRef.current[gameIndex]?.id)) {
+      setReorder(null);
+      setReorderAnnouncement(t("reorderUnchanged"));
+      return;
+    }
+    reorderSavingRef.current = true;
+    setReorderAnnouncement(t("reorderSaving"));
+    try {
+      const shelf = await saveShelf(reordered.map(toDraft));
+      applyShelf(shelf.games, current.gameId);
+      setReorder(null);
+      setReorderAnnouncement(t("reorderSaved"));
+    } catch (error: unknown) {
+      setReorder(null);
+      showToast(messageFor(error));
+      setReorderAnnouncement(t("reorderSaveFailed"));
+    } finally {
+      reorderSavingRef.current = false;
+    }
+  }, [applyShelf, setReorder, showToast, t]);
 
   const activate = useCallback(async () => {
     const currentGames = gamesRef.current;
@@ -858,6 +1067,15 @@ export default function App() {
       focusSettingsRow(row);
     };
     const onKey = (event: KeyboardEvent) => {
+      if (shouldToggleBgm({
+        key: event.key,
+        repeat: event.repeat,
+        target: event.target as { tagName?: string; isContentEditable?: boolean } | null,
+      })) {
+        event.preventDefault();
+        toggleBgm();
+        return;
+      }
       if (controllerDetailsRef.current) {
         if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -946,7 +1164,7 @@ export default function App() {
           focusSettingsRow(
             event.key === "ArrowUp"
               ? Math.max(0, rowRef.current - 1)
-              : Math.min(5, rowRef.current + 1),
+              : Math.min(8, rowRef.current + 1),
           );
         }
         return;
@@ -970,18 +1188,39 @@ export default function App() {
           chooseRow(Math.max(0, rowRef.current - 1));
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          chooseRow(Math.min(5, rowRef.current + 1));
+          chooseRow(Math.min(8, rowRef.current + 1));
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (rowRef.current === 0) nudgeTheme(1);
           else if (rowRef.current === 1) nudgeLanguage();
           else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
           else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-          else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
+          else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
+          else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
+          else if (rowRef.current === 6) {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
+            else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
+          } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
           closeSettings();
+        }
+        return;
+      }
+
+      if (reorderRef.current) {
+        if (reorderSavingRef.current) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          shiftReorder(event.key === "ArrowLeft" ? -1 : 1);
+        } else if (event.key === "ArrowDown" || event.key === "Enter") {
+          event.preventDefault();
+          void commitReorder();
+        } else if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          cancelReorder();
         }
         return;
       }
@@ -993,6 +1232,9 @@ export default function App() {
         event.preventDefault();
         move(1);
       } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        startReorder();
+      } else if (event.key === ",") {
         event.preventDefault();
         openSettings();
       } else if (event.key === "Enter") {
@@ -1014,12 +1256,14 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
     let frame = 0;
     let previousA = false;
+    const resetGamepadHoldsOnHide = () => resetGamepadHolds(gamepadHoldsRef.current);
+    document.addEventListener("visibilitychange", resetGamepadHoldsOnHide);
 
     const press = (active: boolean, key: string, now: number, fire: () => void) => {
       if (!active) {
@@ -1063,6 +1307,7 @@ export default function App() {
         let rightBumper = false;
         let start = false;
         let connected = false;
+        const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
         const availableControllers: ControllerInfo[] = [];
         for (const pad of navigator.getGamepads()) {
           if (!pad) continue;
@@ -1077,6 +1322,7 @@ export default function App() {
           buttonB = buttonB || Boolean(pad.buttons[1]?.pressed);
           buttonY = buttonY || Boolean(pad.buttons[3]?.pressed);
           buttonX = buttonX || Boolean(pad.buttons[2]?.pressed);
+          leftBumperInputs.push({ index: pad.index, leftBumper: Boolean(pad.buttons[4]?.pressed) });
           rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
         }
@@ -1089,6 +1335,7 @@ export default function App() {
           controllerSignature = signature;
           setControllers(availableControllers);
         }
+        if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
         if (controllerDetailsRef.current) {
           held.clear();
           if ((buttonB && !previousB) || (buttonA && !previousA) || !connected) closeControllerDetails();
@@ -1118,6 +1365,13 @@ export default function App() {
           if (buttonX && !previousX) void removeArt();
           if (buttonB && !previousB) setPicker(null);
           if (buttonY && !previousY) setPicker(null);
+        } else if (reorderRef.current) {
+          if (!reorderSavingRef.current) {
+            press(left && !right, "left", now, () => shiftReorder(-1));
+            press(right && !left, "right", now, () => shiftReorder(1));
+            if ((down && !previousDown) || (buttonA && !previousA)) void commitReorder();
+            if (buttonB && !previousB) cancelReorder();
+          }
         } else if (screenRef.current === "settings") {
           held.clear();
           if (buttonX && !previousX) openControllerDetails();
@@ -1128,7 +1382,7 @@ export default function App() {
             focusSettingsRow(Math.max(0, rowRef.current - 1));
           }
           if (down && !previousDown) {
-            focusSettingsRow(Math.min(5, rowRef.current + 1));
+            focusSettingsRow(Math.min(8, rowRef.current + 1));
           }
           if (buttonB && !previousB) closeSettings();
           if (start && !previousStart) closeSettings();
@@ -1137,7 +1391,13 @@ export default function App() {
             else if (rowRef.current === 1) nudgeLanguage();
             else if (rowRef.current === 2) document.getElementById("sgdb-key")?.focus();
             else if (rowRef.current === 3) document.getElementById("hide-cover-labels")?.click();
-            else if (rowRef.current === 4) document.getElementById("scan-launchers")?.click();
+            else if (rowRef.current === 4) document.getElementById("audio-bgm-toggle")?.click();
+            else if (rowRef.current === 5) document.getElementById("audio-sfx-toggle")?.click();
+            else if (rowRef.current === 6) {
+              const active = document.activeElement;
+              if (active instanceof HTMLElement && active.id.startsWith("bgm-track-")) active.click();
+              else document.querySelector<HTMLElement>("[id^='bgm-track-']")?.click();
+            } else if (rowRef.current === 7) document.getElementById("scan-launchers")?.click();
             else closeSettings();
           }
         } else {
@@ -1151,7 +1411,8 @@ export default function App() {
             if (buttonY && !previousY) void openArtPicker();
             if (buttonX && !previousX) openControllerDetails();
             if (rightBumper && !previousRightBumper) void openUninstall();
-            if ((up && !previousUp) || (start && !previousStart)) openSettings();
+            if (up && !previousUp) startReorder();
+            if (start && !previousStart) openSettings();
           }
           if (!left) held.delete("left");
           if (!right) held.delete("right");
@@ -1168,6 +1429,7 @@ export default function App() {
         previousRightBumper = rightBumper;
       } else {
         held.clear();
+        resetGamepadHolds(gamepadHoldsRef.current);
         previousA = false;
         previousB = false;
         previousStart = false;
@@ -1183,8 +1445,11 @@ export default function App() {
     };
 
     frame = window.requestAnimationFrame(loop);
-    return () => window.cancelAnimationFrame(frame);
-  }, [cancelExit, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt]);
+    return () => {
+      document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [cancelExit, cancelReorder, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmUninstall, focusSettingsRow, move, movePicker, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -1206,7 +1471,7 @@ export default function App() {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [index, games, loaded, screen]);
+  }, [index, games, loaded, screen, reorderState]);
 
   const selected = games[index];
   const adding = !selected;
@@ -1220,6 +1485,11 @@ export default function App() {
       : selected.exe
         ? t("programMissing")
         : t("notLinked");
+  const trackItems = reorderState
+    ? buildReorderItems(games, reorderState)
+    : games.map((game) => ({ kind: "game" as const, game }));
+  const liftedGame = reorderState ? games.find((game) => game.id === reorderState.gameId) ?? null : null;
+  const activeOptionId = reorderState ? "reorder-gap" : selected ? `game-${selected.id}` : "game-add";
 
   const settingsOpen = screen === "settings";
   const pickerGame = picker ? games.find((game) => game.id === picker.gameId) ?? null : null;
@@ -1229,6 +1499,7 @@ export default function App() {
     <main className={settingsOpen ? "shell is-settings" : "shell"} style={{ "--glow": accent } as CSSProperties}>
       <ArtworkBackdrop src={selected ? art[selected.id] ?? null : null} />
       <div className="glow" />
+      {reorderState && <div className="reorder-dim" aria-hidden="true" />}
       <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen}>
         <div className="brand">
           <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
@@ -1295,11 +1566,30 @@ export default function App() {
             theme={theme}
             language={language}
             hideCoverLabels={hideCoverLabels}
+            audioPreferences={audioPreferences}
             row={settingsRow}
             sgdbConfigured={sgdbConfigured}
             onTheme={applyTheme}
             onLanguage={applyLanguage}
             onHideCoverLabels={applyHideCoverLabels}
+            onBgmEnabled={(enabled) =>
+              applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }))
+            }
+            onSfxEnabled={(enabled) =>
+              applyAudioPreferences((current) => ({ ...current, sfxEnabled: enabled }))
+            }
+            onToggleBgmTrack={(trackId) =>
+              applyAudioPreferences((current) => {
+                const selected = current.selectedBgmTracks[theme] ?? [];
+                const next = selected.includes(trackId)
+                  ? selected.filter((id) => id !== trackId)
+                  : [...selected, trackId];
+                return {
+                  ...current,
+                  selectedBgmTracks: { ...current.selectedBgmTracks, [theme]: next },
+                };
+              })
+            }
             onRow={(row) => {
               rowRef.current = row;
               setSettingsRow(row);
@@ -1319,36 +1609,85 @@ export default function App() {
                   {selected?.blurb || t("addBlurb")}
                 </p>
               )}
-              <p className="status">{statusLabel}</p>
+              <div className="hero-status-row">
+                <p className="status">{statusLabel}</p>
+                {selected && (
+                  <span className="hero-source-mark" role="img" aria-label={t(SOURCE_LABELS[selected.source])}>
+                    <img src={SOURCE_ICONS[selected.source]} alt="" aria-hidden="true" draggable={false} />
+                  </span>
+                )}
+              </div>
               {selected && selected.dlcCount > 0 && (
                 <p className="dlc-count">
                   {t(selected.dlcCount === 1 ? "installedDlc" : "installedDlcs", { count: selected.dlcCount })}
                 </p>
               )}
               {selected?.artworkCredit && <p className="credit">{localizedCredit(selected.artworkCredit, language)}</p>}
+              {reorderState && <p className="reorder-position">{t("reorderPosition", {
+                position: reorderState.dropSlot + 1,
+                count: games.length,
+              })}</p>}
             </div>
           )
         )}
       </section>
 
-      <div className="shelf" ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen}>
+      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen}>
+        {liftedGame && reorderState && (
+          <article
+            className="card reorder-lifted"
+            aria-hidden="true"
+            style={{ "--accent": liftedGame.accent, "--ink": inkFor(liftedGame.accent) } as CSSProperties}
+          >
+            <span className="card-index">{String(reorderState.originalIndex + 1).padStart(2, "0")}</span>
+            {!liftedGame.ready && <span className="card-pill">{t("link")}</span>}
+            {art[liftedGame.id] ? (
+              <img className="card-art" src={art[liftedGame.id]} alt="" draggable={false} />
+            ) : (
+              <span className="card-mark" aria-hidden="true">{markFor(liftedGame.title)}</span>
+            )}
+            <div className="card-copy">
+              <h2>{liftedGame.title}</h2>
+              {liftedGame.developer && <p>{liftedGame.developer}</p>}
+            </div>
+          </article>
+        )}
         <div
           className="track"
           ref={trackRef}
           role="listbox"
           aria-label={t("shelf")}
-          aria-activedescendant={selected ? `game-${selected.id}` : "game-add"}
+          aria-activedescendant={activeOptionId}
         >
-          {games.map((game, gameIndex) => (
+          {trackItems.map((item, itemIndex) => item.kind === "gap" ? (
+            <div
+              key={`reorder-gap-${itemIndex}`}
+              id="reorder-gap"
+              role="option"
+              aria-label={t("reorderPosition", { position: (reorderState?.dropSlot ?? 0) + 1, count: games.length })}
+              aria-selected={Boolean(reorderState)}
+              data-active={Boolean(reorderState)}
+              className="reorder-gap"
+            >
+              <span>{t("drop")}</span>
+            </div>
+          ) : (
+            (() => {
+              const { game } = item;
+              const gameIndex = games.findIndex((candidate) => candidate.id === game.id);
+              return (
             <article
               key={game.id}
               id={`game-${game.id}`}
               role="option"
-              aria-selected={gameIndex === index}
-              data-active={gameIndex === index}
+              aria-selected={!reorderState && gameIndex === index}
+              data-active={!reorderState && gameIndex === index}
               className={[
                 "card",
-                gameIndex === index ? "is-focused" : "",
+                !reorderState && gameIndex === index ? "is-focused" : "",
+                gameIndex < index ? "is-left-of-focus" : gameIndex > index ? "is-right-of-focus" : "",
+                cardTransition?.from === gameIndex ? `is-shuffle-out-${cardTransition.direction}` : "",
+                cardTransition?.to === gameIndex ? `is-shuffle-in-${cardTransition.direction}` : "",
                 art[game.id] ? "has-art" : "",
                 hideCoverLabels && art[game.id] ? "hide-labels" : "",
               ]
@@ -1357,8 +1696,9 @@ export default function App() {
               style={{ "--accent": game.accent, "--ink": inkFor(game.accent) } as CSSProperties}
               onClick={(event) => {
                 event.stopPropagation();
+                if (reorderRef.current) return;
                 if (gameIndex === index) activateRef.current();
-                else setIndex(gameIndex);
+                else selectIndex(gameIndex);
               }}
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>
@@ -1375,17 +1715,28 @@ export default function App() {
                 {game.developer && <p>{game.developer}</p>}
               </div>
             </article>
+              );
+            })()
           ))}
           <article
             id="game-add"
             role="option"
             aria-selected={adding}
-            data-active={adding}
-            className={adding ? "card is-add is-focused" : "card is-add"}
+            data-active={!reorderState && adding}
+            className={[
+              "card",
+              "is-add",
+              adding ? "is-focused" : "",
+              cardTransition?.from === games.length ? `is-shuffle-out-${cardTransition.direction}` : "",
+              cardTransition?.to === games.length ? `is-shuffle-in-${cardTransition.direction}` : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             onClick={(event) => {
               event.stopPropagation();
+              if (reorderRef.current) return;
               if (adding) activateRef.current();
-              else setIndex(games.length);
+              else selectIndex(games.length);
             }}
           >
             <span className="plus" aria-hidden="true" />
@@ -1395,7 +1746,22 @@ export default function App() {
       </div>
 
       <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
-        {settingsOpen ? (
+        {reorderState ? (
+          <>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
+              <span>{t("move")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ↓ / A" : "↓ / Enter"}</kbd>
+              <span>{t(reorderSavingRef.current ? "reorderSaving" : "drop")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              <span>{t("cancel")}</span>
+            </p>
+          </>
+        ) : settingsOpen ? (
           <>
             <p>
               <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
@@ -1433,8 +1799,12 @@ export default function App() {
               </p>
             )}
             <p>
-              <kbd>{controllerConnected ? "Start" : "↑"}</kbd>
+              <kbd>{controllerConnected ? "Start" : ","}</kbd>
               <span>{t("settings")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ↑" : "↑"}</kbd>
+              <span>{t("rearrange")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
@@ -1442,6 +1812,10 @@ export default function App() {
             </p>
           </>
         )}
+        <p className="hint-quiet">
+          <kbd>{controllerConnected ? t("holdLbForMute") : "M"}</kbd>
+          <span>{t(audioPreferences.bgmEnabled ? "muteBgm" : "unmuteBgm")}</span>
+        </p>
         {controllerConnected && (
           <p>
             <kbd>X</kbd>
@@ -1455,6 +1829,9 @@ export default function App() {
           </p>
         )}
       </footer>
+      <p className="reorder-announcement" role="status" aria-live="polite" aria-atomic="true">
+        {reorderAnnouncement}
+      </p>
 
       {controllerDetailsOpen && (
         <div className="art-picker">

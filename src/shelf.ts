@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { accents, sampleGames } from "./sampleLibrary";
 import type {
@@ -56,6 +57,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
     const previous = new Map(previewGames.map((game) => [game.id, game]));
     previewGames = games.map((game) => ({
       ...game,
+      source: previous.get(game.id)?.source ?? "custom",
       artworkPath: previous.get(game.id)?.artworkPath ?? null,
       artworkCredit: previous.get(game.id)?.artworkCredit ?? null,
       dlcCount: previous.get(game.id)?.dlcCount ?? 0,
@@ -112,6 +114,18 @@ export async function rememberGame(id: string): Promise<void> {
 
 export async function launchGame(id: string): Promise<void> {
   await invoke("launch_game", { id });
+}
+
+export async function onGameLaunched(handler: (event: { tracked: boolean }) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  const unlisten = await listen<{ tracked: boolean }>("game-launched", (event) => handler(event.payload));
+  return unlisten;
+}
+
+export async function onGameExited(handler: () => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  const unlisten = await listen("game-exited", () => handler());
+  return unlisten;
 }
 
 export async function uninstallPlan(id: string): Promise<UninstallPlan> {

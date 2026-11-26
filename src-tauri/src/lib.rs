@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -360,6 +360,208 @@ fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct EpicV2Installation {
+    #[serde(rename = "installationId")]
+    installation_id: Option<String>,
+    dir: Option<String>,
+    #[serde(rename = "launchExecutable")]
+    launch_executable: Option<String>,
+    namespace: Option<String>,
+    #[serde(rename = "itemId")]
+    item_id: Option<String>,
+}
+
+fn epic_v2_installations(text: &str) -> Vec<EpicV2Installation> {
+    let mut order = Vec::new();
+    let mut by_id = HashMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        let Some(id) = value
+            .get("installationId")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        let id = id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let is_dlc = value
+            .get("tags")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|tags| {
+                tags.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .any(|tag| {
+                        let tag = tag.trim().to_ascii_lowercase();
+                        tag == "dlc" || tag == "addon" || tag == "add-ons"
+                    })
+            });
+        if is_dlc {
+            continue;
+        }
+        let Ok(installation) = serde_json::from_str::<EpicV2Installation>(trimmed) else {
+            continue;
+        };
+        if installation
+            .dir
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+            || installation
+                .launch_executable
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+        {
+            continue;
+        }
+        if !by_id.contains_key(id) {
+            order.push(id.to_string());
+        }
+        by_id.insert(id.to_string(), installation);
+    }
+    order
+        .into_iter()
+        .filter_map(|id| by_id.remove(&id))
+        .collect()
+}
+
+fn epic_v2_titles(text: &str) -> HashMap<String, String> {
+    let mut titles = HashMap::new();
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return titles;
+    };
+    let Some(items) = value.get("items").and_then(serde_json::Value::as_array) else {
+        return titles;
+    };
+    for item in items {
+        let Some(app) = item.get("appId") else {
+            continue;
+        };
+        let Some(namespace) = app.get("namespaceId").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(item_id) = app.get("itemId").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(title) = item.get("title").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if title.trim().is_empty() {
+            continue;
+        }
+        titles.insert(format!("{namespace}|{item_id}"), title.trim().to_string());
+    }
+    titles
+}
+
+fn title_from_executable(exe: &str) -> String {
+    Path::new(exe)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("Game")
+        .split(|char| char == '.' || char == '_' || char == '-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn epic_v2_data_root() -> Option<PathBuf> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    if let Ok(key) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey("SOFTWARE\\Epic Games\\EpicGamesLauncher")
+    {
+        if let Ok(path) = key.get_value::<String, _>("AppDataPath") {
+            let root = PathBuf::from(path.trim());
+            if root.is_dir() {
+                return Some(root);
+            }
+        }
+    }
+
+    let fallback = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|base| base.join("com.epicgames.eglv2"))?;
+    fallback.is_dir().then_some(fallback)
+}
+
+fn scan_epic_v2(
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    let Some(root) = epic_v2_data_root() else {
+        return;
+    };
+    let Ok(text) = fs::read_to_string(root.join("installations.jsonl")) else {
+        return;
+    };
+
+    let mut titles = HashMap::new();
+    if let Ok(accounts) = fs::read_dir(root.join("cache").join("prod").join("account")) {
+        for account in accounts.flatten() {
+            let Ok(cache) = fs::read_to_string(account.path().join("library-cache.json")) else {
+                continue;
+            };
+            titles.extend(epic_v2_titles(&cache));
+        }
+    }
+
+    for installation in epic_v2_installations(&text) {
+        let Some(id) = installation
+            .installation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let Some(dir) = installation.dir.as_deref() else {
+            continue;
+        };
+        let exe = clean_executable(installation.launch_executable.as_deref(), Some(dir));
+        if exe.is_empty() {
+            continue;
+        }
+        let key = format!(
+            "{}|{}",
+            installation.namespace.as_deref().unwrap_or_default(),
+            installation.item_id.as_deref().unwrap_or_default()
+        );
+        let title = titles
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| title_from_executable(&exe));
+        scan_candidate(
+            found,
+            existing_ids,
+            existing_links,
+            stable_scan_id("epic", id),
+            title,
+            exe,
+        );
+    }
+}
+
 fn scan_epic(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -528,6 +730,7 @@ fn scan_gog(
 #[serde(rename_all = "camelCase")]
 struct GameView {
     id: String,
+    source: GameSource,
     title: String,
     developer: String,
     blurb: String,
@@ -537,6 +740,27 @@ struct GameView {
     artwork_credit: Option<String>,
     ready: bool,
     dlc_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum GameSource {
+    Steam,
+    Epic,
+    Gog,
+    Custom,
+}
+
+fn game_source(game: &Game) -> GameSource {
+    if game.id.starts_with("steam-") {
+        GameSource::Steam
+    } else if game.id.starts_with("epic-") {
+        GameSource::Epic
+    } else if game.id.starts_with("gog-") {
+        GameSource::Gog
+    } else {
+        GameSource::Custom
+    }
 }
 
 #[derive(Serialize)]
@@ -610,6 +834,11 @@ struct UninstallPlan {
 struct UninstallOutcome {
     shelf: ShelfView,
     message: String,
+}
+
+#[derive(Clone, Serialize)]
+struct GameLaunchEvent {
+    tracked: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1249,11 +1478,13 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         .filter(|game| !dlc_parents.contains_key(&game.id))
         .map(|game| {
             let ready = program_ready(&game.exe);
+            let source = game_source(&game);
             let dlc_count = dlc_counts.get(game.id.as_str()).copied().unwrap_or(0);
             let artwork_path =
                 artwork_path_for(app, &game).map(|path| path.to_string_lossy().into_owned());
             GameView {
                 id: game.id,
+                source,
                 title: game.title,
                 developer: game.developer,
                 blurb: game.blurb,
@@ -1397,6 +1628,17 @@ fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
     })
 }
 
+fn scan_all_installed(
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    scan_steam(existing_ids, existing_links, found);
+    scan_epic(existing_ids, existing_links, found);
+    scan_epic_v2(existing_ids, existing_links, found);
+    scan_gog(existing_ids, existing_links, found);
+}
+
 #[tauri::command]
 async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
     let (existing_ids, existing_links) = with_shelf(|| {
@@ -1414,9 +1656,7 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
     })?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut found = Vec::new();
-        scan_steam(&existing_ids, &existing_links, &mut found);
-        scan_epic(&existing_ids, &existing_links, &mut found);
-        scan_gog(&existing_ids, &existing_links, &mut found);
+        scan_all_installed(&existing_ids, &existing_links, &mut found);
         found
     })
     .await
@@ -1965,6 +2205,12 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
     }
 
     let tracked = start_program(exe)?;
+    let _ = app.emit(
+        "game-launched",
+        GameLaunchEvent {
+            tracked: tracked.is_some(),
+        },
+    );
     let _ = with_shelf(|| remember(&app, &id));
 
     let window = app.get_webview_window("main");
@@ -1995,6 +2241,7 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
             }
             let _ = window.set_focus();
         }
+        let _ = app.emit("game-exited", ());
     });
 
     Ok(())
@@ -2268,6 +2515,20 @@ mod tests {
     }
 
     #[test]
+    fn game_source_uses_launcher_id_prefixes_and_custom_fallback() {
+        let mut game = game("C:\\Games\\Custom\\Custom.exe");
+
+        game.id = "steam-620".into();
+        assert_eq!(game_source(&game), GameSource::Steam);
+        game.id = "epic-celeste".into();
+        assert_eq!(game_source(&game), GameSource::Epic);
+        game.id = "gog-12345".into();
+        assert_eq!(game_source(&game), GameSource::Gog);
+        game.id = "custom-game".into();
+        assert_eq!(game_source(&game), GameSource::Custom);
+    }
+
+    #[test]
     fn steam_urls_are_limited_to_a_safe_set() {
         assert!(is_steam_url("steam://rungameid/400"));
         assert!(!is_steam_url("steam://"));
@@ -2516,6 +2777,49 @@ mod tests {
         assert_eq!(manifest.app_name.as_deref(), Some("OrbitGame"));
         assert_eq!(manifest.display_name.as_deref(), Some("Orbit Game"));
         assert_eq!(manifest.is_application, Some(true));
+    }
+
+    #[test]
+    fn epic_v2_installations_keeps_latest_record_per_id() {
+        let text = concat!(
+            r#"{"installationId":"AAA","dir":"C:\\Games\\One","launchExecutable":"old.exe","namespace":"ns","itemId":"a"}"#,
+            "\n",
+            r#"{"installationId":"AAA","dir":"C:\\Games\\One","launchExecutable":"new.exe","namespace":"ns","itemId":"a"}"#,
+            "\n",
+        );
+        let found = epic_v2_installations(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].launch_executable.as_deref(), Some("new.exe"));
+    }
+
+    #[test]
+    fn epic_v2_installations_skips_dlc_and_missing_exe() {
+        let text = concat!(
+            r#"{"installationId":"DLC","dir":"C:\\Games\\One","launchExecutable":"dlc.exe","namespace":"ns","itemId":"x","tags":["dlc"]}"#,
+            "\n",
+            r#"{"installationId":"NOEXE","dir":"C:\\Games\\Two","launchExecutable":"","namespace":"ns","itemId":"y"}"#,
+            "\n",
+        );
+        assert!(epic_v2_installations(text).is_empty());
+    }
+
+    #[test]
+    fn epic_v2_titles_match_namespace_and_item_id() {
+        let text = r#"{"items":[{"appId":{"namespaceId":"ns","itemId":"a"},"title":"Real Title"},{"appId":{"namespaceId":"other","itemId":"a"},"title":"Wrong Title"}]}"#;
+        let titles = epic_v2_titles(text);
+        assert_eq!(titles.get("ns|a").map(String::as_str), Some("Real Title"));
+        assert_eq!(
+            titles.get("other|a").map(String::as_str),
+            Some("Wrong Title")
+        );
+    }
+
+    #[test]
+    fn title_from_executable_falls_back() {
+        assert_eq!(
+            title_from_executable(r"C:\Games\BadNorth\BadNorth.exe"),
+            "BadNorth"
+        );
     }
 
     #[test]

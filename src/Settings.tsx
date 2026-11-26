@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import { translate } from "./i18n";
 import type { Language, ThemeName } from "./types";
 
@@ -6,11 +7,15 @@ type SettingsProps = {
   theme: ThemeName;
   language: Language;
   hideCoverLabels: boolean;
+  audioPreferences: AudioPreferences;
   row: number;
   sgdbConfigured: boolean;
   onTheme: (theme: ThemeName) => void;
   onLanguage: (language: Language) => void;
   onHideCoverLabels: (hide: boolean) => void;
+  onBgmEnabled: (enabled: boolean) => void;
+  onSfxEnabled: (enabled: boolean) => void;
+  onToggleBgmTrack: (trackId: string) => void;
   onRow: (row: number) => void;
   onClose: () => void;
   onSaveKey: (key: string) => Promise<boolean>;
@@ -28,11 +33,15 @@ export default function Settings({
   theme,
   language,
   hideCoverLabels,
+  audioPreferences,
   row,
   sgdbConfigured,
   onTheme,
   onLanguage,
   onHideCoverLabels,
+  onBgmEnabled,
+  onSfxEnabled,
+  onToggleBgmTrack,
   onRow,
   onClose,
   onSaveKey,
@@ -107,7 +116,7 @@ export default function Settings({
           </p>
         </div>
         <span className="settings-count" aria-label={t("settingCount")}>
-          05
+          08
         </span>
       </header>
 
@@ -316,13 +325,119 @@ export default function Settings({
         </section>
 
         <section
-          className={row === 4 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          className={row === 4 ? "setting is-focused" : "setting"}
+          aria-labelledby="bgm-title"
+          aria-describedby="bgm-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">05</span>
+            <div>
+              <h2 id="bgm-title">{t("backgroundMusic")}</h2>
+              <p id="bgm-description">{t("backgroundMusicDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="audio-bgm-toggle"
+              type="button"
+              className={audioPreferences.bgmEnabled ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={audioPreferences.bgmEnabled}
+              aria-labelledby="bgm-title"
+              aria-describedby="bgm-description"
+              onFocus={() => onRow(4)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(4);
+                onBgmEnabled(!audioPreferences.bgmEnabled);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{audioPreferences.bgmEnabled ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>
+
+        <section
+          className={row === 5 ? "setting is-focused" : "setting"}
+          aria-labelledby="sfx-title"
+          aria-describedby="sfx-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">06</span>
+            <div>
+              <h2 id="sfx-title">{t("navigationSound")}</h2>
+              <p id="sfx-description">{t("navigationSoundDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="audio-sfx-toggle"
+              type="button"
+              className={audioPreferences.sfxEnabled ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={audioPreferences.sfxEnabled}
+              aria-labelledby="sfx-title"
+              aria-describedby="sfx-description"
+              onFocus={() => onRow(5)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(5);
+                onSfxEnabled(!audioPreferences.sfxEnabled);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{audioPreferences.sfxEnabled ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>
+
+        <section
+          className={row === 6 ? "setting is-focused" : "setting"}
+          aria-labelledby="bgm-tracks-title"
+          aria-describedby="bgm-tracks-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">07</span>
+            <div>
+              <h2 id="bgm-tracks-title">{t("musicTracks")}</h2>
+              <p id="bgm-tracks-description">{t("musicTracksDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content audio-track-list" role="group" aria-labelledby="bgm-tracks-title">
+            {BGM_TRACKS[theme].map((track) => {
+              const checked = audioPreferences.selectedBgmTracks[theme]?.includes(track.id) ?? false;
+              return (
+                <button
+                  id={`bgm-track-${track.id}`}
+                  key={track.id}
+                  type="button"
+                  className={checked ? "key-button audio-track is-on" : "key-button audio-track"}
+                  role="checkbox"
+                  aria-checked={checked}
+                  onFocus={() => onRow(6)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(6);
+                    onToggleBgmTrack(track.id);
+                  }}
+                >
+                  <span className="preference-toggle-indicator" aria-hidden="true" />
+                  <span>{track.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section
+          className={row === 7 ? "setting setting-scan is-focused" : "setting setting-scan"}
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
           <div className="setting-copy">
             <span className="setting-index" aria-hidden="true">
-              05
+              08
             </span>
             <div>
               <h2 id="launchers-title">{t("installedLaunchers")}</h2>
@@ -339,10 +454,10 @@ export default function Settings({
               disabled={scanning}
               aria-busy={scanning}
               aria-describedby="launchers-description scan-status"
-              onFocus={() => onRow(4)}
+              onFocus={() => onRow(7)}
               onClick={(event) => {
                 event.stopPropagation();
-                onRow(4);
+                onRow(7);
                 void scan();
               }}
             >
@@ -360,7 +475,7 @@ export default function Settings({
         <button
           id="settings-done"
           type="button"
-          className={row === 5 ? "setting-done is-focused" : "setting-done"}
+          className={row === 8 ? "setting-done is-focused" : "setting-done"}
           onFocus={() => onRow(5)}
           onClick={(event) => {
             event.stopPropagation();

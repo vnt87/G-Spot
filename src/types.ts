@@ -1,5 +1,6 @@
 export type Game = {
   id: string;
+  source: GameSource;
   title: string;
   developer: string;
   blurb: string;
@@ -11,6 +12,7 @@ export type Game = {
   dlcCount: number;
 };
 
+export type GameSource = "steam" | "epic" | "gog" | "custom";
 export type ThemeName = "night" | "skeu" | "famicom";
 export type Language = "en" | "vi";
 
@@ -22,7 +24,7 @@ export type Shelf = {
   language: Language;
 };
 
-export type GameDraft = Omit<Game, "ready" | "artworkPath" | "artworkCredit" | "dlcCount">;
+export type GameDraft = Omit<Game, "source" | "ready" | "artworkPath" | "artworkCredit" | "dlcCount">;
 
 export type ArtSource = "steam" | "steamgriddb";
 

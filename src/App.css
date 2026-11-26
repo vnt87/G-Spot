@@ -53,9 +53,11 @@ a {
 .artwork-backdrop {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
   border-radius: inherit;
+  isolation: isolate;
 }
 
 .backdrop-image {
@@ -67,14 +69,6 @@ a {
   object-position: center 25%;
   filter: blur(10px) saturate(0.88);
   transform: scale(1.04);
-}
-
-.backdrop-image.is-current {
-  animation: backdrop-deal-in 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.backdrop-image.is-previous {
-  animation: backdrop-deal-out 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .backdrop-scrim {
@@ -95,6 +89,14 @@ a {
   background: radial-gradient(78vw 52vh at 16% 18%, var(--glow, var(--signal)), transparent 70%);
   opacity: 0.3;
   transition: background 640ms linear;
+}
+
+.reorder-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgba(0, 0, 0, 0.58);
+  pointer-events: none;
 }
 
 .top,
@@ -317,6 +319,17 @@ a {
   letter-spacing: 0.04em;
 }
 
+.hero-status-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  width: fit-content;
+}
+
+.hero-status-row .status {
+  margin-bottom: 0;
+}
+
 .credit {
   margin: 0.35em 0 0;
   color: var(--quiet);
@@ -335,17 +348,25 @@ a {
   animation: shelf-in 360ms var(--ease);
 }
 
+.shelf.is-rearranging {
+  z-index: 3;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
 .track {
   display: flex;
   align-items: center;
   gap: clamp(16px, 1.5vw, 28px);
   width: max-content;
   height: 100%;
+  perspective: 1050px;
+  transform-style: preserve-3d;
   will-change: transform;
 }
 
 .track.is-settled {
-  transition: transform 560ms var(--ease);
+  transition: transform 680ms var(--ease);
 }
 
 .card {
@@ -361,8 +382,22 @@ a {
   transform: scale(0.96);
   transition:
     transform 420ms var(--ease),
+    translate 420ms var(--ease),
+    rotate 420ms var(--ease),
     opacity 420ms var(--ease),
     box-shadow 420ms var(--ease);
+}
+
+.card.has-art.is-left-of-focus:not(.is-focused) {
+  translate: 0 0 -10px;
+  transform: perspective(900px) rotateY(20deg) rotateZ(2deg) translateY(var(--card-rest-y, 0px)) scale(0.96);
+  transform-style: preserve-3d;
+}
+
+.card.has-art.is-right-of-focus:not(.is-focused) {
+  translate: 0 0 -10px;
+  transform: perspective(900px) rotateY(-20deg) rotateZ(-2deg) translateY(var(--card-rest-y, 0px)) scale(0.96);
+  transform-style: preserve-3d;
 }
 
 .card.is-focused {
@@ -371,6 +406,69 @@ a {
   box-shadow:
     0 0 0 4px var(--signal),
     0 24px 44px rgba(0, 0, 0, 0.32);
+}
+
+.card.reorder-lifted {
+  position: absolute;
+  top: -32px;
+  left: 50%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 1;
+  transform: translateX(-50%);
+  transform-origin: center top;
+  box-shadow:
+    0 0 0 3px var(--signal),
+    0 28px 52px rgba(0, 0, 0, 0.48);
+}
+
+.reorder-gap {
+  display: grid;
+  flex: 0 0 auto;
+  width: calc(clamp(210px, 38vh, 430px) * 2 / 3);
+  height: clamp(210px, 38vh, 430px);
+  place-items: center;
+  border: 3px dashed rgba(244, 241, 234, 0.48);
+  border-radius: 22px;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: clamp(20px, 1.5vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.reorder-gap[data-active="true"] {
+  border-color: var(--signal);
+  background: rgba(240, 180, 41, 0.1);
+  color: var(--paper);
+  opacity: 1;
+  transform: scale(1.035);
+}
+
+.reorder-position {
+  margin: 0.4em 0 0;
+  color: var(--signal);
+  font-size: clamp(18px, 1.25vw, 24px);
+  font-weight: 700;
+}
+
+.reorder-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .card-index,
@@ -393,6 +491,22 @@ a {
   padding: 0.18em 0.65em 0.14em;
   border: 2px solid currentColor;
   border-radius: 999px;
+}
+
+.hero-source-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 1.1em;
+}
+
+.hero-source-mark img {
+  display: block;
+  width: auto;
+  max-width: 4.5em;
+  height: 1em;
+  object-fit: contain;
+  filter: brightness(0) saturate(100%) invert(69%) sepia(5%) saturate(280%) hue-rotate(356deg) brightness(90%) contrast(88%);
 }
 
 .card-mark {
@@ -428,6 +542,30 @@ a {
   background: linear-gradient(180deg, transparent, rgba(6, 8, 10, 0.84));
   color: #fffaf3;
   transition: opacity 180ms ease;
+}
+
+.card.is-shuffle-in-next {
+  z-index: 4;
+  animation: card-shuffle-in-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-out-next {
+  z-index: 3;
+  animation: card-shuffle-out-next 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-in-previous {
+  z-index: 4;
+  animation: card-shuffle-in-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
+}
+
+.card.is-shuffle-out-previous {
+  z-index: 3;
+  animation: card-shuffle-out-previous 720ms cubic-bezier(0.22, 0.72, 0.18, 1) both;
+  transform-style: preserve-3d;
 }
 
 .card.has-art.hide-labels .card-copy {
@@ -600,29 +738,102 @@ kbd {
   }
 }
 
-@keyframes backdrop-deal-in {
+@keyframes card-shuffle-in-next {
   from {
-    opacity: 0;
-    filter: blur(18px) saturate(0.8);
-    transform: translate3d(4%, 0, 0) scale(1.04);
+    opacity: 0.7;
+    translate: 22px 0;
+    rotate: y -16deg;
+    scale: 0.92;
+  }
+  48% {
+    opacity: 1;
+    translate: 0 -16px;
+    rotate: y 5deg;
+    scale: 1.08;
   }
   to {
     opacity: 1;
-    filter: blur(10px) saturate(0.88);
-    transform: translate3d(0, 0, 0) scale(1.04);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
   }
 }
 
-@keyframes backdrop-deal-out {
+@keyframes card-shuffle-out-next {
   from {
-    opacity: 1;
-    filter: blur(10px) saturate(0.88);
-    transform: translate3d(0, 0, 0) scale(1.04);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+  48% {
+    translate: -14px -14px;
+    rotate: y 12deg;
+    scale: 0.94;
   }
   to {
-    opacity: 0;
-    filter: blur(16px) saturate(0.8);
-    transform: translate3d(-4%, 0, 0) scale(1.015);
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-in-previous {
+  from {
+    opacity: 0.7;
+    translate: -22px 0;
+    rotate: y 16deg;
+    scale: 0.92;
+  }
+  48% {
+    opacity: 1;
+    translate: 0 -16px;
+    rotate: y -5deg;
+    scale: 1.08;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-out-previous {
+  from {
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+  48% {
+    translate: 14px -14px;
+    rotate: y -12deg;
+    scale: 0.94;
+  }
+  to {
+    translate: 0 0;
+    rotate: y 0deg;
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-reduced-in {
+  from {
+    scale: 0.97;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@keyframes card-shuffle-reduced-out {
+  from {
+    scale: 1;
+  }
+  50% {
+    scale: 0.985;
+  }
+  to {
+    scale: 1;
   }
 }
 
@@ -640,11 +851,18 @@ kbd {
     animation: none;
   }
 
-  .backdrop-image.is-previous {
-    display: none;
+  .card.is-shuffle-in-next,
+  .card.is-shuffle-in-previous {
+    animation: card-shuffle-reduced-in 180ms ease-out both;
+  }
+
+  .card.is-shuffle-out-next,
+  .card.is-shuffle-out-previous {
+    animation: card-shuffle-reduced-out 180ms ease-out both;
   }
 
   .card,
+  .reorder-gap,
   .track.is-settled,
   .glow,
   .theme-option,
@@ -654,6 +872,10 @@ kbd {
   .preference-toggle-indicator::after,
   .card.has-art .card-copy {
     transition: none;
+  }
+
+  .reorder-gap[data-active="true"] {
+    transform: none;
   }
 }
 
@@ -1009,6 +1231,35 @@ kbd {
   min-width: 190px;
   border-radius: 999px;
   text-align: left;
+}
+
+.audio-track-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.audio-track {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: min(240px, 100%);
+  text-align: left;
+}
+
+.audio-track.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+.audio-track.is-on .preference-toggle-indicator {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 45%, transparent);
+}
+
+.audio-track.is-on .preference-toggle-indicator::after {
+  transform: translateX(18px);
 }
 
 .preference-toggle-indicator {
@@ -1603,6 +1854,7 @@ html[data-theme="skeu"] .setting {
 }
 
 html[data-theme="skeu"] .card {
+  --card-rest-y: 8px;
   opacity: 1;
   border-radius: 18px 18px 26px 26px;
   transform: translateY(8px) scale(0.96);
@@ -1629,6 +1881,10 @@ html[data-theme="skeu"] .card.is-focused {
     0 0 0 4px #f0d48a,
     0 16px 0 rgba(42, 24, 12, 0.32),
     0 28px 22px rgba(0, 0, 0, 0.32);
+}
+
+html[data-theme="skeu"] .card.reorder-lifted {
+  transform: translateX(-50%);
 }
 
 html[data-theme="skeu"] .card-pill {
@@ -1871,6 +2127,7 @@ html[data-theme="famicom"] .setting {
 }
 
 html[data-theme="famicom"] .card {
+  --card-rest-y: 8px;
   overflow: hidden;
   border: 2px solid #8e7963;
   border-radius: 18px 18px 26px 26px;
@@ -1909,6 +2166,10 @@ html[data-theme="famicom"] .card.is-focused {
     0 0 0 4px #c93130,
     0 12px 0 #88735f,
     0 25px 22px rgba(54, 36, 30, 0.3);
+}
+
+html[data-theme="famicom"] .card.reorder-lifted {
+  transform: translateX(-50%);
 }
 
 html[data-theme="famicom"] .card-copy {
@@ -2011,6 +2272,13 @@ html[data-theme="famicom"] .theme-option.is-on .theme-option-detail {
 
 html[data-theme="famicom"] .theme-option.is-on .theme-check {
   color: #ffc880;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="skeu"] .card.reorder-lifted,
+  html[data-theme="famicom"] .card.reorder-lifted {
+    transform: translateX(-50%);
+  }
 }
 
 html[data-theme="famicom"] .hints {
