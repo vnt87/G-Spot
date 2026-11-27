@@ -2092,6 +2092,109 @@ fn scan_all_installed(
     scan_gog(existing_ids, existing_links, found);
 }
 
+fn custom_game_id(path: &Path) -> String {
+    let normalized = normalized_link(&path.to_string_lossy());
+    let hash = normalized
+        .bytes()
+        .fold(0xcbf29ce484222325u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        });
+    format!("custom-{hash:016x}")
+}
+
+fn scan_custom_directory(
+    directory: &Path,
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+    found: &mut Vec<ScannedGame>,
+) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            scan_custom_directory(&path, existing_ids, existing_links, found);
+            continue;
+        }
+        if !is_executable_file(&path) {
+            continue;
+        }
+        let exe = path.to_string_lossy().into_owned();
+        let Some(title) = path.file_stem().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        scan_candidate(
+            found,
+            existing_ids,
+            existing_links,
+            custom_game_id(&path),
+            title.to_string(),
+            exe,
+        );
+    }
+}
+
+fn discover_custom_games_in_roots(
+    drive_roots: &[PathBuf],
+    existing_ids: &HashSet<String>,
+    existing_links: &HashSet<String>,
+) -> Vec<ScannedGame> {
+    let mut found = Vec::new();
+    for root in drive_roots {
+        scan_custom_directory(
+            &root.join("Games"),
+            existing_ids,
+            existing_links,
+            &mut found,
+        );
+    }
+    found
+}
+
+fn windows_drive_roots() -> Vec<PathBuf> {
+    use windows::Win32::Storage::FileSystem::GetLogicalDrives;
+
+    let drives = unsafe { GetLogicalDrives() };
+    (0..26)
+        .filter(|index| drives & (1 << index) != 0)
+        .map(|index| PathBuf::from(format!("{}:\\", char::from(b'A' + index as u8))))
+        .collect()
+}
+
+#[tauri::command]
+async fn scan_custom_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
+    let (existing_ids, existing_links, manually_removed_game_ids) = with_shelf(|| {
+        let (library_path, state_path) = shelf_paths(&app)?;
+        let library = read_library(&library_path)?;
+        let state = read_state_file(&state_path);
+        let existing_ids: HashSet<String> =
+            library.games.iter().map(|game| game.id.clone()).collect();
+        let existing_links: HashSet<String> = library
+            .games
+            .iter()
+            .filter(|game| !game.exe.trim().is_empty())
+            .map(|game| normalized_link(&game.exe))
+            .collect();
+        Ok((
+            existing_ids,
+            existing_links,
+            state.manually_removed_game_ids,
+        ))
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut found =
+            discover_custom_games_in_roots(&windows_drive_roots(), &existing_ids, &existing_links);
+        found.retain(|game| !is_manual_removal_suppressed(&manually_removed_game_ids, &game.id));
+        found
+    })
+    .await
+    .map_err(|_| "The custom game scan could not complete.".to_string())
+}
+
 #[tauri::command]
 async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
     let (existing_ids, existing_links, manually_removed_game_ids) = with_shelf(|| {
@@ -3039,6 +3142,7 @@ pub fn run() {
             load_shelf,
             save_shelf,
             scan_installed_games,
+            scan_custom_games,
             remember_game,
             launch_game,
             uninstall_plan,
@@ -3741,6 +3845,88 @@ mod tests {
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "epic-new");
+    }
+
+    fn custom_games_test_directory() -> PathBuf {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../.superpowers/sdd/2026-11-27-custom-games-scan/fixtures")
+            .join(format!("g-spot-custom-games-test-{}", uuid_like_id()));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn custom_game_scan_finds_nested_executables_and_shortcuts_only() {
+        let drive = custom_games_test_directory();
+        let games = drive.join("Games");
+        let nested = games.join("Orbit").join("Binaries");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("Orbit.exe"), b"").unwrap();
+        fs::write(games.join("Orbit.lnk"), b"").unwrap();
+        fs::write(games.join("readme.txt"), b"").unwrap();
+        fs::write(games.join("setup.msi"), b"").unwrap();
+
+        let found = discover_custom_games_in_roots(
+            std::slice::from_ref(&drive),
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().any(|game| game.title == "Orbit"));
+        assert!(found.iter().any(|game| game.exe.ends_with("Orbit.lnk")));
+        fs::remove_dir_all(drive).unwrap();
+    }
+
+    #[test]
+    fn custom_game_scan_ids_are_stable_and_valid() {
+        let drive = custom_games_test_directory();
+        let game = drive.join("Games").join("Orbit");
+        fs::create_dir_all(&game).unwrap();
+        let executable = game.join("Orbit.exe");
+        fs::write(&executable, b"").unwrap();
+
+        let first = discover_custom_games_in_roots(
+            std::slice::from_ref(&drive),
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+        let second = discover_custom_games_in_roots(
+            std::slice::from_ref(&drive),
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+
+        assert_eq!(first[0].id, second[0].id);
+        assert!(valid_game_id(&first[0].id));
+        fs::remove_dir_all(drive).unwrap();
+    }
+
+    #[test]
+    fn custom_game_scan_skips_known_paths_and_duplicate_executables() {
+        let drive = custom_games_test_directory();
+        let games = drive.join("Games");
+        let duplicate = games.join("Orbit");
+        fs::create_dir_all(&duplicate).unwrap();
+        let executable = duplicate.join("Orbit.exe");
+        fs::write(&executable, b"").unwrap();
+        fs::create_dir_all(games.join("Orbit-copy")).unwrap();
+        fs::write(games.join("Orbit-copy").join("Orbit.exe"), b"").unwrap();
+        let known_links = HashSet::from([normalized_link(&executable.to_string_lossy())]);
+
+        let found = discover_custom_games_in_roots(
+            std::slice::from_ref(&drive),
+            &HashSet::new(),
+            &known_links,
+        );
+
+        assert_eq!(found.len(), 1);
+        assert!(found[0].exe.ends_with("Orbit.exe"));
+        assert_ne!(
+            normalized_link(&found[0].exe),
+            normalized_link(&executable.to_string_lossy())
+        );
+        fs::remove_dir_all(drive).unwrap();
     }
 
     #[test]

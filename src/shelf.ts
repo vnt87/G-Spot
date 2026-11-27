@@ -108,6 +108,11 @@ export async function scanInstalledGames(): Promise<GameDraft[]> {
   return invoke<GameDraft[]>("scan_installed_games");
 }
 
+export async function scanCustomGames(): Promise<GameDraft[]> {
+  if (!isDesktop()) return [];
+  return invoke<GameDraft[]>("scan_custom_games");
+}
+
 export async function saveTheme(theme: ThemeName): Promise<void> {
   if (!isDesktop()) {
     previewTheme = theme;

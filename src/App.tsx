@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Settings from "./Settings";
+import CustomGamesReview from "./CustomGamesReview";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
   playSwitchSfx,
@@ -55,6 +56,7 @@ import {
   saveLanguage,
   saveSteamGridDbKey,
   saveTheme,
+  scanCustomGames,
   scanInstalledGames,
   searchArtwork,
   steamGridDbStatus,
@@ -62,7 +64,7 @@ import {
   uninstallGame,
   uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, ControllerScheme, Game, GameSource, Language, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, Language, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
 
 const ADD_ACCENT = "#F0B429";
@@ -209,6 +211,7 @@ export default function App() {
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [art, setArt] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
+  const [customGameCandidates, setCustomGameCandidates] = useState<GameDraft[] | null>(null);
   const [controllerConnected, setControllerConnected] = useState(false);
   const [controllers, setControllers] = useState<ControllerInfo[]>([]);
   const [controllerDetailsOpen, setControllerDetailsOpen] = useState(false);
@@ -265,6 +268,7 @@ export default function App() {
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
   const pickerRef = useRef<Picker | null>(picker);
+  const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
   const requestedArt = useRef(new Set<string>());
   const scanPromise = useRef<Promise<number> | null>(null);
   const autoArtworkQueue = useRef<Promise<void>>(Promise.resolve());
@@ -280,6 +284,7 @@ export default function App() {
   audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
   pickerRef.current = picker;
+  customGameCandidatesRef.current = customGameCandidates;
   uninstallPlanRef.current = uninstallPlan;
   uninstallErrorRef.current = uninstallError;
 
@@ -599,6 +604,71 @@ export default function App() {
     [applyShelf, desktop, queueAutomaticArtwork, showToast],
   );
 
+  const dismissCustomGamesReview = useCallback(() => {
+    customGameCandidatesRef.current = null;
+    setCustomGameCandidates(null);
+  }, []);
+
+  const confirmCustomGames = useCallback(
+    async (selected: GameDraft[]): Promise<boolean> => {
+      try {
+        const freshShelf = await loadShelf();
+        const knownIds = new Set(freshShelf.games.map((game) => game.id));
+        const knownLinks = new Set(
+          freshShelf.games
+            .filter((game) => game.exe)
+            .map((game) => game.exe.trim().toLowerCase()),
+        );
+        const additions = selected.filter(
+          (game) =>
+            !knownIds.has(game.id) &&
+            (!game.exe || !knownLinks.has(game.exe.trim().toLowerCase())),
+        );
+        if (additions.length === 0) {
+          dismissCustomGamesReview();
+          showToast(t("customGamesNoLongerAvailable"));
+          return true;
+        }
+        const shelf = await saveShelf([...freshShelf.games.map(toDraft), ...additions]);
+        applyShelf(shelf.games, gamesRef.current[indexRef.current]?.id);
+        queueAutomaticArtwork(additions.map((game) => game.id));
+        showToast(
+          additions.length === 1
+            ? t("customGameAddedOne")
+            : t("customGamesAddedMany", { count: additions.length }),
+        );
+        return true;
+      } catch (error: unknown) {
+        showToast(messageFor(error));
+        return false;
+      }
+    },
+    [applyShelf, dismissCustomGamesReview, queueAutomaticArtwork, showToast],
+  );
+
+  const reviewCustomGames = useCallback(async () => {
+    if (!desktop) return;
+    try {
+      const candidates = await scanCustomGames();
+      if (candidates.length > 0 && customGameCandidatesRef.current === null) {
+        customGameCandidatesRef.current = candidates;
+        setCustomGameCandidates(candidates);
+      }
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+    }
+  }, [desktop, showToast]);
+
+  const moveCustomGamesFocus = useCallback((direction: -1 | 1) => {
+    const controls = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".custom-games-panel button:not(:disabled), .custom-games-panel input:not(:disabled)",
+      ),
+    );
+    const current = controls.indexOf(document.activeElement as HTMLElement);
+    controls[(current + direction + controls.length) % controls.length]?.focus();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     loadShelf()
@@ -618,7 +688,10 @@ export default function App() {
         const found = shelf.lastId ? shelf.games.findIndex((game) => game.id === shelf.lastId) : 0;
         setIndex(found >= 0 ? found : 0);
         setLoaded(true);
-        void scanLaunchers(false);
+        void (async () => {
+          await scanLaunchers(false);
+          await reviewCustomGames();
+        })();
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -628,7 +701,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [scanLaunchers, showToast]);
+  }, [reviewCustomGames, scanLaunchers, showToast]);
 
   useEffect(() => {
     void steamGridDbStatus()
@@ -1513,7 +1586,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1597,7 +1670,16 @@ export default function App() {
         }
         if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
         else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
-        if (controllerDetailsRef.current) {
+        if (customGameCandidatesRef.current) {
+          held.clear();
+          if ((left && !previousLeft) || (up && !previousUp)) moveCustomGamesFocus(-1);
+          if ((right && !previousRight) || (down && !previousDown)) moveCustomGamesFocus(1);
+          if (buttonB && !previousB) dismissCustomGamesReview();
+          if (buttonA && !previousA) {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement) active.click();
+          }
+        } else if (controllerDetailsRef.current) {
           held.clear();
           if ((buttonB && !previousB) || (buttonA && !previousA) || !connected) closeControllerDetails();
         } else if (exitOpenRef.current) {
@@ -2152,6 +2234,17 @@ export default function App() {
       <p className="reorder-announcement" role="status" aria-live="polite" aria-atomic="true">
         {reorderAnnouncement}
       </p>
+
+      {customGameCandidates && (
+        <CustomGamesReview
+          candidates={customGameCandidates}
+          language={language}
+          controllerConnected={controllerConnected}
+          controllerScheme={controllerScheme}
+          onConfirm={confirmCustomGames}
+          onDismiss={dismissCustomGamesReview}
+        />
+      )}
 
       {controllerDetailsOpen && (
         <div className="art-picker">
