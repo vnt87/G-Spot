@@ -852,6 +852,19 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file() && is_program_extension(path)
 }
 
+// Uninstall registry strings always describe a Windows program, so the
+// extension check must not follow the host platform's target rules.
+#[cfg(any(windows, test))]
+fn has_windows_program_extension(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("exe" | "lnk")
+    )
+}
+
 #[cfg(any(windows, test))]
 fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     let text = raw.trim();
@@ -878,7 +891,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
         }
     }
     let path = PathBuf::from(program.trim());
-    if !is_program_extension(&path) {
+    if !has_windows_program_extension(&path) {
         return None;
     }
 
