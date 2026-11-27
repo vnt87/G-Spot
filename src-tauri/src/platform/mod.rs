@@ -13,6 +13,7 @@ mod windows;
 
 pub(crate) enum LaunchTracking {
     Child(std::process::Child),
+    #[cfg(windows)]
     WindowsHandle(isize),
     Detached,
 }
@@ -135,8 +136,6 @@ pub(crate) fn wait_for_exit(tracking: LaunchTracking) -> Option<u32> {
             .and_then(|code| u32::try_from(code).ok()),
         #[cfg(windows)]
         LaunchTracking::WindowsHandle(raw) => Some(windows::wait_for_process_code(raw)),
-        #[cfg(not(windows))]
-        LaunchTracking::WindowsHandle(_) => None,
         LaunchTracking::Detached => None,
     }
 }

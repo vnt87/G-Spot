@@ -62,6 +62,7 @@ struct StateFile {
 
 struct KeepDisplayAwakePreference(AtomicBool);
 
+#[cfg(any(windows, test))]
 fn execution_state_flags(keep_display_awake: bool) -> u32 {
     const ES_CONTINUOUS: u32 = 0x8000_0000;
     const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
@@ -226,6 +227,7 @@ fn vdf_values(text: &str, wanted: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(any(windows, test))]
 fn stable_scan_id(prefix: &str, value: &str) -> String {
     let suffix: String = value
         .chars()
@@ -247,6 +249,7 @@ fn stable_scan_id(prefix: &str, value: &str) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn uuid_like_id() -> String {
     // Only used when a manifest does not provide a usable source identifier.
     format!(
@@ -647,7 +650,7 @@ struct PlatformInfo {
     keep_display_awake: bool,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct EpicManifest {
@@ -833,6 +836,7 @@ fn steam_app_id(exe: &str) -> Option<String> {
     (!id.is_empty() && id.len() <= 10).then_some(id)
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 fn numeric_id<'a>(prefix: &str, game_id: &'a str) -> Option<&'a str> {
     let value = game_id.strip_prefix(prefix)?;
     (!value.is_empty() && value.chars().all(|char| char.is_ascii_digit())).then_some(value)
@@ -848,6 +852,7 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file() && is_program_extension(path)
 }
 
+#[cfg(any(windows, test))]
 fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     let text = raw.trim();
     if text.is_empty() {
@@ -2553,6 +2558,7 @@ mod tests {
         assert_eq!(found[0].id, "epic-new");
     }
 
+    #[cfg(windows)]
     #[test]
     fn epic_manifest_fields_are_read() {
         let payload = r#"{
