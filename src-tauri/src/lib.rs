@@ -10,9 +10,7 @@ use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
 #[cfg(windows)]
-use windows::Win32::System::Power::{
-    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, EXECUTION_STATE, SetThreadExecutionState,
-};
+use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
 mod platform;
 
@@ -65,9 +63,12 @@ struct StateFile {
 struct KeepDisplayAwakePreference(AtomicBool);
 
 fn execution_state_flags(keep_display_awake: bool) -> u32 {
-    ES_CONTINUOUS.0
+    const ES_CONTINUOUS: u32 = 0x8000_0000;
+    const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+
+    ES_CONTINUOUS
         | if keep_display_awake {
-            ES_DISPLAY_REQUIRED.0
+            ES_DISPLAY_REQUIRED
         } else {
             0
         }
@@ -646,10 +647,9 @@ struct PlatformInfo {
     keep_display_awake: bool,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-#[cfg(any(windows, test))]
 struct EpicManifest {
     app_name: Option<String>,
     display_name: Option<String>,
@@ -2384,6 +2384,7 @@ mod tests {
         assert_eq!(numeric_id("gog-", "gog-abc"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn uninstall_entries_must_match_the_game() {
         let mut linked = game("C:\\Games\\Orbit\\Orbit.exe");
