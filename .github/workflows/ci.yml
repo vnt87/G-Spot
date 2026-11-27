@@ -86,4 +86,6 @@ jobs:
 
       - name: Verify macOS binary architecture
         if: runner.os == 'macOS'
-        run: lipo -verify_arch ${{ matrix.arch }} src-tauri/target/release/g-spot
+        run: |
+          lipo -info src-tauri/target/release/g-spot
+          lipo src-tauri/target/release/g-spot -verify_arch ${{ matrix.arch }}
