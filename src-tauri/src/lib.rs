@@ -2312,6 +2312,7 @@ mod tests {
         assert!(!is_steam_url("https://example.com"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_platform_accepts_existing_target_types_only() {
         assert!(super::platform::is_supported_target(
@@ -2353,7 +2354,7 @@ mod tests {
             r#""C:\Games\Orbit\unins000.exe" /VERYSILENT /DIR="C:\Games\Orbit""#,
         )
         .unwrap();
-        assert_eq!(path.file_name().unwrap(), "unins000.exe");
+        assert_eq!(path.to_string_lossy(), "C:\\Games\\Orbit\\unins000.exe");
         assert_eq!(arguments, vec!["/VERYSILENT", "/DIR=C:\\Games\\Orbit"]);
         assert_eq!(
             command_line(&["steam://uninstall/620".to_string()]),
@@ -2543,7 +2544,7 @@ mod tests {
             &existing_links,
             "epic-orbit".into(),
             "Orbit".into(),
-            "c:/games/orbit/orbit.exe".into(),
+            "C:\\Games\\Orbit\\Orbit.exe".into(),
         );
         scan_candidate(
             &mut found,
@@ -2615,8 +2616,18 @@ mod tests {
     fn library_rejects_bad_colors_and_scripts() {
         assert!(validate_game(&game("")).is_ok());
         assert!(validate_game(&game("steam://rungameid/400")).is_ok());
+        #[cfg(windows)]
         assert!(validate_game(&game("C:\\Games\\Ridge\\Ridge.exe")).is_ok());
+        #[cfg(target_os = "linux")]
+        assert!(validate_game(&game("/home/player/Games/runner")).is_ok());
+        #[cfg(target_os = "macos")]
+        assert!(validate_game(&game("/Applications/Ridge.app")).is_ok());
+        #[cfg(windows)]
         assert!(validate_game(&game("C:\\Games\\Ridge\\run.bat")).is_err());
+        #[cfg(target_os = "linux")]
+        assert!(validate_game(&game("/home/player/Games/game.exe")).is_err());
+        #[cfg(target_os = "macos")]
+        assert!(validate_game(&game("/Applications/Ridge.exe")).is_err());
         let mut broken = game("");
         broken.accent = "red".into();
         assert!(validate_game(&broken).is_err());
