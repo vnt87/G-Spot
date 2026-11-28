@@ -120,9 +120,22 @@ export async function scanCustomGames(): Promise<GameDraft[]> {
   return invoke<GameDraft[]>("scan_custom_games");
 }
 
-export async function ignoreCustomGames(ids: string[]): Promise<void> {
-  if (!isDesktop() || ids.length === 0) return;
-  await invoke("ignore_custom_games", { ids });
+export type IgnoredProgram = { id: string; title: string; exe: string };
+
+export async function ignoreCustomGames(games: GameDraft[]): Promise<void> {
+  if (!isDesktop() || games.length === 0) return;
+  const programs: IgnoredProgram[] = games.map(({ id, title, exe }) => ({ id, title, exe }));
+  await invoke("ignore_custom_games", { programs });
+}
+
+export async function listIgnoredPrograms(): Promise<IgnoredProgram[]> {
+  if (!isDesktop()) return [];
+  return invoke<IgnoredProgram[]>("list_ignored_programs");
+}
+
+export async function restoreIgnoredProgram(id: string): Promise<IgnoredProgram[]> {
+  if (!isDesktop()) return [];
+  return invoke<IgnoredProgram[]>("restore_ignored_program", { id });
 }
 
 export async function saveTheme(theme: ThemeName): Promise<void> {

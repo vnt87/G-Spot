@@ -134,6 +134,13 @@ pub struct Review {
     pub busy: bool,
 }
 
+/// Settings > Library > Ignored programs.
+pub struct IgnoredList {
+    pub items: Vec<flows::IgnoredProgram>,
+    /// 0..n programs, then the Close button.
+    pub focus: usize,
+}
+
 pub enum Screen {
     Shelf,
     Settings,
@@ -144,6 +151,7 @@ pub enum Screen {
     Cover(Box<Picker>),
     Manage(Box<Manage>),
     Custom(Box<Review>),
+    Ignored(Box<IgnoredList>),
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
@@ -603,6 +611,7 @@ impl Shelf {
             Screen::Cover(_) => self.cover_cmd(cmd, cx),
             Screen::Manage(_) => self.manage_cmd(cmd, cx),
             Screen::Custom(_) => self.custom_cmd(cmd, cx),
+            Screen::Ignored(_) => self.ignored_cmd(cmd, cx),
         }
     }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { Gamepad2 } from "lucide-react";
 import Settings from "./Settings";
 import CustomGamesReview from "./CustomGamesReview";
+import IgnoredProgramsDialog from "./IgnoredProgramsDialog";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
   playSwitchSfx,
@@ -274,6 +275,9 @@ export default function App() {
   const rowRef = useRef(settingsRow);
   const pickerRef = useRef<Picker | null>(picker);
   const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
+  const [ignoredOpen, setIgnoredOpen] = useState(false);
+  const ignoredOpenRef = useRef(false);
+  ignoredOpenRef.current = ignoredOpen;
   const requestedArt = useRef(new Set<string>());
   const scanPromise = useRef<Promise<number> | null>(null);
   const autoArtworkQueue = useRef<Promise<void>>(Promise.resolve());
@@ -679,7 +683,7 @@ export default function App() {
   const ignoreCustomGameCandidates = useCallback(
     async (ignored: GameDraft[]): Promise<boolean> => {
       try {
-        await ignoreCustomGames(ignored.map((game) => game.id));
+        await ignoreCustomGames(ignored);
         const ids = new Set(ignored.map((game) => game.id));
         const remaining = (customGameCandidatesRef.current ?? []).filter((game) => !ids.has(game.id));
         showToast(t("customGamesIgnored", { count: ignored.length }));
@@ -719,6 +723,12 @@ export default function App() {
     );
     const current = controls.indexOf(document.activeElement as HTMLElement);
     controls[(current + direction + controls.length) % controls.length]?.focus();
+  }, []);
+
+  const closeIgnoredPrograms = useCallback(() => {
+    ignoredOpenRef.current = false;
+    setIgnoredOpen(false);
+    requestAnimationFrame(() => document.getElementById("manage-ignored")?.focus());
   }, []);
 
   useEffect(() => {
@@ -1072,7 +1082,9 @@ export default function App() {
                           ? "always-animate"
                           : row === 10
                             ? "keep-display-awake"
-                            : "settings-done";
+                            : row === 12
+                              ? "manage-ignored"
+                              : "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1584,6 +1596,7 @@ export default function App() {
           } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
           else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
           else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
+          else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1722,7 +1735,23 @@ export default function App() {
         }
         if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
         else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
-        if (customGameCandidatesRef.current) {
+        if (ignoredOpenRef.current) {
+          held.clear();
+          const rows = Array.from(
+            document.querySelectorAll<HTMLElement>(".ignored-panel button:not(:disabled)"),
+          );
+          const step = (direction: -1 | 1) => {
+            const at = rows.indexOf(document.activeElement as HTMLElement);
+            rows[(at + direction + rows.length) % rows.length]?.focus();
+          };
+          if ((left && !previousLeft) || (up && !previousUp)) step(-1);
+          if ((right && !previousRight) || (down && !previousDown)) step(1);
+          if (buttonB && !previousB) closeIgnoredPrograms();
+          if (buttonA && !previousA) {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement) active.click();
+          }
+        } else if (customGameCandidatesRef.current) {
           held.clear();
           if ((left && !previousLeft) || (up && !previousUp)) moveCustomGamesFocus(-1);
           if ((right && !previousRight) || (down && !previousDown)) moveCustomGamesFocus(1);
@@ -1820,6 +1849,7 @@ export default function App() {
             } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
             else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
             else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
+            else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
             else closeSettings();
           }
         } else {
@@ -2037,6 +2067,10 @@ export default function App() {
             onSaveKey={saveKey}
             onClearKey={clearKey}
             onScan={() => scanLaunchers(true)}
+            onManageIgnored={() => {
+              ignoredOpenRef.current = true;
+              setIgnoredOpen(true);
+            }}
           />
         ) : (
           loaded && (
@@ -2286,6 +2320,17 @@ export default function App() {
       <p className="reorder-announcement" role="status" aria-live="polite" aria-atomic="true">
         {reorderAnnouncement}
       </p>
+
+      {ignoredOpen && (
+        <IgnoredProgramsDialog
+          language={language}
+          controllerConnected={controllerConnected}
+          controllerScheme={controllerScheme}
+          onRestored={(title) => showToast(t("ignoredRestored", { title }))}
+          onError={(error) => showToast(messageFor(error))}
+          onClose={closeIgnoredPrograms}
+        />
+      )}
 
       {customGameCandidates && (
         <CustomGamesReview

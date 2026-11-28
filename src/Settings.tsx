@@ -32,6 +32,7 @@ type SettingsProps = {
   onSaveKey: (key: string) => Promise<boolean>;
   onClearKey: () => Promise<boolean>;
   onScan: () => Promise<number>;
+  onManageIgnored: () => void;
 };
 
 const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: "nightDetail" | "physicalDetail" | "famicomDetail" }[] = [
@@ -66,6 +67,7 @@ export default function Settings({
   onSaveKey,
   onClearKey,
   onScan,
+  onManageIgnored,
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
@@ -607,6 +609,38 @@ export default function Settings({
             >
               <span className="preference-toggle-indicator" aria-hidden="true" />
               <span>{keepDisplayAwake ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>
+
+        <section
+          className={row === 12 ? "setting is-focused" : "setting"}
+          aria-labelledby="ignored-programs-title"
+          aria-describedby="ignored-programs-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">
+              13
+            </span>
+            <div>
+              <h2 id="ignored-programs-title">{t("ignoredPrograms")}</h2>
+              <p id="ignored-programs-description">{t("ignoredProgramsDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="manage-ignored"
+              type="button"
+              className="key-button"
+              aria-describedby="ignored-programs-description"
+              onFocus={() => onRow(12)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(12);
+                onManageIgnored();
+              }}
+            >
+              {t("manageIgnored")}
             </button>
           </div>
         </section>

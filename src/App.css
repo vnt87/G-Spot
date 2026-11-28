@@ -1069,7 +1069,7 @@ kbd {
 .settings-list[data-tab="display"] > :not(:nth-child(1)):not(:nth-child(5)):not(:nth-child(10)):not(:nth-child(11)),
 .settings-list[data-tab="audio"] > :not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)),
 .settings-list[data-tab="controls"] > :not(:nth-child(3)),
-.settings-list[data-tab="library"] > :not(:nth-child(4)):not(:nth-child(9)),
+.settings-list[data-tab="library"] > :not(:nth-child(4)):not(:nth-child(9)):not(:nth-child(12)),
 .settings-list[data-tab="general"] > :not(:nth-child(2)) {
   display: none;
 }
@@ -1998,6 +1998,26 @@ html[data-theme="skeu"] .backdrop-scrim {
   overflow-wrap: anywhere;
   color: #d4cec3;
   font-size: clamp(13px, 0.95vw, 17px);
+}
+
+.ignored-row {
+  width: 100%;
+  justify-content: space-between;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ignored-row:focus-visible {
+  outline: 4px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.ignored-row em {
+  flex: 0 0 auto;
+  color: var(--signal);
+  font-style: normal;
+  font-weight: 700;
 }
 
 .custom-game-select-all {

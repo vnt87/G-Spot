@@ -2,7 +2,7 @@ export const SETTINGS_TABS = [
   { id: "display", rows: [0, 4, 9, 10] },
   { id: "audio", rows: [5, 6, 7] },
   { id: "controls", rows: [2] },
-  { id: "library", rows: [3, 8] },
+  { id: "library", rows: [3, 8, 12] },
   { id: "general", rows: [1] },
 ] as const;
 

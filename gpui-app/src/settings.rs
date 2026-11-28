@@ -21,10 +21,10 @@ pub const TABS: [(Tab, &str, &[usize]); 4] = [
     (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10]),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
-    (Tab::Library, "settingsLibrary", &[3, 8]),
+    (Tab::Library, "settingsLibrary", &[3, 8, 11]),
 ];
 
-const ROW_DONE: usize = 11;
+const ROW_DONE: usize = 12;
 
 pub fn rows_of(tab: Tab) -> &'static [usize] {
     TABS.iter()
@@ -219,6 +219,7 @@ impl Shelf {
                 self.sync_awake();
                 cx.notify();
             }
+            11 => self.open_ignored(cx),
             _ => self.close_settings(cx),
         }
     }
@@ -912,6 +913,26 @@ impl Shelf {
                     cx,
                 )
             }
+            11 => {
+                let count = crate::flows::ignored_programs(&self.state.extra).len();
+                let control = self
+                    .chip(
+                        pal,
+                        "manage-ignored".into(),
+                        self.tf("manageIgnored", &[("count", count.to_string())]),
+                        self.settings.row == 11,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.activate_row(11, cx)))
+                    .into_any_element();
+                self.row_shell(
+                    11,
+                    pal,
+                    self.t("ignoredPrograms"),
+                    self.t("ignoredProgramsDescription"),
+                    control,
+                    cx,
+                )
+            }
             _ => {
                 let on = self.keep_awake();
                 let control =
@@ -971,7 +992,7 @@ mod tests {
             .flat_map(|(.., rows)| rows.iter().copied())
             .collect();
         seen.sort();
-        assert_eq!(seen, (0..=10).collect::<Vec<_>>());
+        assert_eq!(seen, (0..=11).collect::<Vec<_>>());
     }
 
     #[test]

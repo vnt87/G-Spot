@@ -69,7 +69,9 @@ Called from `src/shelf.ts` with `invoke`:
 | `load_shelf` | — | `ShelfView` |
 | `save_shelf` | `{ games: Game[] }` | `ShelfView` |
 | `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
-| `ignore_custom_games` | `{ ids: string[] }` | `void` (custom-scan ids only; stored in `manually_removed_game_ids`) |
+| `ignore_custom_games` | `{ programs: { id, title, exe }[] }` | `void` (custom-scan ids only; stored in `state.json` `ignored_programs`, shared with the GPUI edition) |
+| `list_ignored_programs` | — | `IgnoredProgram[]` |
+| `restore_ignored_program` | `{ id: string }` | remaining `IgnoredProgram[]` (the scan may offer it again) |
 | `remember_game` | `{ id: string }` | `void` |
 | `launch_game` | `{ id: string }` | `void` |
 | `uninstall_plan` | `{ gameId: string }` | `UninstallPlan` |

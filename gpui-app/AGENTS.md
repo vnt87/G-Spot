@@ -83,7 +83,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 - Automatic covers: new, scanned and custom-added games are queued one at a time (SteamGridDB when a key is set, Steam CDN for Steam links). Existing covers are never overwritten automatically. The cover picker (C / Y) lists candidates with thumbnails; X / Delete removes a cover.
 - The card shuffle is skipped when Windows has "Show animations" off unless "Always animate" is on.
 - Settings has four tabs (General, Audio, Controls, Library) over rows 0–10, plus Done (`settings::TABS` mirrors the Tauri app's `settingsNavigation.ts`). The API key field takes typed text, Ctrl+V paste, Backspace and Enter.
-- The custom-games review has an "Ignore selected" button that adds the selected ids to the shared `manually_removed_game_ids` list in `state.json`, so those programs are never offered again.
+- The custom-games review has an "Ignore selected" button that stores the selected programs (`id`, `title`, `exe`) in the shared `ignored_programs` list in `state.json`, so they are never offered again. Settings > Library > Ignored programs (row 11, `Screen::Ignored`) lists them and restores one on Enter/A.
 - Startup order: reconcile pending Epic uninstalls, load library/state, queue Steam covers, launcher autoscan, then the custom-games review (`<drive>:\Games`).
 - Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
 

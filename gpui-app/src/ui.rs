@@ -1,7 +1,7 @@
 //! Rendering: header, hero, card row, footer hints and every dialog.
 
 use crate::{
-    Busy, Choice, Cmd, Manage, Picker, PlanState, Review, Screen, Search, Shelf,
+    Busy, Choice, Cmd, IgnoredList, Manage, Picker, PlanState, Review, Screen, Search, Shelf,
     controller::{self, Battery},
     flows,
     library::Game,
@@ -353,7 +353,7 @@ impl Shelf {
                             .id("menu-button")
                             .px(px(22.0))
                             .py(px(8.0))
-                            .rounded(px(12.0))
+                            .rounded(px(999.0))
                             .border_2()
                             .border_color(rgb(if in_settings {
                                 pal.signal
@@ -1700,6 +1700,115 @@ impl Shelf {
         self.overlay(pal, body)
     }
 
+    fn ignored_dialog(&self, list: &IgnoredList, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let n = list.items.len();
+        // A window of rows around the focused one.
+        let window_size = 6usize;
+        let focus_row = list.focus.min(n.saturating_sub(1));
+        let start = focus_row
+            .saturating_sub(window_size / 2)
+            .min(n.saturating_sub(window_size));
+        let rows: Vec<AnyElement> = (start..(start + window_size).min(n))
+            .map(|id| {
+                let item = &list.items[id];
+                let focused = list.focus == id;
+                div()
+                    .id(("ignored-row", id))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .rounded(px(10.0))
+                    .border_2()
+                    .border_color(rgb(if focused { pal.signal } else { pal.panel }))
+                    .bg(rgb(pal.bg.1))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Screen::Ignored(l) = &mut this.screen {
+                            l.focus = id;
+                        }
+                        this.ignored_cmd(Cmd::Confirm, cx);
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(22.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(item.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(16.0))
+                                    .text_color(rgb(pal.muted))
+                                    .line_clamp(1)
+                                    .child(item.exe.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(pal.signal))
+                            .child(self.t("restore")),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let hint = if self.pad.connected {
+            self.tf(
+                "ignoredGamepadHint",
+                &[
+                    ("confirm", controller::label(0, self.scheme).to_string()),
+                    ("cancel", controller::label(1, self.scheme).to_string()),
+                ],
+            )
+        } else {
+            self.t("ignoredKeyboardHint")
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .w(px(900.0))
+            .child(self.eyebrow_title(
+                pal,
+                self.t("settingsLibrary"),
+                self.t("ignoredPrograms"),
+            ))
+            .child(
+                div()
+                    .text_size(px(21.0))
+                    .text_color(rgb(pal.muted))
+                    .child(if n == 0 {
+                        self.t("ignoredEmpty")
+                    } else {
+                        self.t("ignoredProgramsDescription")
+                    }),
+            )
+            .child(div().flex().flex_col().gap(px(8.0)).children(rows))
+            .child(
+                div().flex().child(
+                    self.dialog_button(
+                        pal,
+                        "ignored-close".into(),
+                        self.t("done"),
+                        list.focus >= n,
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.set_screen(Screen::Settings, cx))),
+                ),
+            )
+            .child(self.hint_line(pal, hint))
+            .into_any_element();
+        self.overlay(pal, body)
+    }
+
     pub fn do_remove_public(&mut self, cx: &mut Context<Self>) {
         self.manage_cmd(Cmd::Confirm, cx);
     }
@@ -1744,7 +1853,7 @@ impl Render for Shelf {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = self.theme.palette();
         let accent = self.selected().map(|g| color(&g.accent));
-        let in_settings = matches!(self.screen, Screen::Settings);
+        let in_settings = matches!(self.screen, Screen::Settings | Screen::Ignored(_));
         let backdrop = self
             .selected()
             .and_then(|g| self.backdrops.get(&g.id).or_else(|| self.covers.get(&g.id)))
@@ -1775,6 +1884,7 @@ impl Render for Shelf {
             Screen::Cover(p) => dialog = Some(self.cover_dialog(p, &pal, cx)),
             Screen::Manage(m) => dialog = Some(self.manage_dialog(m, &pal, cx)),
             Screen::Custom(r) => dialog = Some(self.custom_dialog(r, &pal, cx)),
+            Screen::Ignored(list) => dialog = Some(self.ignored_dialog(list, &pal, cx)),
             _ => {}
         }
 

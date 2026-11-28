@@ -330,6 +330,23 @@ static EN: &[(&str, &str)] = &[
     ("addSelectedGames", "Add selected ({count})"),
     ("addingGames", "Adding…"),
     ("ignoreSelectedGames", "Ignore selected ({count})"),
+    ("ignoredPrograms", "Ignored programs"),
+    (
+        "ignoredProgramsDescription",
+        "Programs you chose to hide from the custom games scan. Restore one to have it suggested again.",
+    ),
+    ("manageIgnored", "Manage ({count})"),
+    ("ignoredEmpty", "Nothing is ignored."),
+    ("ignoredRestored", "Restored {title}. It can be suggested again."),
+    ("restore", "Restore"),
+    (
+        "ignoredKeyboardHint",
+        "Arrows move · Enter restore · Esc back",
+    ),
+    (
+        "ignoredGamepadHint",
+        "D-pad / stick move · {confirm} restore · {cancel} back",
+    ),
     (
         "customGamesIgnored",
         "Ignored {count}. They won't be suggested again.",
@@ -722,6 +739,23 @@ static VI: &[(&str, &str)] = &[
     ("addSelectedGames", "Thêm mục đã chọn ({count})"),
     ("addingGames", "Đang thêm…"),
     ("ignoreSelectedGames", "Bỏ qua mục đã chọn ({count})"),
+    ("ignoredPrograms", "Chương trình đã bỏ qua"),
+    (
+        "ignoredProgramsDescription",
+        "Các chương trình bạn đã ẩn khỏi quét trò chơi tùy chỉnh. Khôi phục để được gợi ý lại.",
+    ),
+    ("manageIgnored", "Quản lý ({count})"),
+    ("ignoredEmpty", "Chưa bỏ qua chương trình nào."),
+    ("ignoredRestored", "Đã khôi phục {title}. Có thể được gợi ý lại."),
+    ("restore", "Khôi phục"),
+    (
+        "ignoredKeyboardHint",
+        "Phím mũi tên: di chuyển · Enter: khôi phục · Esc: quay lại",
+    ),
+    (
+        "ignoredGamepadHint",
+        "D-pad / cần: di chuyển · {confirm}: khôi phục · {cancel}: quay lại",
+    ),
     (
         "customGamesIgnored",
         "Đã bỏ qua {count}. Sẽ không gợi ý lại.",
@@ -1048,7 +1082,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 221);
+        assert_eq!(en.len(), 229);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

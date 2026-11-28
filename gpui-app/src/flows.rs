@@ -3,11 +3,49 @@
 //! reports back to the main thread, the only place the library changes.
 
 use crate::{
-    Busy, Choice, Cmd, Manage, Picker, PlanState, Reorder, Review, Screen, Search, Shelf, art,
-    library, scan, uninstall,
+    Busy, Choice, Cmd, IgnoredList, Manage, Picker, PlanState, Reorder, Review, Screen, Search,
+    Shelf, art, library, scan, uninstall,
 };
 use gpui::{Context, Image, ImageFormat};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::{collections::HashSet, sync::Arc};
+
+/// A program the user chose to hide from the custom-games scan for good.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredProgram {
+    pub id: String,
+    pub title: String,
+    pub exe: String,
+}
+
+const IGNORED_KEY: &str = "ignored_programs";
+
+/// Reads the ignored list from `state.json`'s extra keys; malformed entries are dropped.
+pub fn ignored_programs(extra: &Map<String, Value>) -> Vec<IgnoredProgram> {
+    extra
+        .get(IGNORED_KEY)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| serde_json::from_value(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn store_ignored(extra: &mut Map<String, Value>, items: &[IgnoredProgram]) {
+    if items.is_empty() {
+        extra.remove(IGNORED_KEY);
+        return;
+    }
+    let values = items
+        .iter()
+        .filter_map(|p| serde_json::to_value(p).ok())
+        .collect();
+    extra.insert(IGNORED_KEY.into(), Value::Array(values));
+}
 
 /// Letter rows of the on-screen keyboard. Row 4 is the action row.
 pub const OSK_ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm.:-"];
@@ -685,7 +723,8 @@ impl Shelf {
             .filter(|g| !g.exe.trim().is_empty())
             .map(|g| scan::normalized(&g.exe))
             .collect();
-        let removed = uninstall::manually_removed_game_ids(&self.state.extra);
+        let mut removed = uninstall::manually_removed_game_ids(&self.state.extra);
+        removed.extend(ignored_programs(&self.state.extra).into_iter().map(|p| p.id));
         let task = cx
             .background_executor()
             .spawn(async move { scan::scan_custom_games(&ids, &links, &removed) });
@@ -754,15 +793,23 @@ impl Shelf {
         }
         let mut ignored = 0usize;
         let mut kept = Vec::new();
+        let mut all = ignored_programs(&self.state.extra);
         let candidates = std::mem::take(&mut r.candidates);
         for (i, game) in candidates.into_iter().enumerate() {
             if r.selected.contains(&i) {
-                uninstall::suppress_manual_removal(&mut self.state.extra, &game.id);
+                if !all.iter().any(|p| p.id == game.id) {
+                    all.push(IgnoredProgram {
+                        id: game.id,
+                        title: game.title,
+                        exe: game.exe,
+                    });
+                }
                 ignored += 1;
             } else {
                 kept.push(game);
             }
         }
+        store_ignored(&mut self.state.extra, &all);
         r.candidates = kept;
         r.selected.clear();
         r.focus = 0;
@@ -775,6 +822,40 @@ impl Shelf {
         } else {
             cx.notify();
         }
+    }
+
+    // ---- ignored programs (Settings > Library) ----
+
+    pub fn open_ignored(&mut self, cx: &mut Context<Self>) {
+        let items = ignored_programs(&self.state.extra);
+        self.set_screen(Screen::Ignored(Box::new(IgnoredList { items, focus: 0 })), cx);
+    }
+
+    pub fn ignored_cmd(&mut self, cmd: Cmd, cx: &mut Context<Self>) {
+        let Screen::Ignored(list) = &mut self.screen else {
+            return;
+        };
+        let n = list.items.len();
+        let stops = n + 1;
+        match cmd {
+            Cmd::Left | Cmd::Up => list.focus = (list.focus + stops - 1) % stops,
+            Cmd::Right | Cmd::Down => list.focus = (list.focus + 1) % stops,
+            Cmd::Back => return self.set_screen(Screen::Settings, cx),
+            Cmd::Confirm | Cmd::Space => {
+                if list.focus >= n {
+                    return self.set_screen(Screen::Settings, cx);
+                }
+                let restored = list.items.remove(list.focus);
+                list.focus = list.focus.min(list.items.len());
+                let remaining = list.items.clone();
+                store_ignored(&mut self.state.extra, &remaining);
+                self.save_state();
+                let message = self.tf("ignoredRestored", &[("title", restored.title)]);
+                self.say(message);
+            }
+            _ => return,
+        }
+        cx.notify();
     }
 
     pub fn confirm_custom(&mut self, cx: &mut Context<Self>) {
@@ -844,6 +925,21 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignored_programs_round_trip_through_state_extra() {
+        let mut extra = Map::new();
+        assert!(ignored_programs(&extra).is_empty());
+        let items = vec![IgnoredProgram {
+            id: "custom-00ff".into(),
+            title: "unins000".into(),
+            exe: "C:\\Games\\X\\unins000.exe".into(),
+        }];
+        store_ignored(&mut extra, &items);
+        assert_eq!(ignored_programs(&extra), items);
+        store_ignored(&mut extra, &[]);
+        assert!(!extra.contains_key(IGNORED_KEY));
+    }
 
     #[test]
     fn insert_at_moves_forward_and_back() {

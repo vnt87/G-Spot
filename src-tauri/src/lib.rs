@@ -66,6 +66,17 @@ struct StateFile {
     pending_epic_uninstalls: Vec<EpicPendingUninstall>,
     #[serde(default)]
     manually_removed_game_ids: Vec<String>,
+    #[serde(default)]
+    ignored_programs: Vec<IgnoredProgram>,
+}
+
+/// A program the user hid from the custom-games scan. Shared with the GPUI
+/// edition through `state.json`, so the field names must not change.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct IgnoredProgram {
+    id: String,
+    title: String,
+    exe: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -176,6 +187,7 @@ impl Default for StateFile {
             language: default_language(),
             pending_epic_uninstalls: Vec::new(),
             manually_removed_game_ids: Vec::new(),
+            ignored_programs: Vec::new(),
         }
     }
 }
@@ -2484,11 +2496,9 @@ async fn scan_custom_games(app: AppHandle) -> Result<Vec<ScannedGame>, String> {
             .filter(|game| !game.exe.trim().is_empty())
             .map(|game| normalized_link(&game.exe))
             .collect();
-        Ok((
-            existing_ids,
-            existing_links,
-            state.manually_removed_game_ids,
-        ))
+        let mut suppressed = state.manually_removed_game_ids;
+        suppressed.extend(state.ignored_programs.into_iter().map(|program| program.id));
+        Ok((existing_ids, existing_links, suppressed))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut found =
@@ -2541,17 +2551,39 @@ fn is_custom_scan_id(id: &str) -> bool {
 }
 
 #[tauri::command]
-fn ignore_custom_games(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
-    if ids.iter().any(|id| !is_custom_scan_id(id)) {
+fn ignore_custom_games(app: AppHandle, programs: Vec<IgnoredProgram>) -> Result<(), String> {
+    if programs.iter().any(|program| !is_custom_scan_id(&program.id)) {
         return Err("Those programs can't be ignored.".to_string());
     }
     with_shelf(|| {
         let (_, state_path) = shelf_paths(&app)?;
         let mut state = read_state_file(&state_path);
-        for id in &ids {
-            suppress_manual_removal(&mut state, id);
+        for program in programs {
+            if !state.ignored_programs.iter().any(|known| known.id == program.id) {
+                state.ignored_programs.push(program);
+            }
         }
         write_json(&state_path, &state)
+    })
+}
+
+#[tauri::command]
+fn list_ignored_programs(app: AppHandle) -> Result<Vec<IgnoredProgram>, String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        Ok(read_state_file(&state_path).ignored_programs)
+    })
+}
+
+/// Removes one program from the ignored list so the scan can offer it again.
+#[tauri::command]
+fn restore_ignored_program(app: AppHandle, id: String) -> Result<Vec<IgnoredProgram>, String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.ignored_programs.retain(|program| program.id != id);
+        write_json(&state_path, &state)?;
+        Ok(state.ignored_programs)
     })
 }
 
@@ -3473,6 +3505,8 @@ pub fn run() {
             scan_installed_games,
             scan_custom_games,
             ignore_custom_games,
+            list_ignored_programs,
+            restore_ignored_program,
             remember_game,
             launch_game,
             controller_system_details,
@@ -3539,6 +3573,16 @@ mod tests {
         assert!(super::is_utility_directory("_CommonRedist"));
         assert!(super::is_utility_directory("Redist"));
         assert!(!super::is_utility_directory("Dead Cells"));
+    }
+    #[test]
+    fn ignored_programs_survive_a_state_round_trip() {
+        let json = r#"{"ignored_programs":[{"id":"custom-00ff","title":"unins000","exe":"C:\\Games\\X\\unins000.exe"}]}"#;
+        let state: super::StateFile = serde_json::from_str(json).unwrap();
+        assert_eq!(state.ignored_programs.len(), 1);
+        assert_eq!(state.ignored_programs[0].title, "unins000");
+        let back = serde_json::to_string(&state).unwrap();
+        assert!(back.contains("\"ignored_programs\""));
+        assert!(super::StateFile::default().ignored_programs.is_empty());
     }
     #[test]
     fn only_custom_scan_ids_can_be_ignored() {
