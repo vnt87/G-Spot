@@ -275,11 +275,26 @@ static EN: &[(&str, &str)] = &[
     ),
     (
         "pickerControllerHint",
-        "D-pad / stick browse · {confirm} apply · {remove} remove · {cancel} back",
+        "D-pad / stick browse · {confirm} apply · {remove} remove · {search} search · {cancel} back",
     ),
     (
         "pickerKeyboardHint",
-        "Arrows browse · Enter apply · Delete remove · Esc back",
+        "Arrows browse · Enter apply · S search · Delete remove · Esc back",
+    ),
+    ("searchByName", "Search by name"),
+    ("searchCoverArt", "Search cover art"),
+    ("oskSpace", "Space"),
+    ("oskDelete", "Delete"),
+    ("oskClear", "Clear"),
+    ("oskSearch", "Search"),
+    ("oskCancel", "Cancel"),
+    (
+        "searchControllerHint",
+        "D-pad choose · {confirm} type · {remove} delete · {search} search · {cancel} close",
+    ),
+    (
+        "searchKeyboardHint",
+        "Type a name · Enter search · Backspace delete · Esc close",
     ),
     ("artBy", "Art by {author} · SteamGridDB"),
     ("artSaved", "Cover art saved."),
@@ -641,11 +656,26 @@ static VI: &[(&str, &str)] = &[
     ),
     (
         "pickerControllerHint",
-        "D-pad / cần: duyệt · {confirm}: áp dụng · {remove}: xóa · {cancel}: quay lại",
+        "D-pad / cần: duyệt · {confirm}: áp dụng · {remove}: xóa · {search}: tìm · {cancel}: quay lại",
     ),
     (
         "pickerKeyboardHint",
-        "Phím mũi tên: duyệt · Enter: áp dụng · Delete: xóa · Esc: quay lại",
+        "Phím mũi tên: duyệt · Enter: áp dụng · S: tìm · Delete: xóa · Esc: quay lại",
+    ),
+    ("searchByName", "Tìm theo tên"),
+    ("searchCoverArt", "Tìm ảnh bìa"),
+    ("oskSpace", "Dấu cách"),
+    ("oskDelete", "Xóa"),
+    ("oskClear", "Xóa hết"),
+    ("oskSearch", "Tìm"),
+    ("oskCancel", "Hủy"),
+    (
+        "searchControllerHint",
+        "D-pad: chọn · {confirm}: nhập · {remove}: xóa · {search}: tìm · {cancel}: đóng",
+    ),
+    (
+        "searchKeyboardHint",
+        "Gõ tên · Enter: tìm · Backspace: xóa · Esc: đóng",
     ),
     ("artBy", "Ảnh của {author} · SteamGridDB"),
     ("artSaved", "Đã lưu ảnh bìa."),
@@ -1008,7 +1038,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 210);
+        assert_eq!(en.len(), 219);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

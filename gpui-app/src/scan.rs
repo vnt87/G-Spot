@@ -658,6 +658,84 @@ fn custom_game_id(path: &Path) -> String {
     format!("custom-{hash:016x}")
 }
 
+/// Lowercases a name and drops everything but letters and digits, so
+/// `Unins000`, `vc_redist.x64` and `QuickSFV` compare predictably.
+fn squashed(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Installers, uninstallers, redistributables, crash handlers and small
+/// utilities that live beside games but are never the game itself.
+fn is_utility_program(stem: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "quicksfv",
+        "updater",
+        "autoupdate",
+        "update",
+        "7z",
+        "7za",
+        "7zfm",
+        "winrar",
+        "readme",
+        "license",
+        "eula",
+        "website",
+        "support",
+        "easyanticheat",
+        "dotnet",
+        "dxdiag",
+        "werfault",
+        "cleanup",
+        "crashpadhandler",
+    ];
+    const PREFIXES: &[&str] = &[
+        "unins",
+        "setup",
+        "install",
+        "dxsetup",
+        "directx",
+        "dotnetfx",
+        "oalinst",
+        "physx",
+        "vcredist",
+        "vcruntime",
+    ];
+    const CONTAINS: &[&str] = &[
+        "uninstall",
+        "websetup",
+        "redist",
+        "crashreport",
+        "crashhandler",
+        "crashsender",
+        "bugreport",
+        "notificationhelper",
+    ];
+    let name = squashed(stem);
+    EXACT.contains(&name.as_str())
+        || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || CONTAINS.iter().any(|part| name.contains(part))
+}
+
+/// Folders that only hold prerequisites or installer payloads.
+fn is_utility_directory(name: &str) -> bool {
+    matches!(
+        squashed(name).as_str(),
+        "commonredist"
+            | "redist"
+            | "redistributable"
+            | "redistributables"
+            | "directx"
+            | "vcredist"
+            | "dotnetfx"
+            | "installer"
+            | "installers"
+            | "prerequisites"
+    )
+}
+
 fn scan_custom_directory(
     directory: &Path,
     existing_ids: &HashSet<String>,
@@ -673,10 +751,23 @@ fn scan_custom_directory(
             continue;
         };
         if file_type.is_dir() {
-            scan_custom_directory(&path, existing_ids, existing_links, found);
+            let skip = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_utility_directory);
+            if !skip {
+                scan_custom_directory(&path, existing_ids, existing_links, found);
+            }
             continue;
         }
         if !(path.is_file() && crate::library::has_program_extension(&path)) {
+            continue;
+        }
+        if path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_utility_program)
+        {
             continue;
         }
         let exe = path.to_string_lossy().into_owned();
@@ -765,6 +856,72 @@ mod tests {
         let a = custom_game_id(Path::new("D:/Games/A/a.exe"));
         assert_eq!(a, custom_game_id(Path::new("d:\\games\\a\\A.EXE")));
         assert!(a.starts_with("custom-") && valid_game_id(&a));
+    }
+
+    #[test]
+    fn custom_scan_skips_utilities_but_keeps_games() {
+        for utility in [
+            "QuickSFV",
+            "dxwebsetup",
+            "unins000",
+            "Unins001",
+            "uninstall",
+            "Uninstall Cyberpunk",
+            "vc_redist.x64",
+            "VC_redist.x86",
+            "vcredist_x64",
+            "DXSETUP",
+            "Setup",
+            "Setup-Game",
+            "UnityCrashHandler64",
+            "CrashReporter",
+            "crashpad_handler",
+            "oalinst",
+            "dotnetfx35",
+            "Updater",
+        ] {
+            assert!(is_utility_program(utility), "{utility} should be skipped");
+        }
+        for game in [
+            "Hades",
+            "Celeste",
+            "Cyberpunk2077",
+            "DOOMEternalx64vk",
+            "Dig Dug",
+            "Ridge Racer",
+            "Launcher",
+            "Game",
+            "Setsuna",
+        ] {
+            assert!(!is_utility_program(game), "{game} should be kept");
+        }
+        assert!(is_utility_directory("_CommonRedist"));
+        assert!(is_utility_directory("DirectX"));
+        assert!(!is_utility_directory("Hades"));
+    }
+
+    #[test]
+    fn custom_scan_walks_past_utilities_on_disk() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("scan-test-{}", std::process::id()));
+        let game = root.join("Hades");
+        let redist = root.join("_CommonRedist").join("vcredist");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(&redist).unwrap();
+        for file in [
+            game.join("Hades.exe"),
+            game.join("unins000.exe"),
+            game.join("QuickSFV.exe"),
+            redist.join("Game.exe"),
+        ] {
+            fs::write(file, b"").unwrap();
+        }
+        let mut found = Vec::new();
+        scan_custom_directory(&root, &HashSet::new(), &HashSet::new(), &mut found);
+        let _ = fs::remove_dir_all(&root);
+        let titles: Vec<&str> = found.iter().map(|game| game.title.as_str()).collect();
+        assert_eq!(titles, vec!["Hades"]);
     }
 
     #[test]

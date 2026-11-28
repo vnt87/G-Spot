@@ -14,6 +14,8 @@ use std::{
 const ART_WIDTH: u32 = 600;
 const ART_HEIGHT: u32 = 900;
 const MAX_ART_BYTES: u64 = 12 * 1024 * 1024;
+/// How many SteamGridDB search hits to try before giving up.
+const MAX_GAME_MATCHES: usize = 5;
 const USER_AGENT: &str = "G-Spot/0.1 (Windows)";
 
 #[derive(Clone, Debug)]
@@ -104,17 +106,21 @@ fn sgdb_get(agent: &ureq::Agent, key: &str, path: &str) -> Result<Value, String>
     }
 }
 
-fn sgdb_game_id(
+/// SteamGridDB game ids worth trying, best first: the Steam app match, then
+/// exact-name search hits, then the other top hits. Several are returned
+/// because the first match is sometimes an entry that has no portrait art.
+fn sgdb_game_ids(
     agent: &ureq::Agent,
     key: &str,
     title: &str,
     app_id: Option<&str>,
-) -> Result<Option<u64>, String> {
+) -> Result<Vec<u64>, String> {
+    let mut ids = Vec::new();
     if let Some(app_id) = app_id {
         match sgdb_get(agent, key, &format!("/games/steam/{app_id}")) {
             Ok(body) => {
                 if let Some(id) = body.pointer("/data/id").and_then(Value::as_u64) {
-                    return Ok(Some(id));
+                    ids.push(id);
                 }
             }
             Err(e) if e.contains("rejected") || e.contains("rate limiting") => return Err(e),
@@ -126,18 +132,29 @@ fn sgdb_game_id(
         key,
         &format!("/search/autocomplete/{}", encode_segment(title.trim())),
     )?;
-    let games = body.get("data").and_then(Value::as_array);
-    let pick = games.and_then(|games| {
-        games
-            .iter()
-            .find(|g| {
-                g.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|n| n.eq_ignore_ascii_case(title.trim()))
-            })
-            .or_else(|| games.first())
-    });
-    Ok(pick.and_then(|g| g.get("id").and_then(Value::as_u64)))
+    let hits: Vec<(u64, bool)> = body
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            let id = g.get("id").and_then(Value::as_u64)?;
+            let exact = g
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.eq_ignore_ascii_case(title.trim()));
+            Some((id, exact))
+        })
+        .collect();
+    let exact = hits.iter().filter(|(_, exact)| *exact);
+    let rest = hits.iter().filter(|(_, exact)| !*exact);
+    for (id, _) in exact.chain(rest) {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    ids.truncate(MAX_GAME_MATCHES);
+    Ok(ids)
 }
 
 /// Candidates for a game, best first. SteamGridDB results come first when a
@@ -147,14 +164,54 @@ pub fn candidates(title: &str, exe: &str, key: Option<&str>) -> Result<Vec<Candi
     let app_id = steam_app_id(exe);
     let mut found = Vec::new();
 
-    if let Some(key) = key
-        && let Some(game) = sgdb_game_id(&agent, key, title, app_id.as_deref())?
+    if let Some(key) = key {
+        for game in sgdb_game_ids(&agent, key, title, app_id.as_deref())? {
+            collect_grids(&agent, key, game, &mut found)?;
+            if !found.is_empty() {
+                break;
+            }
+        }
+    }
+
+    if let Some(app_id) = app_id {
+        for suffix in ["library_600x900_2x.jpg", "library_600x900.jpg"] {
+            let url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/{suffix}");
+            let ok = agent
+                .head(&url)
+                .call()
+                .map(|r| r.status().is_success())
+                .unwrap_or(false);
+            if ok {
+                found.push(Candidate {
+                    thumb: url.clone(),
+                    label: if suffix.contains("2x") {
+                        "Steam portrait 2x"
+                    } else {
+                        "Steam portrait"
+                    }
+                    .into(),
+                    url,
+                    credit: "Steam".into(),
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Portrait grids for one SteamGridDB game, appended to `found`.
+fn collect_grids(
+    agent: &ureq::Agent,
+    key: &str,
+    game: u64,
+    found: &mut Vec<Candidate>,
+) -> Result<(), String> {
     {
         let body = sgdb_get(
-            &agent,
+            agent,
             key,
             &format!(
-                "/grids/game/{game}?dimensions=600x900&types=static&mimes=image/png,image/jpeg,image/webp&nsfw=false&humor=false&epilepsy=false"
+                "/grids/game/{game}?dimensions=600x900,660x930,342x482&types=static&mimes=image/png,image/jpeg,image/webp&nsfw=false&humor=false&epilepsy=false"
             ),
         )?;
         for grid in body
@@ -194,31 +251,7 @@ pub fn candidates(title: &str, exe: &str, key: Option<&str>) -> Result<Vec<Candi
             });
         }
     }
-
-    if let Some(app_id) = app_id {
-        for suffix in ["library_600x900_2x.jpg", "library_600x900.jpg"] {
-            let url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/{suffix}");
-            let ok = agent
-                .head(&url)
-                .call()
-                .map(|r| r.status().is_success())
-                .unwrap_or(false);
-            if ok {
-                found.push(Candidate {
-                    thumb: url.clone(),
-                    label: if suffix.contains("2x") {
-                        "Steam portrait 2x"
-                    } else {
-                        "Steam portrait"
-                    }
-                    .into(),
-                    url,
-                    credit: "Steam".into(),
-                });
-            }
-        }
-    }
-    Ok(found)
+    Ok(())
 }
 
 /// Downloads `url`, following up to 5 redirects that stay on allowed hosts.

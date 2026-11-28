@@ -10,20 +10,18 @@ use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
-    Display,
+    General,
     Audio,
     Controls,
     Library,
-    General,
 }
 
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
-pub const TABS: [(Tab, &str, &[usize]); 5] = [
-    (Tab::Display, "settingsDisplay", &[0, 4, 9, 10]),
+pub const TABS: [(Tab, &str, &[usize]); 4] = [
+    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10]),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8]),
-    (Tab::General, "settingsGeneral", &[1]),
 ];
 
 const ROW_DONE: usize = 11;
@@ -60,7 +58,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            tab: Tab::Display,
+            tab: Tab::General,
             row: 0,
             key_draft: String::new(),
             key_control: 0,
@@ -86,8 +84,8 @@ fn valid_key(key: &str) -> bool {
 
 impl Shelf {
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
-        self.settings.tab = Tab::Display;
-        self.settings.row = rows_of(Tab::Display)[0];
+        self.settings.tab = Tab::General;
+        self.settings.row = rows_of(Tab::General)[0];
         self.settings.key_control = 0;
         self.set_screen(Screen::Settings, cx);
     }
@@ -339,6 +337,21 @@ impl Shelf {
             })
             .collect();
 
+        // Shoulder-button badges beside the tabs, only when a pad is connected.
+        let bumpers = self.pad.connected;
+        let bumper = |label: &'static str| {
+            div()
+                .px(px(14.0))
+                .py(px(8.0))
+                .rounded(px(10.0))
+                .border_2()
+                .border_color(rgb(pal.panel_edge))
+                .text_size(px(18.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(pal.muted))
+                .child(label)
+        };
+
         let rows: Vec<AnyElement> = rows_of(self.settings.tab)
             .iter()
             .map(|&row| self.render_row(row, pal, cx))
@@ -374,7 +387,19 @@ impl Shelf {
                             .child(self.t("settingsIntro")),
                     ),
             )
-            .child(div().flex().gap(px(12.0)).children(tabs))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .when(bumpers, |d| {
+                        d.child(bumper(controller::label(4, self.scheme)))
+                    })
+                    .children(tabs)
+                    .when(bumpers, |d| {
+                        d.child(bumper(controller::label(5, self.scheme)))
+                    }),
+            )
             .child(
                 div()
                     .id("settings-list")
@@ -926,16 +951,17 @@ mod tests {
 
     #[test]
     fn rows_stay_inside_their_tab() {
-        assert_eq!(move_row(Tab::Display, 0, 1), 4);
-        assert_eq!(move_row(Tab::Display, 10, 1), 10);
-        assert_eq!(move_row(Tab::Display, 0, -1), 0);
-        assert_eq!(move_row(Tab::General, 1, 1), 1);
+        assert_eq!(move_row(Tab::General, 0, 1), 1);
+        assert_eq!(move_row(Tab::General, 1, 1), 4);
+        assert_eq!(move_row(Tab::General, 10, 1), 10);
+        assert_eq!(move_row(Tab::General, 0, -1), 0);
+        assert_eq!(move_row(Tab::Controls, 2, 1), 2);
     }
 
     #[test]
     fn tabs_wrap() {
-        assert_eq!(move_tab(Tab::Display, -1), Tab::General);
-        assert_eq!(move_tab(Tab::General, 1), Tab::Display);
+        assert_eq!(move_tab(Tab::General, -1), Tab::Library);
+        assert_eq!(move_tab(Tab::Library, 1), Tab::General);
     }
 
     #[test]

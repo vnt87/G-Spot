@@ -1423,11 +1423,13 @@ mod tests {
     }
 
     fn epic_manifest_test_directory() -> PathBuf {
-        let directory = std::env::temp_dir().join(format!(
-            "g-spot-epic-manifest-test-{}-{:?}",
-            uuid_like_id(),
-            thread::current().id()
-        ));
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!(
+                "g-spot-epic-manifest-test-{}-{:?}",
+                uuid_like_id(),
+                thread::current().id()
+            ));
         fs::create_dir_all(&directory).unwrap();
         directory
     }

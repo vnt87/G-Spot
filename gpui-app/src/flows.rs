@@ -3,11 +3,51 @@
 //! reports back to the main thread, the only place the library changes.
 
 use crate::{
-    Busy, Choice, Cmd, Manage, Picker, PlanState, Reorder, Review, Screen, Shelf, art, library,
-    scan, uninstall,
+    Busy, Choice, Cmd, Manage, Picker, PlanState, Reorder, Review, Screen, Search, Shelf, art,
+    library, scan, uninstall,
 };
 use gpui::{Context, Image, ImageFormat};
 use std::{collections::HashSet, sync::Arc};
+
+/// Letter rows of the on-screen keyboard. Row 4 is the action row.
+pub const OSK_ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm.:-"];
+/// Action keys: space, backspace, clear, search, cancel.
+pub const OSK_ACTIONS: usize = 5;
+const SEARCH_MAX: usize = 60;
+
+pub fn osk_len(row: usize) -> usize {
+    if row < OSK_ROWS.len() {
+        10
+    } else {
+        OSK_ACTIONS
+    }
+}
+
+/// Moves the cursor up or down, wrapping, keeping its horizontal position as
+/// closely as the differing row widths allow.
+pub fn osk_move_row(search: &mut Search, delta: isize) {
+    let rows = OSK_ROWS.len() + 1;
+    let next = (search.row as isize + delta).rem_euclid(rows as isize) as usize;
+    let column = if search.row < OSK_ROWS.len() && next == OSK_ROWS.len() {
+        search.col * OSK_ACTIONS / 10
+    } else if search.row == OSK_ROWS.len() && next < OSK_ROWS.len() {
+        search.col * 2 + 1
+    } else {
+        search.col
+    };
+    search.row = next;
+    search.col = column.min(osk_len(next) - 1);
+}
+
+/// Appends printable text, keeping the query short.
+pub fn osk_push(text: &mut String, more: &str) {
+    for c in more.chars().filter(|c| !c.is_control()) {
+        if text.chars().count() >= SEARCH_MAX {
+            break;
+        }
+        text.push(c);
+    }
+}
 
 /// Moves the game at `from` so it lands at `slot` among the remaining games.
 pub fn insert_at<T: Clone>(items: &[T], from: usize, slot: usize) -> Vec<T> {
@@ -104,10 +144,11 @@ impl Shelf {
             return;
         };
         let (id, title, exe) = (game.id.clone(), game.title.clone(), game.exe.clone());
-        let key = self.sgdb_key();
         self.set_screen(
             Screen::Cover(Box::new(Picker {
                 game_id: id.clone(),
+                generation: 0,
+                search: None,
                 candidates: Vec::new(),
                 thumbs: Default::default(),
                 index: 0,
@@ -117,19 +158,142 @@ impl Shelf {
             })),
             cx,
         );
+        self.lookup_cover(id, title, exe, 0, cx);
+    }
+
+    /// Looks up candidates in the background. `generation` identifies this
+    /// lookup so a slower, older one cannot overwrite a newer search.
+    fn lookup_cover(
+        &mut self,
+        id: String,
+        query: String,
+        exe: String,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.sgdb_key();
         let task = cx
             .background_executor()
-            .spawn(async move { art::candidates(&title, &exe, key.as_deref()) });
+            .spawn(async move { art::candidates(&query, &exe, key.as_deref()) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |this, cx| this.cover_candidates(&id, result, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.cover_candidates(&id, generation, result, cx)
+            });
         })
         .detach();
+    }
+
+    /// Runs the typed name. The game's own link is ignored on purpose: a Steam
+    /// game whose automatic match was wrong would otherwise give the same
+    /// answer again.
+    fn run_cover_search(&mut self, cx: &mut Context<Self>) {
+        let Screen::Cover(p) = &mut self.screen else {
+            return;
+        };
+        let Some(search) = p.search.take() else {
+            return;
+        };
+        let query = search.text.trim().to_string();
+        if query.is_empty() {
+            p.search = Some(search);
+            return;
+        }
+        p.generation += 1;
+        p.candidates.clear();
+        p.thumbs.clear();
+        p.index = 0;
+        p.loading = true;
+        p.note = None;
+        let (id, generation) = (p.game_id.clone(), p.generation);
+        cx.notify();
+        self.lookup_cover(id, query, String::new(), generation, cx);
+    }
+
+    fn open_cover_search(&mut self, cx: &mut Context<Self>) {
+        let title = match &self.screen {
+            Screen::Cover(p) if !p.busy && !p.loading => self
+                .games
+                .iter()
+                .find(|g| g.id == p.game_id)
+                .map(|g| g.title.clone())
+                .unwrap_or_default(),
+            _ => return,
+        };
+        if let Screen::Cover(p) = &mut self.screen {
+            p.search = Some(Search {
+                text: title,
+                row: 4,
+                col: 3,
+            });
+        }
+        cx.notify();
+    }
+
+    fn cover_search_cmd(&mut self, cmd: Cmd, cx: &mut Context<Self>) {
+        let Screen::Cover(p) = &mut self.screen else {
+            return;
+        };
+        let Some(search) = &mut p.search else {
+            return;
+        };
+        match cmd {
+            Cmd::Left => {
+                let len = osk_len(search.row);
+                search.col = (search.col + len - 1) % len;
+            }
+            Cmd::Right => search.col = (search.col + 1) % osk_len(search.row),
+            Cmd::Up => osk_move_row(search, -1),
+            Cmd::Down => osk_move_row(search, 1),
+            Cmd::Confirm => return self.press_osk_key(cx),
+            Cmd::Search => return self.run_cover_search(cx),
+            Cmd::Text(text) => osk_push(&mut search.text, &text),
+            Cmd::Space => osk_push(&mut search.text, " "),
+            Cmd::Backspace | Cmd::Remove => {
+                search.text.pop();
+            }
+            Cmd::Paste => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    osk_push(&mut search.text, &one_line);
+                }
+            }
+            Cmd::Back | Cmd::Cover => p.search = None,
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    /// Activates the on-screen key under the cursor (also used by clicks).
+    pub fn press_osk_key(&mut self, cx: &mut Context<Self>) {
+        let Screen::Cover(p) = &mut self.screen else {
+            return;
+        };
+        let Some(search) = &mut p.search else {
+            return;
+        };
+        if search.row < OSK_ROWS.len() {
+            if let Some(c) = OSK_ROWS[search.row].chars().nth(search.col) {
+                osk_push(&mut search.text, &c.to_string());
+            }
+        } else {
+            match search.col {
+                0 => osk_push(&mut search.text, " "),
+                1 => {
+                    search.text.pop();
+                }
+                2 => search.text.clear(),
+                3 => return self.run_cover_search(cx),
+                _ => p.search = None,
+            }
+        }
+        cx.notify();
     }
 
     fn cover_candidates(
         &mut self,
         game_id: &str,
+        generation: u64,
         result: Result<Vec<art::Candidate>, String>,
         cx: &mut Context<Self>,
     ) {
@@ -139,7 +303,7 @@ impl Shelf {
         let Screen::Cover(picker) = &mut self.screen else {
             return;
         };
-        if picker.game_id != game_id {
+        if picker.game_id != game_id || picker.generation != generation {
             return;
         }
         picker.loading = false;
@@ -184,6 +348,7 @@ impl Shelf {
                     let _ = this.update(cx, |this, cx| {
                         if let Screen::Cover(p) = &mut this.screen
                             && p.game_id == id
+                            && p.generation == generation
                         {
                             p.thumbs.insert(i, image);
                             cx.notify();
@@ -199,8 +364,12 @@ impl Shelf {
         let Screen::Cover(p) = &mut self.screen else {
             return;
         };
+        if p.search.is_some() {
+            return self.cover_search_cmd(cmd, cx);
+        }
         let n = p.candidates.len();
         match cmd {
+            Cmd::Search => return self.open_cover_search(cx),
             Cmd::Left | Cmd::Up if n > 0 && !p.busy => p.index = (p.index + n - 1) % n,
             Cmd::Right | Cmd::Down if n > 0 && !p.busy => p.index = (p.index + 1) % n,
             Cmd::Confirm | Cmd::Space => return self.apply_picked_cover(cx),
@@ -647,5 +816,43 @@ mod tests {
         assert_eq!(insert_at(&v, 3, 0), vec!["d", "a", "b", "c"]);
         assert_eq!(insert_at(&v, 1, 1), v);
         assert_eq!(insert_at(&v, 9, 0), v);
+    }
+
+    fn cursor(row: usize, col: usize) -> Search {
+        Search {
+            text: String::new(),
+            row,
+            col,
+        }
+    }
+
+    #[test]
+    fn keyboard_cursor_wraps_and_maps_between_row_widths() {
+        let mut s = cursor(3, 9);
+        osk_move_row(&mut s, 1); // letters -> action row: far right is Cancel
+        assert_eq!((s.row, s.col), (4, 4));
+        osk_move_row(&mut s, 1); // wraps to the digits
+        assert_eq!(s.row, 0);
+        osk_move_row(&mut s, -1); // and back to the action row
+        assert_eq!(s.row, 4);
+        let mut s = cursor(4, 3); // Search key
+        osk_move_row(&mut s, -1);
+        assert_eq!((s.row, s.col), (3, 7));
+        for row in 0..=4 {
+            for col in 0..osk_len(row) {
+                let mut s = cursor(row, col);
+                osk_move_row(&mut s, 1);
+                assert!(s.col < osk_len(s.row));
+            }
+        }
+    }
+
+    #[test]
+    fn typed_text_is_printable_and_bounded() {
+        let mut text = String::new();
+        osk_push(&mut text, "Dis\npatch\t");
+        assert_eq!(text, "Dispatch");
+        osk_push(&mut text, &"x".repeat(200));
+        assert_eq!(text.chars().count(), 60);
     }
 }

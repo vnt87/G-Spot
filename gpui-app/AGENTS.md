@@ -82,7 +82,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 - Covers are held as in-memory `gpui::Image`s so a replaced file is never shown stale. The selected cover is reused as a dimmed backdrop with a left-dark scrim.
 - Automatic covers: new, scanned and custom-added games are queued one at a time (SteamGridDB when a key is set, Steam CDN for Steam links). Existing covers are never overwritten automatically. The cover picker (C / Y) lists candidates with thumbnails; X / Delete removes a cover.
 - The card shuffle is skipped when Windows has "Show animations" off unless "Always animate" is on.
-- Settings has five tabs over rows 0–10, plus Done (`settings::TABS` mirrors the Tauri app's `settingsNavigation.ts`). The API key field takes typed text, Ctrl+V paste, Backspace and Enter.
+- Settings has four tabs (General, Audio, Controls, Library) over rows 0–10, plus Done (`settings::TABS` mirrors the Tauri app's `settingsNavigation.ts`). The API key field takes typed text, Ctrl+V paste, Backspace and Enter.
 - Startup order: reconcile pending Epic uninstalls, load library/state, queue Steam covers, launcher autoscan, then the custom-games review (`<drive>:\Games`).
 - Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
 
@@ -93,7 +93,8 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 | Shelf | ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, U/Delete uninstall or remove, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, RB uninstall/remove, X controller info, hold LB 1 s mute music, B exit |
 | Rearranging | ←/→ move gap, ↓/Enter drop, Esc cancel | D-pad/stick, Down or A drop, B cancel |
 | Settings | PgUp/PgDn tabs, ↑/↓ rows, ←/→ choose, Enter/Space toggle, Esc close | LB/RB tabs, D-pad rows/choose, A toggle, X controller info, B/Start close |
-| Cover picker | Arrows browse, Enter apply, Delete remove, Esc/C back | D-pad/stick browse, A apply, X remove, B/Y back |
+| Cover picker | Arrows browse, Enter apply, S search by name, Delete remove, Esc/C back | D-pad/stick browse, A apply, RB search by name, X remove, B/Y back |
+| Cover search (on-screen keyboard) | Type, Enter search, Backspace delete, Ctrl+V paste, Esc close | D-pad move, A type key, X delete, RB search, B/Y close |
 | Manage (uninstall/remove) | ←/→ choose, Enter confirm, Esc cancel | D-pad left/right, A confirm, B cancel |
 | Exit, controller info, custom review | arrows, Enter/Space, Esc | D-pad, A, B |
 

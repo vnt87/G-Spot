@@ -1,8 +1,9 @@
 //! Rendering: header, hero, card row, footer hints and every dialog.
 
 use crate::{
-    Busy, Choice, Cmd, Manage, Picker, PlanState, Review, Screen, Shelf,
+    Busy, Choice, Cmd, Manage, Picker, PlanState, Review, Screen, Search, Shelf,
     controller::{self, Battery},
+    flows,
     library::Game,
     platform,
     theme::Palette,
@@ -828,6 +829,10 @@ impl Shelf {
         let edge = if danger { 0xE25B45 } else { pal.signal };
         div()
             .id(gpui::SharedString::from(id))
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
             .px(px(40.0))
             .py(px(16.0))
             .rounded(px(14.0))
@@ -1202,6 +1207,9 @@ impl Shelf {
             .find(|g| g.id == p.game_id)
             .map(|g| g.title.clone())
             .unwrap_or_default();
+        if let Some(search) = &p.search {
+            return self.search_dialog(search, title, pal, cx);
+        }
         let has_art = self.covers.contains_key(&p.game_id);
         let n = p.candidates.len();
         // A window of up to five thumbnails around the highlighted one.
@@ -1268,6 +1276,7 @@ impl Shelf {
                 &[
                     ("confirm", controller::label(0, self.scheme).to_string()),
                     ("remove", controller::label(2, self.scheme).to_string()),
+                    ("search", controller::label(5, self.scheme).to_string()),
                     ("cancel", controller::label(1, self.scheme).to_string()),
                 ],
             )
@@ -1328,6 +1337,17 @@ impl Shelf {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.cover_cmd(Cmd::Confirm, cx))),
                     )
+                    .child(
+                        self.dialog_button(
+                            pal,
+                            "cover-search".into(),
+                            self.t("searchByName"),
+                            n == 0 && !p.loading,
+                            false,
+                            p.busy || p.loading,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.cover_cmd(Cmd::Search, cx))),
+                    )
                     .when(has_art, |d| {
                         d.child(
                             self.dialog_button(
@@ -1355,6 +1375,135 @@ impl Shelf {
                         .on_click(cx.listener(|this, _, _, cx| this.cover_cmd(Cmd::Back, cx))),
                     ),
             )
+            .child(self.hint_line(pal, hint))
+            .into_any_element();
+        self.overlay(pal, body)
+    }
+
+    /// Name search with an on-screen keyboard, so a controller can type too.
+    fn search_dialog(
+        &self,
+        search: &Search,
+        title: String,
+        pal: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = |id: String,
+                   label: String,
+                   focused: bool,
+                   row: usize,
+                   col: usize,
+                   cx: &mut Context<Self>| {
+            div()
+                .id(gpui::SharedString::from(id))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_1()
+                .h(px(62.0))
+                .rounded(px(10.0))
+                .border_4()
+                .border_color(rgb(if focused { pal.signal } else { pal.panel_edge }))
+                .bg(rgb(if focused { pal.bg.0 } else { pal.bg.1 }))
+                .text_size(px(26.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(pal.text))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Screen::Cover(p) = &mut this.screen
+                        && let Some(s) = &mut p.search
+                    {
+                        s.row = row;
+                        s.col = col;
+                    }
+                    this.press_osk_key(cx);
+                }))
+                .child(label)
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (row, letters) in flows::OSK_ROWS.iter().enumerate() {
+            let keys: Vec<AnyElement> = letters
+                .chars()
+                .enumerate()
+                .map(|(col, c)| {
+                    key(
+                        format!("osk-{row}-{col}"),
+                        c.to_ascii_uppercase().to_string(),
+                        search.row == row && search.col == col,
+                        row,
+                        col,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+                .collect();
+            rows.push(div().flex().gap(px(8.0)).children(keys).into_any_element());
+        }
+        let action_row = flows::OSK_ROWS.len();
+        let labels = [
+            self.t("oskSpace"),
+            self.t("oskDelete"),
+            self.t("oskClear"),
+            self.t("oskSearch"),
+            self.t("oskCancel"),
+        ];
+        let actions: Vec<AnyElement> = labels
+            .into_iter()
+            .enumerate()
+            .map(|(col, label)| {
+                key(
+                    format!("osk-{action_row}-{col}"),
+                    label,
+                    search.row == action_row && search.col == col,
+                    action_row,
+                    col,
+                    cx,
+                )
+                .into_any_element()
+            })
+            .collect();
+        rows.push(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .children(actions)
+                .into_any_element(),
+        );
+
+        let hint = if self.pad.connected {
+            self.tf(
+                "searchControllerHint",
+                &[
+                    ("confirm", controller::label(0, self.scheme).to_string()),
+                    ("remove", controller::label(2, self.scheme).to_string()),
+                    ("search", controller::label(5, self.scheme).to_string()),
+                    ("cancel", controller::label(1, self.scheme).to_string()),
+                ],
+            )
+        } else {
+            self.t("searchKeyboardHint")
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .w(px(1000.0))
+            .child(self.eyebrow_title(pal, self.t("searchCoverArt"), title))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(72.0))
+                    .px(px(22.0))
+                    .rounded(px(12.0))
+                    .border_4()
+                    .border_color(rgb(pal.signal))
+                    .bg(rgb(pal.bg.1))
+                    .text_size(px(34.0))
+                    .text_color(rgb(pal.text))
+                    .child(format!("{}▏", search.text)),
+            )
+            .child(div().flex().flex_col().gap(px(8.0)).children(rows))
             .child(self.hint_line(pal, hint))
             .into_any_element();
         self.overlay(pal, body)

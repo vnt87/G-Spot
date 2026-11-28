@@ -63,6 +63,8 @@ pub enum Cmd {
     Mute,
     Fullscreen,
     Space,
+    /// Cover picker: open the name search, or run it once it is open.
+    Search,
     Text(String),
     Backspace,
     Paste,
@@ -75,8 +77,19 @@ pub struct Reorder {
     pub saving: bool,
 }
 
+/// Name search inside the cover picker, with an on-screen keyboard cursor.
+pub struct Search {
+    pub text: String,
+    /// Keyboard row 0..=3 are letters, row 4 the action keys.
+    pub row: usize,
+    pub col: usize,
+}
+
 pub struct Picker {
     pub game_id: String,
+    /// Bumped for every lookup so a slow earlier answer is ignored.
+    pub generation: u64,
+    pub search: Option<Search>,
     pub candidates: Vec<art::Candidate>,
     pub thumbs: HashMap<usize, Arc<Image>>,
     pub index: usize,
@@ -480,6 +493,7 @@ impl Shelf {
             Pad::Info => Cmd::Info,
             Pad::Prev if in_settings => Cmd::TabPrev,
             Pad::Next if in_settings => Cmd::TabNext,
+            Pad::Next if in_picker => Cmd::Search,
             Pad::Next => Cmd::Remove,
             Pad::Prev => return,
             Pad::MuteHold => {
@@ -517,7 +531,9 @@ impl Shelf {
         }
 
         let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
-        let typing = self.settings.is_typing(&self.screen);
+        let searching = matches!(&self.screen, Screen::Cover(p) if p.search.is_some());
+        let in_picker = matches!(self.screen, Screen::Cover(_));
+        let typing = searching || self.settings.is_typing(&self.screen);
         if typing {
             if ctrl && key == "v" {
                 self.command(Cmd::Paste, window, cx);
@@ -545,9 +561,12 @@ impl Shelf {
             "right" => Cmd::Right,
             "up" => Cmd::Up,
             "down" => Cmd::Down,
+            "enter" if !event.is_held && searching => Cmd::Search,
             "enter" if !event.is_held => Cmd::Confirm,
             "space" if !event.is_held => Cmd::Space,
-            "escape" | "backspace" if !event.is_held => Cmd::Back,
+            "escape" if !event.is_held => Cmd::Back,
+            "backspace" if !event.is_held && !searching => Cmd::Back,
+            "s" | "/" if !event.is_held && in_picker => Cmd::Search,
             "," if !event.is_held => Cmd::Settings,
             "c" if !event.is_held => Cmd::Cover,
             "u" | "delete" if !event.is_held => Cmd::Remove,
