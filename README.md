@@ -12,6 +12,8 @@ G-Spot turns a Windows PC into a living-room console: browse a fullscreen game s
 
 Built with **Tauri 2**, **React 19**, and **TypeScript**. Windows 10/11.
 
+An alternative native frontend built on GPUI lives in [`gpui-app/`](gpui-app/README.md). It is optional, ships as a separate executable with its own desktop shortcut (`npm run gpui:build`), and shares this app's library.
+
 > **Status:** early development (`0.1.0`). The shelf, linking, launching, restore flow, three themes, cover art, and launcher autoscan are implemented. Editing/removing games, local image import, and richer library management are still planned.
 
 ---

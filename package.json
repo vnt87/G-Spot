@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1",
+    "gpui:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-gpui.ps1",
     "preview": "vite preview",
     "test:reorder": "node --test --experimental-strip-types tests/gameReorder.test.ts tests/rearrangeIntegration.test.ts",
     "test:shortcuts": "node --test --experimental-strip-types tests/audioShortcuts.test.ts tests/sourceBadgeLayout.test.ts",

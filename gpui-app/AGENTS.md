@@ -1,0 +1,118 @@
+# G-Spot GPUI edition — project context
+
+This is the **alternative GPUI frontend** in `gpui-app/`. The Tauri + React app in the repository root is the main version and must not be changed by work here; see the root `README.md` and `AGENTS.md` for that one. Both editions share one library format, one `state.json` and the same data folders.
+
+G-Spot is a couch-first Windows game launcher: a fullscreen TV-style shelf of games that links local `.exe` / `.lnk` programs (or safe `steam://` URLs), launches them, minimizes itself while the game runs, and restores when the game exits. Navigation is keyboard- and gamepad-first; pointer input is optional. Themes: **Night** (default), **Physical** (`skeu`) and **Famicom**.
+
+## Stack
+
+- One native Rust app, edition 2024, Windows-only. No webview, Node, or Tauri. Separate crate: `gpui-app/Cargo.toml` (package `g-spot-gpui`, binary `g-spot-gpui`).
+- **UI:** [GPUI](https://github.com/zed-industries/zed), pinned by git revision in `Cargo.toml`. `gpui_platform::application()` starts the app.
+- **Windows APIs:** the `windows` crate (XInput polling, `ShellExecuteExW`, process handles, power wake lock, system animation setting) and `winreg` (Steam/GOG/Epic discovery, uninstall entries).
+- **Network and media:** `ureq` (native TLS) for SteamGridDB and Steam CDN artwork, `image` for 600×900 JPEG covers, `rodio` with `symphonia-mp3` for audio. `embed-resource` puts the Tauri app's `src-tauri/icons/icon.ico` in the executable via `app.rc`.
+- **No C compiler is assumed to work** on the dev machine; avoid crates that compile C (for example `ring`, `minimp3`).
+
+## Commands
+
+Run from the repository root (or `cd gpui-app` and drop `--manifest-path`):
+
+```powershell
+cargo run --manifest-path gpui-app/Cargo.toml        # debug app; uses the repo's data/ folder
+cargo build --release --manifest-path gpui-app/Cargo.toml
+cargo test --manifest-path gpui-app/Cargo.toml
+cargo test --manifest-path gpui-app/Cargo.toml -- --ignored live_   # reads this PC's launchers, hits the network
+cargo fmt --manifest-path gpui-app/Cargo.toml --check
+cargo clippy --manifest-path gpui-app/Cargo.toml
+powershell -File scripts/build-gpui.ps1              # release build, deploy to %LOCALAPPDATA%\G-Spot-GPUI, desktop shortcut
+```
+
+The first build compiles GPUI and takes several minutes. Debug builds read and write the repo's `data/library.json` (tracked) and `data/state.json` / `data/artwork/` (gitignored), including autoscan results. Restore `data/library.json` with git before committing if a run changed it.
+
+## Layout
+
+```text
+gpui-app/
+  Cargo.toml, build.rs, app.rc   manifest, icon resource build step
+  src/
+    main.rs       Shelf state, screens, input → Cmd dispatch, tick loop, window setup
+    ui.rs         rendering: header, hero, card row, footer hints, all dialogs
+    settings.rs   settings tabs/rows, key entry, settings rendering
+    flows.rs      rearranging, cover picker, uninstall/remove, custom-games review
+    extras.rs     launcher autoscan, cover loading, background artwork queue
+    library.rs    Game model, library.json (v1/v2) load/save/validate, steam:// rules
+    state.rs      state.json (snake_case; unknown keys preserved)
+    theme.rs      Night / Physical / Famicom palettes
+    gamepad.rs    XInput polling → Pad events (repeat, LB long press)
+    controller.rs label schemes (PlayStation/Xbox/Nintendo), battery info
+    launch.rs     start programs, detect exit
+    scan.rs       Steam / Epic / GOG / custom-folder discovery
+    uninstall.rs  uninstall plans, Epic recovery, manual removal records
+    art.rs        candidates (SteamGridDB, Steam CDN), download, normalize, store
+    audio.rs      embedded BGM/SFX, preferences, long-press helpers
+    i18n.rs       English / Vietnamese string tables
+    platform.rs   animations setting, display wake lock, clock
+../scripts/build-gpui.ps1        build + deploy + desktop shortcut
+../data/                         shared dev library and state
+```
+
+Assets are shared with the Tauri app and embedded with `include_bytes!`: `public/audio/*.mp3`, `src/assets/source-icons/*.svg`, `src-tauri/icons/icon.ico`. Do not move them without updating `audio.rs`, `main.rs` (`Assets`) and `app.rc`.
+
+## Data model and persistence
+
+- `library.json`: schema v2 `{ "version": 2, "games": [...] }` (v1 loads and is rewritten as v2). `Game` models id/title/developer/blurb/exe/accent and carries every other field in `extra`, so artwork (`artwork`, `artworkCredit`) and any future fields round-trip untouched, including fields only the Tauri app writes.
+- `state.json`: `last_id`, `theme` (`night`/`skeu`/`famicom`) plus everything else in `extra`: `language`, `controller_scheme`, `hide_cover_labels`, `keep_display_awake`, `always_animate`, `steamgriddb_key` (never shown), `audio` (preferences; GPUI-only), `pending_epic_uninstalls`, `manually_removed_game_ids`. Unknown keys must survive a save.
+- Debug builds use the repo's `data/` folder. Release builds use `%APPDATA%\com.dmote.launcher\`, the same folder as the Tauri app.
+- `artwork/<game-id>.jpg`: managed covers normalized to 600×900. Downloads come only from allow-listed HTTPS hosts (`*.steamgriddb.com`, `*.steamstatic.com`), including across redirects, capped at 12 MiB before decoding.
+- Saving is whole-library: `Shelf::persist` merges hidden GOG DLC records from the file back in, validates, then writes pretty JSON with a trailing newline. Writes are not atomic.
+- `ready` is computed on demand: a safe `steam://` URL, or an existing `.exe`/`.lnk` file.
+
+### Invariants — preserve these
+
+- IDs: 1–64 chars, ASCII alphanumeric or `-`, unique. Title required ≤80; developer ≤80; blurb ≤180. Accent exactly `#RRGGBB`, stored uppercase.
+- Executable: blank (unlinked), a safe `steam://` URL (ASCII alphanumerics and `: / _ - % .` only), or a path ending in `.exe` / `.lnk`. Never broaden this.
+- `.exe` launches directly with its own directory as cwd; `.lnk` and Steam URLs go through `ShellExecuteExW`. Steam URLs are fire-and-forget, so the launcher stays minimized for them.
+- Launch flow: minimize, pause audio, wait on the process in a background thread, then activate the window, restore fullscreen only if it was fullscreen before, resume audio. The gamepad is ignored while a game runs or the window is inactive.
+- All library mutation happens on the main thread. Blocking work (scans, HTTP, decoding, uninstallers) runs on the background executor and reports back via `cx.spawn` + `this.update`.
+- Uninstall order: GOG registry, Steam `steam://uninstall/<id>`, Epic manifest `Uninstaller.exe`, matching Windows uninstall entry. GOG plans always get `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. The shelf entry (and captured GOG DLC records) is removed only after the game is verified gone. Epic uses a pending marker in `state.json` that startup reconciles.
+
+## Frontend behaviour
+
+- `Cmd` is the single input vocabulary. `Shelf::on_key` and `Shelf::handle_pad` map into it, then `Shelf::command` routes to the active `Screen` (Shelf, Settings, Exit, Controller, Reorder, Cover, Manage, Custom). Keep every action reachable from both keyboard and gamepad.
+- The selection index runs over `games` plus an implicit Add card at `games.len()`; left/right wrap. The card row is a 7-card window centred on the selection. Clicking a non-focused card only selects; clicking the focused card activates it. Activating an unlinked or missing game opens the program picker to link it.
+- Covers are held as in-memory `gpui::Image`s so a replaced file is never shown stale. The selected cover is reused as a dimmed backdrop with a left-dark scrim.
+- Automatic covers: new, scanned and custom-added games are queued one at a time (SteamGridDB when a key is set, Steam CDN for Steam links). Existing covers are never overwritten automatically. The cover picker (C / Y) lists candidates with thumbnails; X / Delete removes a cover.
+- The card shuffle is skipped when Windows has "Show animations" off unless "Always animate" is on.
+- Settings has five tabs over rows 0–10, plus Done (`settings::TABS` mirrors the Tauri app's `settingsNavigation.ts`). The API key field takes typed text, Ctrl+V paste, Backspace and Enter.
+- Startup order: reconcile pending Epic uninstalls, load library/state, queue Steam covers, launcher autoscan, then the custom-games review (`<drive>:\Games`).
+- Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
+
+### Input map
+
+| Context | Keyboard | Gamepad (XInput) |
+| --- | --- | --- |
+| Shelf | ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, U/Delete uninstall or remove, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, RB uninstall/remove, X controller info, hold LB 1 s mute music, B exit |
+| Rearranging | ←/→ move gap, ↓/Enter drop, Esc cancel | D-pad/stick, Down or A drop, B cancel |
+| Settings | PgUp/PgDn tabs, ↑/↓ rows, ←/→ choose, Enter/Space toggle, Esc close | LB/RB tabs, D-pad rows/choose, A toggle, X controller info, B/Start close |
+| Cover picker | Arrows browse, Enter apply, Delete remove, Esc/C back | D-pad/stick browse, A apply, X remove, B/Y back |
+| Manage (uninstall/remove) | ←/→ choose, Enter confirm, Esc cancel | D-pad left/right, A confirm, B cancel |
+| Exit, controller info, custom review | arrows, Enter/Space, Esc | D-pad, A, B |
+
+Movement keys support hold-to-repeat (380 ms initial delay, then 160 ms). Button labels follow the controller scheme setting (PlayStation default). There is one poll loop (`Shelf::tick`, 16 ms); do not add a second.
+
+## Conventions
+
+- Colours come from `theme::Palette`; avoid inline colours except per-game accents and derived ink (`ui::ink_for`).
+- Rust follows `rustfmt`. User-facing strings are sentence case and live in `i18n.rs`; add both languages (a test enforces key parity).
+- `gpui-app/target/` is build output; `data/state.json` and `data/artwork/` are user state and gitignored.
+
+## Verification
+
+1. `cargo test --manifest-path gpui-app/Cargo.toml` passes.
+2. `cargo build --release --manifest-path gpui-app/Cargo.toml` succeeds.
+3. For behaviour changes, run the debug app and check wrap navigation, Add/link, launch + minimize + restore, themes, settings tabs and key entry, cover picker, rearranging, uninstall/remove, F11 and a gamepad if available. Restore `data/library.json` afterwards.
+
+## Gotchas
+
+- GPUI is pinned to a git revision; upgrading it can change APIs. Upgrade deliberately and rebuild.
+- `scan.rs` and `uninstall.rs` each carry a small copy of the registry helpers; keep them in sync until they are merged.
+- Both editions write the same `state.json`. The Tauri app rewrites it from a fixed set of fields, so it drops the GPUI-only `audio` key; the GPUI edition then falls back to default audio preferences. Every other key is shared and survives.

@@ -1,0 +1,842 @@
+// Hide the console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod art;
+mod audio;
+mod controller;
+mod extras;
+mod flows;
+mod gamepad;
+mod i18n;
+mod launch;
+mod library;
+mod platform;
+mod scan;
+mod settings;
+mod state;
+mod theme;
+mod ui;
+mod uninstall;
+
+use audio::{Audio, AudioPrefs};
+use controller::Scheme;
+use gamepad::{Gamepad, Pad};
+use gpui::{
+    App, Bounds, Context, FocusHandle, Image, KeyDownEvent, PathPromptOptions, Window,
+    WindowBounds, WindowOptions, prelude::*, px, size,
+};
+use i18n::Lang;
+use library::Game;
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use theme::Theme;
+
+const TOAST_FOR: Duration = Duration::from_millis(4200);
+const REPEAT_FIRST: Duration = Duration::from_millis(380);
+const REPEAT: Duration = Duration::from_millis(160);
+
+/// Everything the keyboard and the controller can ask for. Both map into this,
+/// so every action is reachable from either.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cmd {
+    Left,
+    Right,
+    Up,
+    Down,
+    Confirm,
+    Back,
+    /// Open settings (or close them again).
+    Settings,
+    Cover,
+    Info,
+    /// Uninstall / manage on the shelf, remove art in the cover picker.
+    Remove,
+    TabPrev,
+    TabNext,
+    Mute,
+    Fullscreen,
+    Space,
+    Text(String),
+    Backspace,
+    Paste,
+}
+
+pub struct Reorder {
+    pub game_id: String,
+    pub original: usize,
+    pub slot: usize,
+    pub saving: bool,
+}
+
+pub struct Picker {
+    pub game_id: String,
+    pub candidates: Vec<art::Candidate>,
+    pub thumbs: HashMap<usize, Arc<Image>>,
+    pub index: usize,
+    pub loading: bool,
+    pub busy: bool,
+    pub note: Option<String>,
+}
+
+pub enum PlanState {
+    Loading,
+    Ready(uninstall::UninstallPlan),
+    Failed(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Cancel,
+    Remove,
+    Uninstall,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Busy {
+    Uninstalling,
+    Removing,
+}
+
+pub struct Manage {
+    pub game_id: String,
+    pub title: String,
+    pub plan: PlanState,
+    pub choice: Choice,
+    pub confirm_remove: bool,
+    pub busy: Option<Busy>,
+}
+
+pub struct Review {
+    pub candidates: Vec<scan::ScannedGame>,
+    pub selected: HashSet<usize>,
+    /// 0 select-all, 1..=n candidates, then "Not now", then "Add".
+    pub focus: usize,
+    pub busy: bool,
+}
+
+pub enum Screen {
+    Shelf,
+    Settings,
+    /// `true` when "Exit" is highlighted. Defaults to Cancel.
+    Exit(bool),
+    Controller,
+    Reorder(Reorder),
+    Cover(Box<Picker>),
+    Manage(Box<Manage>),
+    Custom(Box<Review>),
+}
+
+/// A launched game we are waiting on. The shelf stays idle until it closes.
+pub struct Running {
+    exited: Arc<AtomicBool>,
+    was_fullscreen: bool,
+}
+
+pub struct Shelf {
+    pub games: Vec<Game>,
+    /// Selection runs over `games` plus an implicit Add card at `games.len()`.
+    pub index: usize,
+    pub screen: Screen,
+    pub toast: Option<(String, Instant)>,
+    pub running: Option<Running>,
+    pub pad: Gamepad,
+    pub focus: FocusHandle,
+    pub path: PathBuf,
+    pub state_path: PathBuf,
+    pub state: state::State,
+    pub theme: Theme,
+    pub lang: Lang,
+    pub scheme: Scheme,
+    pub settings: settings::Settings,
+    /// Installed GOG DLC ids: kept in the library file, hidden from the shelf.
+    pub hidden: HashSet<String>,
+    /// Parent game id -> installed DLC count.
+    pub dlc_counts: HashMap<String, usize>,
+    pub covers: HashMap<String, Arc<Image>>,
+    /// Blurred copies of covers for the backdrop, built in the background.
+    pub backdrops: HashMap<String, Arc<Image>>,
+    /// Covers being blurred right now, keyed by game id (value: source image id).
+    pub backdrop_pending: HashMap<String, u64>,
+    pub scanning: bool,
+    pub art_queue: VecDeque<String>,
+    pub art_busy: bool,
+    pub audio: Audio,
+    pub audio_prefs: AudioPrefs,
+    pub controllers: Vec<controller::Controller>,
+    /// Bumped on every selection change; keys the card shuffle animation.
+    pub anim_epoch: usize,
+    pub anim_dir: f32,
+    /// False when the system asks for reduced motion and "always animate" is off.
+    pub motion: bool,
+    last_move: Instant,
+    moved_once: bool,
+    last_audio_tick: Instant,
+    was_active: bool,
+    /// When the selection last changed; the game id is saved after 350 ms.
+    remember_at: Option<Instant>,
+}
+
+impl Shelf {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let path = library::library_path();
+        let state_path = state::state_path(&path);
+        let mut state = state::load(&state_path);
+
+        // Finish or undo any Epic uninstall that was interrupted last time.
+        let mut toast = None;
+        let mut all = match library::load(&path) {
+            Ok(games) => games,
+            Err(error) => {
+                toast = Some((error, Instant::now()));
+                Vec::new()
+            }
+        };
+        let reconciled = uninstall::reconcile_pending_epic_uninstalls(&mut all, &mut state);
+        if reconciled.library_changed {
+            let _ = library::save(&path, &all);
+        }
+        if reconciled.state_changed {
+            let _ = state::save(&state_path, &state);
+        }
+
+        let parents = uninstall::gog_dlc_parents();
+        let hidden: HashSet<String> = parents.keys().cloned().collect();
+        let mut dlc_counts: HashMap<String, usize> = HashMap::new();
+        for parent in parents.values() {
+            *dlc_counts.entry(parent.clone()).or_default() += 1;
+        }
+        let games: Vec<Game> = all
+            .into_iter()
+            .filter(|g| !hidden.contains(&g.id))
+            .collect();
+
+        let theme = Theme::from_key(&state.theme);
+        let lang = Lang::from_key(
+            state
+                .extra
+                .get("language")
+                .and_then(|v| v.as_str())
+                .unwrap_or("en"),
+        );
+        let scheme = Scheme::from_key(
+            state
+                .extra
+                .get("controller_scheme")
+                .and_then(|v| v.as_str())
+                .unwrap_or("playstation"),
+        );
+        let audio_prefs = state
+            .extra
+            .get("audio")
+            .map(AudioPrefs::from_json)
+            .unwrap_or_default();
+        let index = state
+            .last_id
+            .as_deref()
+            .and_then(|id| games.iter().position(|g| g.id == id))
+            .unwrap_or(0);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+
+        // One poll loop drives gamepad input, toasts, audio upkeep and game-exit restore.
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                if this
+                    .update_in(cx, |this, window, cx| this.tick(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let mut this = Self {
+            games,
+            index,
+            screen: Screen::Shelf,
+            toast,
+            running: None,
+            pad: Gamepad::default(),
+            focus,
+            path,
+            state_path,
+            state,
+            theme,
+            lang,
+            scheme,
+            settings: settings::Settings::default(),
+            hidden,
+            dlc_counts,
+            covers: HashMap::new(),
+            backdrops: HashMap::new(),
+            backdrop_pending: HashMap::new(),
+            scanning: false,
+            art_queue: VecDeque::new(),
+            art_busy: false,
+            audio: Audio::new(),
+            audio_prefs,
+            controllers: Vec::new(),
+            anim_epoch: 0,
+            anim_dir: 0.0,
+            motion: true,
+            last_move: Instant::now(),
+            moved_once: false,
+            last_audio_tick: Instant::now(),
+            was_active: true,
+            remember_at: None,
+        };
+        this.refresh_motion();
+        this.load_covers();
+        this.sync_awake();
+        this.audio.sync_bgm(this.theme.key(), &this.audio_prefs);
+
+        // Steam games still missing a cover get one from the Steam CDN (no key needed).
+        let missing: Vec<String> = this
+            .games
+            .iter()
+            .filter(|g| g.artwork().is_none() && art::steam_app_id(&g.exe).is_some())
+            .map(|g| g.id.clone())
+            .collect();
+        this.queue_art(missing, cx);
+
+        // Launcher autoscan first, then the custom-games review, like before.
+        this.start_scan(false, true, cx);
+        this
+    }
+
+    pub fn slots(&self) -> usize {
+        self.games.len() + 1
+    }
+
+    pub fn t(&self, key: &str) -> String {
+        i18n::t(self.lang, key)
+    }
+
+    pub fn tf(&self, key: &str, args: &[(&str, String)]) -> String {
+        i18n::tf(self.lang, key, args)
+    }
+
+    pub fn say(&mut self, message: impl Into<String>) {
+        let message = i18n::localized_error(self.lang, &message.into());
+        self.toast = Some((message, Instant::now()));
+    }
+
+    pub fn refresh_motion(&mut self) {
+        self.motion = self.always_animate() || platform::system_animations_enabled();
+    }
+
+    pub fn flag(&self, key: &str) -> bool {
+        self.state
+            .extra
+            .get(key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
+    pub fn set_flag(&mut self, key: &str, value: bool) {
+        self.state
+            .extra
+            .insert(key.into(), serde_json::Value::Bool(value));
+        self.save_state();
+    }
+
+    pub fn always_animate(&self) -> bool {
+        self.flag("always_animate")
+    }
+
+    pub fn hide_labels(&self) -> bool {
+        self.flag("hide_cover_labels")
+    }
+
+    pub fn keep_awake(&self) -> bool {
+        self.flag("keep_display_awake")
+    }
+
+    /// Keeps the display on only while the shelf is up and the preference is on.
+    pub fn sync_awake(&self) {
+        let visible = self.was_active && self.running.is_none();
+        platform::keep_display_awake(self.keep_awake() && visible);
+    }
+
+    pub fn save_state(&mut self) {
+        self.state
+            .extra
+            .insert("audio".into(), self.audio_prefs.to_json());
+        if let Err(error) = state::save(&self.state_path, &self.state) {
+            self.say(error);
+        }
+    }
+
+    pub fn selected(&self) -> Option<&Game> {
+        self.games.get(self.index)
+    }
+
+    pub fn is_ready_selected(&self) -> bool {
+        self.selected().is_some_and(|g| g.ready())
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, at)) = &self.toast
+            && at.elapsed() > TOAST_FOR
+        {
+            self.toast = None;
+            cx.notify();
+        }
+
+        if let Some(running) = &self.running {
+            if running.exited.load(Ordering::SeqCst) {
+                let was_fullscreen = running.was_fullscreen;
+                self.running = None;
+                self.pad.reset();
+                window.activate_window();
+                if was_fullscreen && !window.is_fullscreen() {
+                    window.toggle_fullscreen();
+                }
+                self.sync_awake();
+                self.audio.resume(self.theme.key(), &self.audio_prefs);
+                cx.notify();
+            }
+            return; // the game owns the controller while it runs
+        }
+
+        // Remember the selection once it has been still for 350 ms.
+        if self
+            .remember_at
+            .is_some_and(|at| at.elapsed() >= Duration::from_millis(350))
+        {
+            self.remember_at = None;
+            if let Some(id) = self.selected().map(|g| g.id.clone())
+                && self.state.last_id.as_deref() != Some(id.as_str())
+            {
+                self.state.last_id = Some(id);
+                self.save_state();
+            }
+        }
+
+        self.ensure_backdrop(cx);
+
+        let active = window.is_window_active();
+        if active != self.was_active {
+            self.was_active = active;
+            self.sync_awake();
+            if active {
+                self.audio.resume(self.theme.key(), &self.audio_prefs);
+            } else {
+                self.audio.pause();
+            }
+        }
+        if !active {
+            self.pad.reset();
+            return; // don't steer the shelf from behind another window
+        }
+
+        if self.last_audio_tick.elapsed() >= Duration::from_secs(1) {
+            self.last_audio_tick = Instant::now();
+            self.audio.tick(self.theme.key(), &self.audio_prefs);
+        }
+
+        let was_connected = self.pad.connected;
+        let events = self.pad.poll();
+        if was_connected != self.pad.connected {
+            cx.notify();
+            // The controller dialog closes itself if the last pad disappears.
+            if !self.pad.connected && matches!(self.screen, Screen::Controller) {
+                self.screen = Screen::Shelf;
+            }
+        }
+        for event in events {
+            self.handle_pad(event, window, cx);
+        }
+    }
+
+    fn handle_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) {
+        let in_settings = matches!(self.screen, Screen::Settings);
+        let in_picker = matches!(self.screen, Screen::Cover(_));
+        let cmd = match pad {
+            Pad::Left => Cmd::Left,
+            Pad::Right => Cmd::Right,
+            Pad::Up => Cmd::Up,
+            Pad::Down => Cmd::Down,
+            Pad::Confirm => Cmd::Confirm,
+            Pad::Back => Cmd::Back,
+            Pad::Start => Cmd::Settings,
+            Pad::Cover if in_picker => Cmd::Back,
+            Pad::Cover => Cmd::Cover,
+            Pad::Info if in_picker => Cmd::Remove,
+            Pad::Info => Cmd::Info,
+            Pad::Prev if in_settings => Cmd::TabPrev,
+            Pad::Next if in_settings => Cmd::TabNext,
+            Pad::Next => Cmd::Remove,
+            Pad::Prev => return,
+            Pad::MuteHold => {
+                if !in_settings {
+                    self.toggle_bgm(cx);
+                }
+                return;
+            }
+        };
+        self.command(cmd, window, cx);
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        // Hold-to-repeat for movement: 380 ms first delay, then 160 ms.
+        let movement = matches!(key, "left" | "right" | "up" | "down");
+        if movement && event.is_held {
+            let wait = if self.moved_once {
+                REPEAT
+            } else {
+                REPEAT_FIRST
+            };
+            if self.last_move.elapsed() < wait {
+                return;
+            }
+            self.moved_once = true;
+        } else if movement {
+            self.moved_once = false;
+        }
+        if movement {
+            self.last_move = Instant::now();
+        }
+        if self.running.is_some() {
+            return;
+        }
+
+        let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
+        let typing = self.settings.is_typing(&self.screen);
+        if typing {
+            if ctrl && key == "v" {
+                self.command(Cmd::Paste, window, cx);
+                return;
+            }
+            if key == "backspace" {
+                self.command(Cmd::Backspace, window, cx);
+                return;
+            }
+            if !ctrl
+                && !event.keystroke.modifiers.alt
+                && let Some(text) = event
+                    .keystroke
+                    .key_char
+                    .as_ref()
+                    .filter(|t| !t.is_empty() && t.chars().all(|c| !c.is_control()))
+            {
+                self.command(Cmd::Text(text.clone()), window, cx);
+                return;
+            }
+        }
+
+        let cmd = match key {
+            "left" => Cmd::Left,
+            "right" => Cmd::Right,
+            "up" => Cmd::Up,
+            "down" => Cmd::Down,
+            "enter" if !event.is_held => Cmd::Confirm,
+            "space" if !event.is_held => Cmd::Space,
+            "escape" | "backspace" if !event.is_held => Cmd::Back,
+            "," if !event.is_held => Cmd::Settings,
+            "c" if !event.is_held => Cmd::Cover,
+            "u" | "delete" if !event.is_held => Cmd::Remove,
+            "i" if !event.is_held && self.pad.connected => Cmd::Info,
+            "m" if !event.is_held && audio::should_toggle_bgm(key, false) => Cmd::Mute,
+            "pageup" if !event.is_held => Cmd::TabPrev,
+            "pagedown" if !event.is_held => Cmd::TabNext,
+            "f11" if !event.is_held => Cmd::Fullscreen,
+            _ => return,
+        };
+        self.command(cmd, window, cx);
+    }
+
+    /// Routes a command to whichever screen is showing.
+    pub fn command(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if cmd == Cmd::Fullscreen {
+            window.toggle_fullscreen();
+            return;
+        }
+        if cmd == Cmd::Mute && !matches!(self.screen, Screen::Settings) {
+            self.toggle_bgm(cx);
+            return;
+        }
+        match self.screen {
+            Screen::Shelf => self.shelf_cmd(cmd, window, cx),
+            Screen::Settings => self.settings_cmd(cmd, window, cx),
+            Screen::Exit(_) => self.exit_cmd(cmd, cx),
+            Screen::Controller => {
+                if matches!(cmd, Cmd::Confirm | Cmd::Back | Cmd::Info) {
+                    self.set_screen(Screen::Shelf, cx);
+                }
+            }
+            Screen::Reorder(_) => self.reorder_cmd(cmd, cx),
+            Screen::Cover(_) => self.cover_cmd(cmd, cx),
+            Screen::Manage(_) => self.manage_cmd(cmd, cx),
+            Screen::Custom(_) => self.custom_cmd(cmd, cx),
+        }
+    }
+
+    pub fn set_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        self.screen = screen;
+        cx.notify();
+    }
+
+    pub fn toggle_bgm(&mut self, cx: &mut Context<Self>) {
+        self.audio_prefs.bgm_enabled = !self.audio_prefs.bgm_enabled;
+        self.audio.sync_bgm(self.theme.key(), &self.audio_prefs);
+        self.save_state();
+        let key = if self.audio_prefs.bgm_enabled {
+            "bgmEnabledToast"
+        } else {
+            "bgmMutedToast"
+        };
+        let message = self.t(key);
+        self.say(message);
+        cx.notify();
+    }
+
+    fn shelf_cmd(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        match cmd {
+            Cmd::Left => self.step(-1, cx),
+            Cmd::Right => self.step(1, cx),
+            Cmd::Confirm => self.activate(window, cx),
+            Cmd::Up => self.start_reorder(cx),
+            Cmd::Settings => self.open_settings(cx),
+            Cmd::Cover => self.open_cover(cx),
+            Cmd::Remove => self.open_manage(cx),
+            Cmd::Info if self.pad.connected => self.open_controller(cx),
+            Cmd::Back => self.set_screen(Screen::Exit(false), cx),
+            _ => {}
+        }
+    }
+
+    fn exit_cmd(&mut self, cmd: Cmd, cx: &mut Context<Self>) {
+        let Screen::Exit(exit) = self.screen else {
+            return;
+        };
+        match cmd {
+            Cmd::Left => self.set_screen(Screen::Exit(false), cx),
+            Cmd::Right => self.set_screen(Screen::Exit(true), cx),
+            Cmd::Confirm => {
+                if exit {
+                    cx.quit();
+                } else {
+                    self.set_screen(Screen::Shelf, cx);
+                }
+            }
+            Cmd::Back => self.set_screen(Screen::Shelf, cx),
+            _ => {}
+        }
+    }
+
+    pub fn open_controller(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.screen, Screen::Shelf | Screen::Settings) || !self.pad.connected {
+            return;
+        }
+        self.controllers = controller::connected();
+        self.set_screen(Screen::Controller, cx);
+    }
+
+    /// Left/right wrap through the games and the Add card.
+    pub fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let n = self.slots() as isize;
+        if n <= 1 {
+            return;
+        }
+        self.select(
+            (self.index as isize + delta).rem_euclid(n) as usize,
+            delta,
+            cx,
+        );
+    }
+
+    pub fn select(&mut self, target: usize, dir: isize, cx: &mut Context<Self>) {
+        if target == self.index {
+            return;
+        }
+        self.index = target;
+        self.remember_at = Some(Instant::now());
+        self.anim_epoch += 1;
+        self.anim_dir = dir.signum() as f32;
+        self.audio.play_switch(self.theme.key(), &self.audio_prefs);
+        cx.notify();
+    }
+
+    pub fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.index == self.games.len() {
+            self.pick_program(None, window, cx);
+        } else if self.is_ready_selected() {
+            self.launch(window, cx);
+        } else {
+            // Unlinked or missing program: attach one to this game.
+            self.pick_program(Some(self.index), window, cx);
+        }
+    }
+
+    fn launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = self.games.get(self.index) else {
+            return;
+        };
+        let (id, exe) = (game.id.clone(), game.exe.clone());
+        match launch::start(&exe) {
+            Ok(exited) => {
+                self.state.last_id = Some(id);
+                self.save_state();
+                let was_fullscreen = window.is_fullscreen();
+                window.minimize_window();
+                self.audio.pause();
+                // Untracked launches (Steam URLs) stay minimized with nothing to wait on.
+                self.running = exited.map(|exited| Running {
+                    exited,
+                    was_fullscreen,
+                });
+                self.sync_awake();
+            }
+            Err(error) => self.say(error),
+        }
+        cx.notify();
+    }
+
+    /// Native picker. `target == None` adds a new shelf entry; `Some(i)` links
+    /// the chosen program to an existing game.
+    fn pick_program(&mut self, target: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.t("pickProgram").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| match target {
+                    Some(i) => this.link(i, path, cx),
+                    None => this.register(path, cx),
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn register(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !library::has_program_extension(&path) {
+            let message = self.t("pickProgram");
+            self.say(message);
+            cx.notify();
+            return;
+        }
+        let exe = path.to_string_lossy().to_string();
+        // Re-picking a program that is already on the shelf just focuses it.
+        if let Some(found) = self
+            .games
+            .iter()
+            .position(|g| g.exe.eq_ignore_ascii_case(&exe))
+        {
+            self.index = found;
+            cx.notify();
+            return;
+        }
+        let game = Game {
+            id: library::new_id(&self.games),
+            title: library::title_from_path(&path),
+            developer: String::new(),
+            blurb: String::new(),
+            exe,
+            accent: library::ACCENTS[self.games.len() % library::ACCENTS.len()].into(),
+            extra: Default::default(),
+        };
+        let id = game.id.clone();
+        let mut next = self.games.clone();
+        next.push(game);
+        match self.persist(&next) {
+            Ok(()) => {
+                self.games = next;
+                self.index = self.games.len() - 1;
+                self.queue_art(vec![id], cx);
+            }
+            Err(error) => self.say(error),
+        }
+        cx.notify();
+    }
+
+    fn link(&mut self, target: usize, path: PathBuf, cx: &mut Context<Self>) {
+        if !library::has_program_extension(&path) {
+            let message = self.t("pickProgram");
+            self.say(message);
+        } else if target < self.games.len() {
+            let mut next = self.games.clone();
+            next[target].exe = path.to_string_lossy().to_string();
+            match self.persist(&next) {
+                Ok(()) => self.games = next,
+                Err(error) => self.say(error),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whole-library save, like the Tauri build. Hidden DLC entries on disk are
+    /// kept by re-reading the file and merging them back in.
+    pub fn persist(&self, visible: &[Game]) -> Result<(), String> {
+        let mut all: Vec<Game> = library::load(&self.path)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|g| self.hidden.contains(&g.id))
+            .collect();
+        all.extend(visible.iter().cloned());
+        let mut check = all.clone();
+        library::validate(&mut check)?;
+        library::save(&self.path, &check)
+    }
+}
+
+/// Source marks (Steam, Epic, GOG, executable) embedded in the binary.
+struct Assets;
+
+impl gpui::AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        let bytes: &'static [u8] = match path {
+            "source-icons/steam.svg" => include_bytes!("../../src/assets/source-icons/steam.svg"),
+            "source-icons/epic-games.svg" => {
+                include_bytes!("../../src/assets/source-icons/epic-games.svg")
+            }
+            "source-icons/gog.svg" => include_bytes!("../../src/assets/source-icons/gog.svg"),
+            "source-icons/executable.svg" => {
+                include_bytes!("../../src/assets/source-icons/executable.svg")
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(std::borrow::Cow::Borrowed(bytes)))
+    }
+
+    fn list(&self, _path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+        Ok(Vec::new())
+    }
+}
+
+fn main() {
+    gpui_platform::application()
+        .with_assets(Assets)
+        .run(|cx: &mut App| {
+            let bounds = Bounds::centered(None, size(px(1920.0), px(1080.0)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Fullscreen(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("G-Spot".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            cx.open_window(options, |window, cx| cx.new(|cx| Shelf::new(window, cx)))
+                .expect("open the G-Spot window");
+            cx.activate(true);
+        });
+}

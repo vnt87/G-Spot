@@ -1,0 +1,40 @@
+[package]
+name = "g-spot-gpui"
+version = "0.1.0"
+description = "G-Spot, GPUI edition: an alternative native frontend for the G-Spot launcher"
+edition = "2024"
+
+[build-dependencies]
+embed-resource = "3"
+
+[[bin]]
+name = "g-spot-gpui"
+path = "src/main.rs"
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "da3a2740330a76c4c5985a4e34186962b5486db4" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "da3a2740330a76c4c5985a4e34186962b5486db4" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+winreg = "0.56"
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-mp3"] }
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_XboxController",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

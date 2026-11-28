@@ -1,0 +1,957 @@
+//! Settings: five tabs, twelve rows, same navigation as the old screen.
+
+use crate::{
+    Cmd, Screen, Shelf, audio,
+    controller::{self, SCHEMES},
+    theme::THEMES,
+    ui::with_alpha,
+};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Display,
+    Audio,
+    Controls,
+    Library,
+    General,
+}
+
+/// Rows each tab shows, in order (row numbers match the old Settings screen).
+pub const TABS: [(Tab, &str, &[usize]); 5] = [
+    (Tab::Display, "settingsDisplay", &[0, 4, 9, 10]),
+    (Tab::Audio, "settingsAudio", &[5, 6, 7]),
+    (Tab::Controls, "settingsControlsTab", &[2]),
+    (Tab::Library, "settingsLibrary", &[3, 8]),
+    (Tab::General, "settingsGeneral", &[1]),
+];
+
+const ROW_DONE: usize = 11;
+
+pub fn rows_of(tab: Tab) -> &'static [usize] {
+    TABS.iter()
+        .find(|(t, ..)| *t == tab)
+        .map(|(.., rows)| *rows)
+        .unwrap_or(&[])
+}
+
+pub fn move_tab(tab: Tab, delta: isize) -> Tab {
+    let i = TABS.iter().position(|(t, ..)| *t == tab).unwrap_or(0) as isize;
+    TABS[(i + delta).rem_euclid(TABS.len() as isize) as usize].0
+}
+
+pub fn move_row(tab: Tab, row: usize, delta: isize) -> usize {
+    let rows = rows_of(tab);
+    let i = rows.iter().position(|r| *r == row).unwrap_or(0) as isize;
+    rows[(i + delta).clamp(0, rows.len() as isize - 1) as usize]
+}
+
+pub struct Settings {
+    pub tab: Tab,
+    pub row: usize,
+    pub key_draft: String,
+    /// Control inside the SteamGridDB key row: 0 input, 1 save, 2 remove.
+    pub key_control: usize,
+    /// Which music track is highlighted in the tracks row.
+    pub track_control: usize,
+    pub scan_message: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            tab: Tab::Display,
+            row: 0,
+            key_draft: String::new(),
+            key_control: 0,
+            track_control: 0,
+            scan_message: None,
+        }
+    }
+}
+
+impl Settings {
+    /// True while keystrokes should go into the API key field.
+    pub fn is_typing(&self, screen: &Screen) -> bool {
+        matches!(screen, Screen::Settings) && self.row == 3 && self.key_control == 0
+    }
+}
+
+fn valid_key(key: &str) -> bool {
+    (8..=128).contains(&key.len())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+impl Shelf {
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings.tab = Tab::Display;
+        self.settings.row = rows_of(Tab::Display)[0];
+        self.settings.key_control = 0;
+        self.set_screen(Screen::Settings, cx);
+    }
+
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings.key_draft.clear();
+        self.set_screen(Screen::Shelf, cx);
+    }
+
+    fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.settings.tab = tab;
+        self.settings.row = rows_of(tab)[0];
+        self.settings.key_control = 0;
+        self.settings.track_control = 0;
+        cx.notify();
+    }
+
+    fn key_configured(&self) -> bool {
+        self.sgdb_key().is_some()
+    }
+
+    fn key_controls(&self) -> usize {
+        2 + usize::from(self.key_configured())
+    }
+
+    pub fn settings_cmd(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let row = self.settings.row;
+        match cmd {
+            Cmd::Back | Cmd::Settings => self.close_settings(cx),
+            Cmd::TabPrev => self.select_tab(move_tab(self.settings.tab, -1), cx),
+            Cmd::TabNext => self.select_tab(move_tab(self.settings.tab, 1), cx),
+            Cmd::Info => self.open_controller(cx),
+            Cmd::Mute => self.toggle_bgm(cx),
+            Cmd::Up | Cmd::Down => {
+                let delta = if cmd == Cmd::Up { -1 } else { 1 };
+                self.settings.row = move_row(self.settings.tab, row, delta);
+                self.settings.key_control = 0;
+                self.settings.track_control = 0;
+                cx.notify();
+            }
+            Cmd::Left | Cmd::Right => {
+                let delta = if cmd == Cmd::Left { -1 } else { 1 };
+                match row {
+                    0 => self.set_theme(self.theme_step(delta), cx),
+                    1 => self.toggle_language(cx),
+                    2 => self.set_scheme(self.scheme.step(delta), cx),
+                    3 => {
+                        let n = self.key_controls() as isize;
+                        self.settings.key_control =
+                            (self.settings.key_control as isize + delta).rem_euclid(n) as usize;
+                        cx.notify();
+                    }
+                    7 => {
+                        let n = audio::tracks(self.theme.key()).len().max(1) as isize;
+                        self.settings.track_control =
+                            (self.settings.track_control as isize + delta).rem_euclid(n) as usize;
+                        cx.notify();
+                    }
+                    _ => {}
+                }
+            }
+            Cmd::Confirm => self.activate_row(row, cx),
+            Cmd::Space if row != 3 => self.activate_row(row, cx),
+            Cmd::Text(text) => {
+                let clean: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+                if self.settings.key_draft.len() + clean.len() <= 128 {
+                    self.settings.key_draft.push_str(&clean);
+                    cx.notify();
+                }
+            }
+            Cmd::Backspace => {
+                self.settings.key_draft.pop();
+                cx.notify();
+            }
+            Cmd::Paste => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let clean: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+                    self.settings.key_draft = clean.chars().take(128).collect();
+                    cx.notify();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn theme_step(&self, delta: isize) -> crate::theme::Theme {
+        self.theme.next(delta)
+    }
+
+    pub fn activate_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.settings.row = row;
+        match row {
+            0 => self.set_theme(self.theme_step(1), cx),
+            1 => self.toggle_language(cx),
+            2 => self.set_scheme(self.scheme.step(1), cx),
+            3 => match self.settings.key_control {
+                2 => self.remove_key(cx),
+                _ => self.save_key(cx),
+            },
+            4 => {
+                let next = !self.hide_labels();
+                self.set_flag("hide_cover_labels", next);
+                cx.notify();
+            }
+            5 => {
+                self.audio_prefs.bgm_enabled = !self.audio_prefs.bgm_enabled;
+                self.audio.sync_bgm(self.theme.key(), &self.audio_prefs);
+                self.save_state();
+                cx.notify();
+            }
+            6 => {
+                self.audio_prefs.sfx_enabled = !self.audio_prefs.sfx_enabled;
+                self.save_state();
+                cx.notify();
+            }
+            7 => self.toggle_track(cx),
+            8 => {
+                self.settings.scan_message = None;
+                self.start_scan(true, false, cx);
+            }
+            9 => {
+                let next = !self.always_animate();
+                self.set_flag("always_animate", next);
+                self.refresh_motion();
+                cx.notify();
+            }
+            10 => {
+                let next = !self.keep_awake();
+                self.set_flag("keep_display_awake", next);
+                self.sync_awake();
+                cx.notify();
+            }
+            _ => self.close_settings(cx),
+        }
+    }
+
+    /// Applies the theme immediately, then persists it.
+    pub fn set_theme(&mut self, theme: crate::theme::Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.state.theme = theme.key().into();
+        self.save_state();
+        self.audio.sync_bgm(self.theme.key(), &self.audio_prefs);
+        cx.notify();
+    }
+
+    fn toggle_language(&mut self, cx: &mut Context<Self>) {
+        self.lang = self.lang.other();
+        self.state.extra.insert(
+            "language".into(),
+            serde_json::Value::String(self.lang.key().into()),
+        );
+        self.save_state();
+        cx.notify();
+    }
+
+    fn set_scheme(&mut self, scheme: controller::Scheme, cx: &mut Context<Self>) {
+        self.scheme = scheme;
+        self.state.extra.insert(
+            "controller_scheme".into(),
+            serde_json::Value::String(scheme.key().into()),
+        );
+        self.save_state();
+        cx.notify();
+    }
+
+    fn toggle_track(&mut self, cx: &mut Context<Self>) {
+        let tracks = audio::tracks(self.theme.key());
+        let Some(track) = tracks.get(self.settings.track_control) else {
+            return;
+        };
+        let selected = self
+            .audio_prefs
+            .selected_bgm_tracks
+            .entry(self.theme.key().to_string())
+            .or_default();
+        if let Some(pos) = selected.iter().position(|id| id == track.id) {
+            selected.remove(pos);
+        } else {
+            selected.push(track.id.to_string());
+        }
+        self.audio.sync_bgm(self.theme.key(), &self.audio_prefs);
+        self.save_state();
+        cx.notify();
+    }
+
+    fn save_key(&mut self, cx: &mut Context<Self>) {
+        let draft = self.settings.key_draft.trim().to_string();
+        if draft.is_empty() {
+            return;
+        }
+        if !valid_key(&draft) {
+            self.say("That API key doesn't look right. Copy it from SteamGridDB preferences.");
+            cx.notify();
+            return;
+        }
+        self.state
+            .extra
+            .insert("steamgriddb_key".into(), serde_json::Value::String(draft));
+        self.save_state();
+        self.settings.key_draft.clear();
+        self.settings.key_control = 0;
+        let message = self.t("keySaved");
+        self.say(message);
+        cx.notify();
+    }
+
+    fn remove_key(&mut self, cx: &mut Context<Self>) {
+        self.state.extra.remove("steamgriddb_key");
+        self.save_state();
+        self.settings.key_draft.clear();
+        self.settings.key_control = 0;
+        let message = self.t("keyRemoved");
+        self.say(message);
+        cx.notify();
+    }
+
+    // ---- rendering ----
+
+    pub fn render_settings(
+        &self,
+        pal: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tabs: Vec<_> = TABS
+            .iter()
+            .map(|&(tab, label_key, _)| {
+                let active = tab == self.settings.tab;
+                div()
+                    .id(label_key)
+                    .px(px(26.0))
+                    .py(px(12.0))
+                    .rounded(px(12.0))
+                    .text_size(px(22.0))
+                    .font_weight(FontWeight::BOLD)
+                    .cursor_pointer()
+                    .bg(if active {
+                        rgb(pal.signal)
+                    } else {
+                        rgb(pal.panel)
+                    })
+                    .text_color(if active {
+                        rgb(pal.on_signal)
+                    } else {
+                        rgb(pal.text)
+                    })
+                    .child(self.t(label_key))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
+            })
+            .collect();
+
+        let rows: Vec<AnyElement> = rows_of(self.settings.tab)
+            .iter()
+            .map(|&row| self.render_row(row, pal, cx))
+            .collect();
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap(px(18.0))
+            .px(px(64.0))
+            .pt(px(24.0))
+            .child(
+                div()
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(pal.signal))
+                            .child(self.t("settingsEyebrow")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(54.0))
+                            .font_weight(FontWeight::BLACK)
+                            .child(self.t("settingsTitle")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(20.0))
+                            .text_color(rgb(pal.muted))
+                            .child(self.t("settingsIntro")),
+                    ),
+            )
+            .child(div().flex().gap(px(12.0)).children(tabs))
+            .child(
+                div()
+                    .id("settings-list")
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .text_color(rgb(pal.muted))
+                            .child(self.t("changesSaved")),
+                    )
+                    .child(
+                        div()
+                            .id("settings-done")
+                            .px(px(40.0))
+                            .py(px(14.0))
+                            .rounded(px(14.0))
+                            .text_size(px(26.0))
+                            .font_weight(FontWeight::BOLD)
+                            .cursor_pointer()
+                            .border_4()
+                            .border_color(rgb(if self.settings.row == ROW_DONE {
+                                pal.signal
+                            } else {
+                                pal.panel_edge
+                            }))
+                            .bg(rgb(pal.panel))
+                            .child(self.t("done"))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_settings(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn row_shell(
+        &self,
+        row: usize,
+        pal: &crate::theme::Palette,
+        title: String,
+        description: String,
+        control: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focused = self.settings.row == row;
+        div()
+            .id(("setting", row))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(24.0))
+            .px(px(26.0))
+            .py(px(18.0))
+            .rounded(px(18.0))
+            .bg(rgb(pal.panel))
+            .border_4()
+            .border_color(if focused {
+                rgb(pal.signal).into()
+            } else {
+                with_alpha(rgb(pal.panel_edge).into(), 0.6)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.settings.row = row;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(20.0))
+                    // Numbered like the old settings list: 01, 02, ...
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(48.0))
+                            .rounded(px(999.0))
+                            .border_2()
+                            .border_color(with_alpha(rgb(pal.muted).into(), 0.45))
+                            .text_color(rgb(pal.muted))
+                            .text_size(px(19.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child(format!("{:02}", row + 1)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .max_w(px(820.0))
+                            .child(
+                                div()
+                                    .text_size(px(28.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(19.0))
+                                    .text_color(rgb(pal.muted))
+                                    .child(description),
+                            ),
+                    ),
+            )
+            .child(control)
+            .into_any_element()
+    }
+
+    fn toggle_pill(
+        &self,
+        pal: &crate::theme::Palette,
+        id: usize,
+        on: bool,
+        on_text: String,
+        off_text: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(("toggle", id))
+            .px(px(30.0))
+            .py(px(12.0))
+            .rounded(px(999.0))
+            .text_size(px(24.0))
+            .font_weight(FontWeight::BOLD)
+            .cursor_pointer()
+            .bg(if on { rgb(pal.signal) } else { rgb(pal.bg.1) })
+            .text_color(if on {
+                rgb(pal.on_signal)
+            } else {
+                rgb(pal.text)
+            })
+            .child(if on { on_text } else { off_text })
+            .on_click(cx.listener(move |this, _, _, cx| this.activate_row(id, cx)))
+            .into_any_element()
+    }
+
+    fn chip(
+        &self,
+        pal: &crate::theme::Palette,
+        id: String,
+        label: String,
+        active: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(gpui::SharedString::from(id))
+            .px(px(26.0))
+            .py(px(12.0))
+            .rounded(px(12.0))
+            .text_size(px(22.0))
+            .font_weight(FontWeight::BOLD)
+            .cursor_pointer()
+            .border_2()
+            .border_color(if active {
+                rgb(pal.signal)
+            } else {
+                rgb(pal.panel_edge)
+            })
+            .bg(if active {
+                rgb(pal.signal)
+            } else {
+                rgb(pal.bg.1)
+            })
+            .text_color(if active {
+                rgb(pal.on_signal)
+            } else {
+                rgb(pal.text)
+            })
+            .child(label)
+    }
+
+    fn render_row(
+        &self,
+        row: usize,
+        pal: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match row {
+            0 => {
+                let chips: Vec<_> = THEMES
+                    .iter()
+                    .map(|&theme| {
+                        self.chip(
+                            pal,
+                            format!("theme-{}", theme.key()),
+                            self.t(theme_key(theme)),
+                            theme == self.theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.row = 0;
+                            this.set_theme(theme, cx);
+                        }))
+                    })
+                    .collect();
+                self.row_shell(
+                    0,
+                    pal,
+                    self.t("appearance"),
+                    self.t(theme_description_key(self.theme)),
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .children(chips)
+                        .into_any_element(),
+                    cx,
+                )
+            }
+            1 => {
+                let chips: Vec<_> = [crate::i18n::Lang::En, crate::i18n::Lang::Vi]
+                    .into_iter()
+                    .map(|lang| {
+                        let label = if lang == crate::i18n::Lang::En {
+                            self.t("english")
+                        } else {
+                            self.t("vietnamese")
+                        };
+                        self.chip(
+                            pal,
+                            format!("lang-{}", lang.key()),
+                            label,
+                            lang == self.lang,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.row = 1;
+                            if this.lang != lang {
+                                this.toggle_language(cx);
+                            }
+                        }))
+                    })
+                    .collect();
+                self.row_shell(
+                    1,
+                    pal,
+                    self.t("language"),
+                    self.t("languageDescription"),
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .children(chips)
+                        .into_any_element(),
+                    cx,
+                )
+            }
+            2 => {
+                let chips: Vec<_> = SCHEMES
+                    .iter()
+                    .map(|&scheme| {
+                        self.chip(
+                            pal,
+                            format!("scheme-{}", scheme.key()),
+                            self.t(scheme.i18n_key()),
+                            scheme == self.scheme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.row = 2;
+                            this.set_scheme(scheme, cx);
+                        }))
+                    })
+                    .collect();
+                self.row_shell(
+                    2,
+                    pal,
+                    self.t("controllerLabelScheme"),
+                    self.t("controllerLabelSchemeDescription"),
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .children(chips)
+                        .into_any_element(),
+                    cx,
+                )
+            }
+            3 => {
+                let configured = self.key_configured();
+                let focused = self.settings.row == 3;
+                let masked: String = "•".repeat(self.settings.key_draft.chars().count());
+                let placeholder = if configured {
+                    self.t("replaceSavedKey")
+                } else {
+                    self.t("pasteKey")
+                };
+                let input_active = focused && self.settings.key_control == 0;
+                let field = div()
+                    .id("sgdb-key")
+                    .w(px(420.0))
+                    .px(px(18.0))
+                    .py(px(12.0))
+                    .rounded(px(12.0))
+                    .text_size(px(22.0))
+                    .border_2()
+                    .border_color(if input_active {
+                        rgb(pal.signal)
+                    } else {
+                        rgb(pal.panel_edge)
+                    })
+                    .bg(rgb(pal.bg.1))
+                    .text_color(if masked.is_empty() {
+                        rgb(pal.muted)
+                    } else {
+                        rgb(pal.text)
+                    })
+                    .child(if masked.is_empty() {
+                        placeholder
+                    } else {
+                        format!("{masked}{}", if input_active { "▏" } else { "" })
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings.row = 3;
+                        this.settings.key_control = 0;
+                        cx.notify();
+                    }));
+                let save_label = if configured {
+                    self.t("replaceKey")
+                } else {
+                    self.t("saveKey")
+                };
+                let mut controls = vec![
+                    field.into_any_element(),
+                    self.chip(
+                        pal,
+                        "key-save".into(),
+                        save_label,
+                        focused && self.settings.key_control == 1,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings.row = 3;
+                        this.settings.key_control = 1;
+                        this.save_key(cx);
+                    }))
+                    .into_any_element(),
+                ];
+                if configured {
+                    controls.push(
+                        self.chip(
+                            pal,
+                            "key-remove".into(),
+                            self.t("removeKey"),
+                            focused && self.settings.key_control == 2,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.row = 3;
+                            this.remove_key(cx);
+                        }))
+                        .into_any_element(),
+                    );
+                }
+                let description = format!(
+                    "{} {}",
+                    if configured {
+                        self.t("keySavedReady")
+                    } else {
+                        self.t("keyOptional")
+                    },
+                    self.t("storedLocallyKeyHelp")
+                );
+                self.row_shell(
+                    3,
+                    pal,
+                    self.t("steamGridDb"),
+                    description,
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .children(controls)
+                        .into_any_element(),
+                    cx,
+                )
+            }
+            4 => {
+                let on = self.hide_labels();
+                let control = self.toggle_pill(
+                    pal,
+                    4,
+                    on,
+                    self.t("labelsHidden"),
+                    self.t("labelsVisible"),
+                    cx,
+                );
+                self.row_shell(
+                    4,
+                    pal,
+                    self.t("coverLabels"),
+                    self.t("coverLabelsDescription"),
+                    control,
+                    cx,
+                )
+            }
+            5 => {
+                let on = self.audio_prefs.bgm_enabled;
+                let control =
+                    self.toggle_pill(pal, 5, on, self.t("audioOn"), self.t("audioOff"), cx);
+                self.row_shell(
+                    5,
+                    pal,
+                    self.t("backgroundMusic"),
+                    self.t("backgroundMusicDescription"),
+                    control,
+                    cx,
+                )
+            }
+            6 => {
+                let on = self.audio_prefs.sfx_enabled;
+                let control =
+                    self.toggle_pill(pal, 6, on, self.t("audioOn"), self.t("audioOff"), cx);
+                self.row_shell(
+                    6,
+                    pal,
+                    self.t("navigationSound"),
+                    self.t("navigationSoundDescription"),
+                    control,
+                    cx,
+                )
+            }
+            7 => {
+                let selected = self
+                    .audio_prefs
+                    .selected_bgm_tracks
+                    .get(self.theme.key())
+                    .cloned()
+                    .unwrap_or_default();
+                let focused = self.settings.row == 7;
+                let chips: Vec<_> = audio::tracks(self.theme.key())
+                    .iter()
+                    .enumerate()
+                    .map(|(i, track)| {
+                        let on = selected.iter().any(|id| id == track.id);
+                        let label = format!("{} {}", if on { "☑" } else { "☐" }, track.label);
+                        self.chip(
+                            pal,
+                            format!("track-{}", track.id),
+                            label,
+                            on || (focused && self.settings.track_control == i),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.row = 7;
+                            this.settings.track_control = i;
+                            this.toggle_track(cx);
+                        }))
+                    })
+                    .collect();
+                self.row_shell(
+                    7,
+                    pal,
+                    self.t("musicTracks"),
+                    self.t("musicTracksDescription"),
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .children(chips)
+                        .into_any_element(),
+                    cx,
+                )
+            }
+            8 => {
+                let label = if self.scanning {
+                    self.t("scanning")
+                } else {
+                    self.t("scanNow")
+                };
+                let status = if self.scanning {
+                    self.t("scanningLaunchers")
+                } else {
+                    self.settings.scan_message.clone().unwrap_or_default()
+                };
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(18.0))
+                    .child(
+                        div()
+                            .text_size(px(19.0))
+                            .text_color(rgb(pal.muted))
+                            .child(status),
+                    )
+                    .child(
+                        self.chip(pal, "scan-launchers".into(), label, self.settings.row == 8)
+                            .on_click(cx.listener(|this, _, _, cx| this.activate_row(8, cx))),
+                    )
+                    .into_any_element();
+                self.row_shell(
+                    8,
+                    pal,
+                    self.t("installedLaunchers"),
+                    self.t("launchersDescription"),
+                    control,
+                    cx,
+                )
+            }
+            9 => {
+                let on = self.always_animate();
+                let control =
+                    self.toggle_pill(pal, 9, on, self.t("audioOn"), self.t("audioOff"), cx);
+                self.row_shell(
+                    9,
+                    pal,
+                    self.t("alwaysAnimate"),
+                    self.t("alwaysAnimateDescription"),
+                    control,
+                    cx,
+                )
+            }
+            _ => {
+                let on = self.keep_awake();
+                let control =
+                    self.toggle_pill(pal, 10, on, self.t("audioOn"), self.t("audioOff"), cx);
+                self.row_shell(
+                    10,
+                    pal,
+                    self.t("displayAwake"),
+                    self.t("displayAwakeDescription"),
+                    control,
+                    cx,
+                )
+            }
+        }
+    }
+}
+
+fn theme_key(theme: crate::theme::Theme) -> &'static str {
+    match theme {
+        crate::theme::Theme::Night => "night",
+        crate::theme::Theme::Physical => "physical",
+        crate::theme::Theme::Famicom => "famicom",
+    }
+}
+
+fn theme_description_key(theme: crate::theme::Theme) -> &'static str {
+    match theme {
+        crate::theme::Theme::Night => "themeNightDescription",
+        crate::theme::Theme::Physical => "themePhysicalDescription",
+        crate::theme::Theme::Famicom => "themeFamicomDescription",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_stay_inside_their_tab() {
+        assert_eq!(move_row(Tab::Display, 0, 1), 4);
+        assert_eq!(move_row(Tab::Display, 10, 1), 10);
+        assert_eq!(move_row(Tab::Display, 0, -1), 0);
+        assert_eq!(move_row(Tab::General, 1, 1), 1);
+    }
+
+    #[test]
+    fn tabs_wrap() {
+        assert_eq!(move_tab(Tab::Display, -1), Tab::General);
+        assert_eq!(move_tab(Tab::General, 1), Tab::Display);
+    }
+
+    #[test]
+    fn every_row_belongs_to_exactly_one_tab() {
+        let mut seen: Vec<usize> = TABS
+            .iter()
+            .flat_map(|(.., rows)| rows.iter().copied())
+            .collect();
+        seen.sort();
+        assert_eq!(seen, (0..=10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn api_keys_are_validated_like_the_backend() {
+        assert!(valid_key("abcd1234"));
+        assert!(!valid_key("short"));
+        assert!(!valid_key("has space 1234"));
+    }
+}
