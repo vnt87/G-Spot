@@ -57,6 +57,9 @@ fn agent() -> ureq::Agent {
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::NativeTls)
+                // Trust the Windows certificate store. The default (bundled Mozilla
+                // roots) disables it and fails for SteamGridDB's certificate chain.
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
         .max_redirects(0)
@@ -370,6 +373,20 @@ mod tests {
             "stored {} bytes at {}",
             bytes.len(),
             dir.join(&name).display()
+        );
+    }
+
+    /// Network check: `cargo test -- --ignored live_sgdb`. A dummy key should be
+    /// rejected by the server (401), which proves the TLS handshake worked.
+    #[test]
+    #[ignore]
+    fn live_sgdb_tls() {
+        let error = sgdb_get(&agent(), "dummykey12345678", "/games/steam/620")
+            .expect_err("a dummy key must not be accepted");
+        println!("sgdb answered: {error}");
+        assert!(
+            error.contains("rejected"),
+            "expected the server to reject the key, got: {error}"
         );
     }
 }

@@ -167,6 +167,8 @@ pub struct Shelf {
     pub scanning: bool,
     pub art_queue: VecDeque<String>,
     pub art_busy: bool,
+    /// An automatic cover search failed in the current batch.
+    pub art_failed: bool,
     pub audio: Audio,
     pub audio_prefs: AudioPrefs,
     pub controllers: Vec<controller::Controller>,
@@ -284,6 +286,7 @@ impl Shelf {
             scanning: false,
             art_queue: VecDeque::new(),
             art_busy: false,
+            art_failed: false,
             audio: Audio::new(),
             audio_prefs,
             controllers: Vec::new(),

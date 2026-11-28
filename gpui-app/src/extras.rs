@@ -22,21 +22,18 @@ fn fetch_cover(
     exe: &str,
     key: Option<&str>,
     pick: usize,
-) -> Result<Fetched, String> {
+) -> Result<Option<Fetched>, String> {
     let candidates = art::candidates(title, exe, key)?;
+    // Nothing found is not a failure; only errors (network, TLS, key) are.
     if candidates.is_empty() {
-        return Err(if key.is_none() && art::steam_app_id(exe).is_none() {
-            "Add a SteamGridDB key in Settings to search for cover art.".into()
-        } else {
-            "No portrait cover art found for that game.".into()
-        });
+        return Ok(None);
     }
     let chosen = &candidates[pick % candidates.len()];
     let name = art::fetch_and_store(dir, id, &chosen.url)?;
-    Ok(Fetched {
+    Ok(Some(Fetched {
         name,
         credit: chosen.credit.clone(),
-    })
+    }))
 }
 
 impl Shelf {
@@ -229,6 +226,11 @@ impl Shelf {
         if self.art_busy {
             return;
         }
+        // Like the old app: one toast after a batch if any automatic search failed.
+        if self.art_queue.is_empty() && std::mem::take(&mut self.art_failed) {
+            let message = self.t("autoArtworkFailed");
+            self.say(message);
+        }
         while let Some(id) = self.art_queue.pop_front() {
             let Some(game) = self.games.iter().find(|g| g.id == id) else {
                 continue;
@@ -252,9 +254,12 @@ impl Shelf {
                 let result = task.await;
                 let _ = this.update(cx, |this, cx| {
                     this.art_busy = false;
-                    // Failures are silent for automatic fetches.
-                    if let Ok(found) = result {
-                        this.apply_cover(&id, found.name, found.credit, false);
+                    match result {
+                        Ok(Some(found)) => {
+                            this.apply_cover(&id, found.name, found.credit, false);
+                        }
+                        Ok(None) => {}
+                        Err(_) => this.art_failed = true,
                     }
                     cx.notify();
                     this.pump_art(cx);
