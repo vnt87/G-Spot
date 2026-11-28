@@ -78,7 +78,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 ## Frontend behaviour
 
 - `Cmd` is the single input vocabulary. `Shelf::on_key` and `Shelf::handle_pad` map into it, then `Shelf::command` routes to the active `Screen` (Shelf, Settings, Exit, Controller, Reorder, Cover, Manage, Custom). Keep every action reachable from both keyboard and gamepad.
-- The selection index runs over `games` plus an implicit Add card at `games.len()`; left/right wrap. The card row is a 7-card window centred on the selection. Clicking a non-focused card only selects; clicking the focused card activates it. Activating an unlinked or missing game opens the program picker to link it.
+- The selection index runs over `games` plus an implicit Add card at `games.len()`; left/right wrap. The card row is a window centred on the selection, sized from the viewport width (`ui::cards_per_side`, at least 7 cards) so it reaches both window edges, with the outermost card clipped. Clicking a non-focused card only selects; clicking the focused card activates it. Activating an unlinked or missing game opens the program picker to link it.
 - Covers are held as in-memory `gpui::Image`s so a replaced file is never shown stale. The selected cover is reused as a dimmed backdrop with a left-dark scrim.
 - Automatic covers: new, scanned and custom-added games are queued one at a time (SteamGridDB when a key is set, Steam CDN for Steam links). Existing covers are never overwritten automatically. The cover picker (C / Y) lists candidates with thumbnails; X / Delete removes a cover.
 - The card shuffle is skipped when Windows has "Show animations" off unless "Always animate" is on.

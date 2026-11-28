@@ -2320,6 +2320,84 @@ fn custom_game_id(path: &Path) -> String {
     format!("custom-{hash:016x}")
 }
 
+/// Lowercases a name and drops everything but letters and digits, so
+/// `Unins000`, `vc_redist.x64` and `QuickSFV` compare predictably.
+fn squashed_name(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Installers, uninstallers, redistributables, crash handlers and small
+/// utilities that live beside games but are never the game itself.
+fn is_utility_program(stem: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "quicksfv",
+        "updater",
+        "autoupdate",
+        "update",
+        "7z",
+        "7za",
+        "7zfm",
+        "winrar",
+        "readme",
+        "license",
+        "eula",
+        "website",
+        "support",
+        "easyanticheat",
+        "dotnet",
+        "dxdiag",
+        "werfault",
+        "cleanup",
+        "crashpadhandler",
+    ];
+    const PREFIXES: &[&str] = &[
+        "unins",
+        "setup",
+        "install",
+        "dxsetup",
+        "directx",
+        "dotnetfx",
+        "oalinst",
+        "physx",
+        "vcredist",
+        "vcruntime",
+    ];
+    const CONTAINS: &[&str] = &[
+        "uninstall",
+        "websetup",
+        "redist",
+        "crashreport",
+        "crashhandler",
+        "crashsender",
+        "bugreport",
+        "notificationhelper",
+    ];
+    let name = squashed_name(stem);
+    EXACT.contains(&name.as_str())
+        || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || CONTAINS.iter().any(|part| name.contains(part))
+}
+
+/// Folders that only hold prerequisites or installer payloads.
+fn is_utility_directory(name: &str) -> bool {
+    matches!(
+        squashed_name(name).as_str(),
+        "commonredist"
+            | "redist"
+            | "redistributable"
+            | "redistributables"
+            | "directx"
+            | "vcredist"
+            | "dotnetfx"
+            | "installer"
+            | "installers"
+            | "prerequisites"
+    )
+}
+
 fn scan_custom_directory(
     directory: &Path,
     existing_ids: &HashSet<String>,
@@ -2335,7 +2413,13 @@ fn scan_custom_directory(
             continue;
         };
         if file_type.is_dir() {
-            scan_custom_directory(&path, existing_ids, existing_links, found);
+            let skip = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_utility_directory);
+            if !skip {
+                scan_custom_directory(&path, existing_ids, existing_links, found);
+            }
             continue;
         }
         if !is_executable_file(&path) {
@@ -2345,6 +2429,9 @@ fn scan_custom_directory(
         let Some(title) = path.file_stem().and_then(|name| name.to_str()) else {
             continue;
         };
+        if is_utility_program(title) {
+            continue;
+        }
         scan_candidate(
             found,
             existing_ids,
@@ -3403,6 +3490,30 @@ mod tests {
         assert_eq!(super::gog_dependency("123", Some("0")), None);
         assert_eq!(super::gog_dependency("123", Some("123")), None);
         assert_eq!(super::gog_dependency("123", Some("invalid")), None);
+    }
+    #[test]
+    fn custom_scan_skips_utilities_but_keeps_games() {
+        for name in [
+            "QuickSFV",
+            "dxwebsetup",
+            "unins000",
+            "Uninstall",
+            "vc_redist.x64",
+            "VC_redist.x86",
+            "setup",
+            "UnityCrashHandler64",
+            "CrashReportClient",
+            "DXSETUP",
+            "oalinst",
+        ] {
+            assert!(super::is_utility_program(name), "{name} should be skipped");
+        }
+        for name in ["Dispatch", "Hades", "Dead Cells", "Celeste", "UpdaterQuest"] {
+            assert!(!super::is_utility_program(name), "{name} should be kept");
+        }
+        assert!(super::is_utility_directory("_CommonRedist"));
+        assert!(super::is_utility_directory("Redist"));
+        assert!(!super::is_utility_directory("Dead Cells"));
     }
     #[test]
     fn production_seed_starts_empty() {

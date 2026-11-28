@@ -25,6 +25,33 @@ pub fn with_alpha(mut c: Hsla, alpha: f32) -> Hsla {
 }
 
 /// Light or dark text, whichever reads better on `hex` (by luminance).
+/// Width of an unfocused card `d` places from the focused one.
+fn near_width(d: usize) -> f32 {
+    let k = match d {
+        0 | 1 => 1.0,
+        2 => 0.92,
+        _ => 0.84,
+    };
+    210.0 * k
+}
+
+/// How many cards to draw on each side of the focused one so the row reaches
+/// both window edges. The outermost card may be clipped by the edge.
+fn cards_per_side(viewport_width: f32) -> usize {
+    const FOCUS_HALF: f32 = 135.0;
+    const GAP: f32 = 28.0;
+    let half = viewport_width / 2.0;
+    let mut edge = FOCUS_HALF + GAP;
+    let mut per_side = 0;
+    let mut d = 1;
+    while edge < half && d < 40 {
+        per_side = d;
+        edge += near_width(d) + GAP;
+        d += 1;
+    }
+    per_side.max(3)
+}
+
 pub fn ink_for(hex: &str) -> Hsla {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x888888);
     let (r, g, b) = (
@@ -472,14 +499,7 @@ impl Shelf {
         let (w, h) = match role {
             Role::Focus => (270.0, 405.0),
             Role::Lifted => (210.0, 315.0),
-            Role::Near(d) => {
-                let k = match d {
-                    0 | 1 => 1.0,
-                    2 => 0.92,
-                    _ => 0.84,
-                };
-                (210.0 * k, 315.0 * k)
-            }
+            Role::Near(d) => (near_width(d), near_width(d) * 1.5),
         };
         let dim = match role {
             Role::Near(d) => 0.62 - 0.07 * d.saturating_sub(1).min(3) as f32,
@@ -673,7 +693,7 @@ impl Shelf {
     }
 
     /// The card row, centred on the focused card and wrapping like the selection does.
-    fn card_row(&self, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn card_row(&self, pal: &Palette, viewport_width: f32, cx: &mut Context<Self>) -> AnyElement {
         let mut slots: Vec<Slot> = Vec::new();
 
         let center: usize = match &self.screen {
@@ -703,7 +723,7 @@ impl Shelf {
         };
 
         let count = slots.len();
-        let visible = count.min(7) as isize;
+        let visible = count.min(2 * cards_per_side(viewport_width) + 1) as isize;
         let reordering = matches!(self.screen, Screen::Reorder(_));
         let cards: Vec<AnyElement> = (-(visible / 2)..(visible - visible / 2))
             .map(|offset| {
@@ -1705,7 +1725,7 @@ impl Shelf {
 }
 
 impl Render for Shelf {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = self.theme.palette();
         let accent = self.selected().map(|g| color(&g.accent));
         let in_settings = matches!(self.screen, Screen::Settings);
@@ -1728,7 +1748,7 @@ impl Render for Shelf {
                 .when_some(banner, |d, b| {
                     d.child(div().flex().justify_center().child(b))
                 })
-                .child(self.card_row(&pal, cx))
+                .child(self.card_row(&pal, f32::from(window.viewport_size().width), cx))
                 .into_any_element()
         };
 
