@@ -2531,6 +2531,30 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
     .map_err(|_| "The launcher scan could not complete.".to_string())
 }
 
+/// Custom-scan ids are `custom-` plus a hex hash; anything else is rejected so
+/// this command cannot be used to hide launcher games by guessing their ids.
+fn is_custom_scan_id(id: &str) -> bool {
+    id.len() <= 64
+        && id
+            .strip_prefix("custom-")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+#[tauri::command]
+fn ignore_custom_games(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    if ids.iter().any(|id| !is_custom_scan_id(id)) {
+        return Err("Those programs can't be ignored.".to_string());
+    }
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        for id in &ids {
+            suppress_manual_removal(&mut state, id);
+        }
+        write_json(&state_path, &state)
+    })
+}
+
 #[tauri::command]
 fn remember_game(app: AppHandle, id: String) -> Result<(), String> {
     with_shelf(|| remember(&app, &id))
@@ -3448,6 +3472,7 @@ pub fn run() {
             save_shelf,
             scan_installed_games,
             scan_custom_games,
+            ignore_custom_games,
             remember_game,
             launch_game,
             controller_system_details,
@@ -3514,6 +3539,15 @@ mod tests {
         assert!(super::is_utility_directory("_CommonRedist"));
         assert!(super::is_utility_directory("Redist"));
         assert!(!super::is_utility_directory("Dead Cells"));
+    }
+    #[test]
+    fn only_custom_scan_ids_can_be_ignored() {
+        assert!(super::is_custom_scan_id("custom-00ff12ab34cd56ef"));
+        assert!(!super::is_custom_scan_id("custom-"));
+        assert!(!super::is_custom_scan_id("custom-xyz"));
+        assert!(!super::is_custom_scan_id("gog-123"));
+        assert!(!super::is_custom_scan_id("steam-1"));
+        assert!(!super::is_custom_scan_id(""));
     }
     #[test]
     fn production_seed_starts_empty() {

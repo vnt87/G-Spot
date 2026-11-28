@@ -1533,7 +1533,12 @@ impl Shelf {
         let n = r.candidates.len();
         let not_now = n + 1;
         let add = n + 2;
-        let check = |on: bool| if on { "☑" } else { "☐" };
+        let ignore = n + 3;
+        let ignore_label = self.tf(
+            "ignoreSelectedGames",
+            &[("count", r.selected.len().to_string())],
+        );
+        let check =|on: bool| if on { "☑" } else { "☐" };
         let row = |id: usize,
                    focused: bool,
                    on: bool,
@@ -1677,6 +1682,17 @@ impl Shelf {
                             r.busy || r.selected.is_empty(),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.confirm_custom(cx))),
+                    )
+                    .child(
+                        self.dialog_button(
+                            pal,
+                            "custom-ignore".into(),
+                            ignore_label,
+                            r.focus == ignore,
+                            true,
+                            r.busy || r.selected.is_empty(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.ignore_custom(cx))),
                     ),
             )
             .child(self.hint_line(pal, hint))

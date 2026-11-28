@@ -713,9 +713,10 @@ impl Shelf {
             return;
         };
         let n = r.candidates.len();
-        let stops = n + 3;
+        let stops = n + 4;
         let not_now = n + 1;
         let add = n + 2;
+        let ignore = n + 3;
         match cmd {
             Cmd::Left | Cmd::Up => r.focus = (r.focus + stops - 1) % stops,
             Cmd::Right | Cmd::Down => r.focus = (r.focus + 1) % stops,
@@ -730,6 +731,7 @@ impl Shelf {
                 }
                 f if f == not_now => return self.set_screen(Screen::Shelf, cx),
                 f if f == add => return self.confirm_custom(cx),
+                f if f == ignore => return self.ignore_custom(cx),
                 f => {
                     if !r.selected.remove(&(f - 1)) {
                         r.selected.insert(f - 1);
@@ -739,6 +741,40 @@ impl Shelf {
             _ => return,
         }
         cx.notify();
+    }
+
+    /// Permanently hides the selected programs from future custom scans. The
+    /// ids go into the shared "manually removed" list in `state.json`.
+    pub fn ignore_custom(&mut self, cx: &mut Context<Self>) {
+        let Screen::Custom(r) = &mut self.screen else {
+            return;
+        };
+        if r.selected.is_empty() || r.busy {
+            return;
+        }
+        let mut ignored = 0usize;
+        let mut kept = Vec::new();
+        let candidates = std::mem::take(&mut r.candidates);
+        for (i, game) in candidates.into_iter().enumerate() {
+            if r.selected.contains(&i) {
+                uninstall::suppress_manual_removal(&mut self.state.extra, &game.id);
+                ignored += 1;
+            } else {
+                kept.push(game);
+            }
+        }
+        r.candidates = kept;
+        r.selected.clear();
+        r.focus = 0;
+        let empty = r.candidates.is_empty();
+        self.save_state();
+        let message = self.tf("customGamesIgnored", &[("count", ignored.to_string())]);
+        self.say(message);
+        if empty {
+            self.set_screen(Screen::Shelf, cx);
+        } else {
+            cx.notify();
+        }
     }
 
     pub fn confirm_custom(&mut self, cx: &mut Context<Self>) {

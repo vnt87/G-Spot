@@ -25,6 +25,14 @@ try {
     throw "Could not update $destination. Close G-Spot if it is running, then run npm run desktop:build again. $($_.Exception.Message)"
   }
   Write-Host "G-Spot deployed to $destination"
+
+  # Remove copies redirected into the packaged Claude desktop app's folder so
+  # only the deployed build can be launched.
+  Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Packages\Claude_*\LocalCache\Local\G-Spot") -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+      Write-Host "Removed stale copy: $($_.FullName)"
+    }
 } finally {
   Pop-Location
 }

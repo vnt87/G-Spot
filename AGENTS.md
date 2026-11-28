@@ -69,6 +69,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `load_shelf` | — | `ShelfView` |
 | `save_shelf` | `{ games: Game[] }` | `ShelfView` |
 | `scan_installed_games` | — | New Steam, Epic, and GOG `GameDraft[]` entries |
+| `ignore_custom_games` | `{ ids: string[] }` | `void` (custom-scan ids only; stored in `manually_removed_game_ids`) |
 | `remember_game` | `{ id: string }` | `void` |
 | `launch_game` | `{ id: string }` | `void` |
 | `uninstall_plan` | `{ gameId: string }` | `UninstallPlan` |

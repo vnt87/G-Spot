@@ -10,6 +10,7 @@ type CustomGamesReviewProps = {
   controllerConnected: boolean;
   controllerScheme: ControllerScheme;
   onConfirm: (games: GameDraft[]) => Promise<boolean>;
+  onIgnore: (games: GameDraft[]) => Promise<boolean>;
   onDismiss: () => void;
 };
 
@@ -19,6 +20,7 @@ export default function CustomGamesReview({
   controllerConnected,
   controllerScheme,
   onConfirm,
+  onIgnore,
   onDismiss,
 }: CustomGamesReviewProps) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -78,6 +80,18 @@ export default function CustomGamesReview({
     }
   };
 
+  const ignore = async () => {
+    if (busy || selected.size === 0) return;
+    setBusy(true);
+    try {
+      if (await onIgnore(candidates.filter((game) => selected.has(game.id)))) {
+        setSelected(new Set());
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="art-picker exit-overlay">
       <section
@@ -130,6 +144,14 @@ export default function CustomGamesReview({
             onClick={() => void confirm()}
           >
             {busy ? t("addingGames") : t("addSelectedGames", { count: selected.size })}
+          </button>
+          <button
+            type="button"
+            className="art-button is-danger"
+            disabled={busy || selected.size === 0}
+            onClick={() => void ignore()}
+          >
+            {t("ignoreSelectedGames", { count: selected.size })}
           </button>
         </div>
         <p className="exit-hint">

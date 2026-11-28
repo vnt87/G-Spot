@@ -38,6 +38,14 @@ try {
 }
 Write-Host "G-Spot (GPUI) deployed to $destination"
 
+# Builds made from the packaged Claude desktop app can be redirected into its
+# package folder. Remove those copies so only the deployed build can be launched.
+Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Packages\Claude_*\LocalCache\Local\G-Spot-GPUI") -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "Removed stale copy: $($_.FullName)"
+  }
+
 if (-not $NoShortcut) {
   # GetFolderPath follows a redirected (for example OneDrive) desktop.
   $desktop = [Environment]::GetFolderPath("Desktop")

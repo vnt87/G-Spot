@@ -57,6 +57,7 @@ import {
   removeGame,
   saveShelf,
   saveHideCoverLabels,
+  ignoreCustomGames,
   saveKeepDisplayAwake,
   saveAlwaysAnimate,
   saveControllerScheme,
@@ -673,6 +674,28 @@ export default function App() {
       }
     },
     [applyShelf, dismissCustomGamesReview, queueAutomaticArtwork, showToast],
+  );
+
+  const ignoreCustomGameCandidates = useCallback(
+    async (ignored: GameDraft[]): Promise<boolean> => {
+      try {
+        await ignoreCustomGames(ignored.map((game) => game.id));
+        const ids = new Set(ignored.map((game) => game.id));
+        const remaining = (customGameCandidatesRef.current ?? []).filter((game) => !ids.has(game.id));
+        showToast(t("customGamesIgnored", { count: ignored.length }));
+        if (remaining.length === 0) {
+          dismissCustomGamesReview();
+        } else {
+          customGameCandidatesRef.current = remaining;
+          setCustomGameCandidates(remaining);
+        }
+        return true;
+      } catch (error: unknown) {
+        showToast(messageFor(error));
+        return false;
+      }
+    },
+    [dismissCustomGamesReview, showToast],
   );
 
   const reviewCustomGames = useCallback(async () => {
@@ -2271,6 +2294,7 @@ export default function App() {
           controllerConnected={controllerConnected}
           controllerScheme={controllerScheme}
           onConfirm={confirmCustomGames}
+          onIgnore={ignoreCustomGameCandidates}
           onDismiss={dismissCustomGamesReview}
         />
       )}

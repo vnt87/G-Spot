@@ -329,6 +329,11 @@ static EN: &[(&str, &str)] = &[
     ("notNow", "Not now"),
     ("addSelectedGames", "Add selected ({count})"),
     ("addingGames", "Adding…"),
+    ("ignoreSelectedGames", "Ignore selected ({count})"),
+    (
+        "customGamesIgnored",
+        "Ignored {count}. They won't be suggested again.",
+    ),
     (
         "customGamesNoLongerAvailable",
         "Those games are already on your shelf.",
@@ -716,6 +721,11 @@ static VI: &[(&str, &str)] = &[
     ("notNow", "Để sau"),
     ("addSelectedGames", "Thêm mục đã chọn ({count})"),
     ("addingGames", "Đang thêm…"),
+    ("ignoreSelectedGames", "Bỏ qua mục đã chọn ({count})"),
+    (
+        "customGamesIgnored",
+        "Đã bỏ qua {count}. Sẽ không gợi ý lại.",
+    ),
     (
         "customGamesNoLongerAvailable",
         "Các trò chơi này đã có trong thư viện.",
@@ -1038,7 +1048,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 219);
+        assert_eq!(en.len(), 221);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",
