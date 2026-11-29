@@ -3,6 +3,7 @@
 
 mod art;
 mod audio;
+mod browse;
 mod controller;
 mod extras;
 mod flows;
@@ -25,8 +26,8 @@ use audio::{Audio, AudioPrefs};
 use controller::Scheme;
 use gamepad::{Gamepad, Pad};
 use gpui::{
-    App, Bounds, Context, FocusHandle, Image, KeyDownEvent, PathPromptOptions, Window,
-    WindowBounds, WindowOptions, prelude::*, px, size,
+    App, Bounds, Context, FocusHandle, Image, KeyDownEvent, Window, WindowBounds, WindowOptions,
+    prelude::*, px, size,
 };
 use i18n::Lang;
 use library::Game;
@@ -176,6 +177,7 @@ pub enum Screen {
     Custom(Box<Review>),
     Ignored(Box<IgnoredList>),
     Sync(Box<savesync::SyncDialog>),
+    Browse(Box<browse::Browse>),
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
@@ -533,6 +535,7 @@ impl Shelf {
     fn handle_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) {
         let in_settings = matches!(self.screen, Screen::Settings);
         let in_picker = matches!(self.screen, Screen::Cover(_));
+        let in_browse = matches!(self.screen, Screen::Browse(_));
         let cmd = match pad {
             Pad::Left => Cmd::Left,
             Pad::Right => Cmd::Right,
@@ -546,8 +549,8 @@ impl Shelf {
             Pad::Cover => Cmd::Cover,
             Pad::Info if in_picker => Cmd::Remove,
             Pad::Info => Cmd::Info,
-            Pad::Prev if in_settings => Cmd::TabPrev,
-            Pad::Next if in_settings => Cmd::TabNext,
+            Pad::Prev if in_settings || in_browse => Cmd::TabPrev,
+            Pad::Next if in_settings || in_browse => Cmd::TabNext,
             Pad::Next if in_picker => Cmd::Search,
             Pad::Next => Cmd::Remove,
             Pad::Prev => return,
@@ -588,6 +591,7 @@ impl Shelf {
         let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
         let searching = matches!(&self.screen, Screen::Cover(p) if p.search.is_some());
         let in_picker = matches!(self.screen, Screen::Cover(_));
+        let in_browse = matches!(self.screen, Screen::Browse(_));
         let typing = searching || self.settings.is_typing(&self.screen);
         if typing {
             if ctrl && key == "v" {
@@ -622,6 +626,7 @@ impl Shelf {
             "escape" if !event.is_held => Cmd::Back,
             "backspace" if !event.is_held && !searching => Cmd::Back,
             "s" | "/" if !event.is_held && in_picker => Cmd::Search,
+            "p" if !event.is_held && in_browse => Cmd::Info,
             "," if !event.is_held => Cmd::Settings,
             "c" if !event.is_held => Cmd::Cover,
             "s" if !event.is_held => Cmd::SaveSync,
@@ -661,6 +666,7 @@ impl Shelf {
             Screen::Custom(_) => self.custom_cmd(cmd, cx),
             Screen::Ignored(_) => self.ignored_cmd(cmd, cx),
             Screen::Sync(_) => self.sync_cmd(cmd, cx),
+            Screen::Browse(_) => self.browse_cmd(cmd, cx),
         }
     }
 
@@ -860,26 +866,24 @@ impl Shelf {
         cx.notify();
     }
 
-    /// Native picker. `target == None` adds a new shelf entry; `Some(i)` links
-    /// the chosen program to an existing game.
+    /// In-app picker (a gamepad can't drive the system dialog). `target == None`
+    /// adds a new shelf entry; `Some(i)` links the chosen program to an existing game.
     fn pick_program(&mut self, target: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(self.t("pickProgram").into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |this, cx| match target {
+        let _ = window;
+        let title = self.t("pickProgram");
+        self.open_browser(
+            gspot_browse::Mode::File,
+            vec!["exe".into(), "lnk".into()],
+            title,
+            Box::new(move |this, path, cx| {
+                let path = PathBuf::from(path);
+                match target {
                     Some(i) => this.link(i, path, cx),
                     None => this.register(path, cx),
-                });
-            }
-        })
-        .detach();
+                }
+            }),
+            cx,
+        );
     }
 
     fn register(&mut self, path: PathBuf, cx: &mut Context<Self>) {

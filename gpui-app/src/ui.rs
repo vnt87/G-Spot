@@ -1939,6 +1939,7 @@ impl Render for Shelf {
             Screen::Custom(r) => dialog = Some(self.custom_dialog(r, &pal, cx)),
             Screen::Ignored(list) => dialog = Some(self.ignored_dialog(list, &pal, cx)),
             Screen::Sync(d) => dialog = Some(self.sync_dialog(d, &pal, cx)),
+            Screen::Browse(b) => dialog = Some(self.browse_dialog(b, &pal, cx)),
             _ => {}
         }
 

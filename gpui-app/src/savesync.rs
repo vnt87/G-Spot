@@ -937,29 +937,22 @@ impl Shelf {
     }
 
     pub fn sync_pick_folder(&mut self, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(self.t("saveSyncFolderTitle").into()),
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let folder = path.to_string_lossy().to_string();
-                let _ = this.update(cx, |this, cx| {
-                    this.sync_settings_change(
-                        Patch {
-                            folder: Some(folder),
-                            ..Patch::default()
-                        },
-                        cx,
-                    )
-                });
-            }
-        })
-        .detach();
+        let title = self.t("saveSyncFolderTitle");
+        self.open_browser(
+            gspot_browse::Mode::Folder,
+            Vec::new(),
+            title,
+            Box::new(|this, folder, cx| {
+                this.sync_settings_change(
+                    Patch {
+                        folder: Some(folder),
+                        ..Patch::default()
+                    },
+                    cx,
+                )
+            }),
+            cx,
+        );
     }
 
     pub fn sync_update_manifest(&mut self, cx: &mut Context<Self>) {
@@ -1402,21 +1395,14 @@ impl Shelf {
             .and_then(|id| self.sync_game(&id))
             .map(|game| game.title)
             .unwrap_or_default();
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(i18n::tf(self.lang, "saveSyncPickSaveFolder", &[("title", title)]).into()),
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let folder = path.to_string_lossy().to_string();
-                let _ = this.update(cx, |this, cx| then(this, folder, cx));
-            }
-        })
-        .detach();
+        let title = i18n::tf(self.lang, "saveSyncPickSaveFolder", &[("title", title)]);
+        self.open_browser(
+            gspot_browse::Mode::Folder,
+            Vec::new(),
+            title,
+            Box::new(then),
+            cx,
+        );
     }
 
     fn sync_back(&mut self, cx: &mut Context<Self>) {

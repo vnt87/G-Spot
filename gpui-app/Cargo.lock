@@ -1595,6 +1595,7 @@ dependencies = [
  "embed-resource",
  "gpui",
  "gpui_platform",
+ "gspot-browse",
  "gspot-savesync",
  "image",
  "raw-window-handle",
@@ -2035,6 +2036,14 @@ dependencies = [
  "windows-core 0.62.2",
  "windows-numerics 0.3.1",
  "windows-registry",
+]
+
+[[package]]
+name = "gspot-browse"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows 0.61.3",
 ]
 
 [[package]]

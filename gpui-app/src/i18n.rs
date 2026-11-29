@@ -119,6 +119,34 @@ static EN: &[(&str, &str)] = &[
         "addBlurb",
         "Pick an .exe or a shortcut. It joins the row, ready for the couch.",
     ),
+    ("fbEyebrowFolder", "Choose a folder"),
+    ("fbEyebrowFile", "Choose a program"),
+    ("fbPlacesHint", "Pick a drive or a folder to start."),
+    ("fbUp", "Up one level"),
+    ("fbEmpty", "Nothing to show here."),
+    ("fbTruncated", "Showing the first {count} items."),
+    ("fbLoading", "Loading…"),
+    ("fbChooseHere", "Choose this folder"),
+    ("fbPlaces", "Places"),
+    ("fbSystemDialog", "System dialog"),
+    ("fbCancel", "Cancel"),
+    ("fbCurrent", "Current location: {path}"),
+    (
+        "fbHintKeys",
+        "↑↓ Move · Enter Open · ← or Esc Back · Space Choose folder · P Places · , Cancel",
+    ),
+    (
+        "fbHintKeysFile",
+        "↑↓ Move · Enter Open or pick · ← or Esc Back · P Places · , Cancel",
+    ),
+    (
+        "fbHintPad",
+        "{open} Open · {back} Back · {choose} Choose folder · {places} Places · {cancel} Cancel",
+    ),
+    (
+        "fbHintPadFile",
+        "{open} Open or pick · {back} Back · {places} Places · {cancel} Cancel",
+    ),
     ("pickProgram", "Pick an .exe or a shortcut"),
     ("onThisPc", "On this PC"),
     ("programMissing", "Program missing"),
@@ -705,6 +733,34 @@ static VI: &[(&str, &str)] = &[
     (
         "addBlurb",
         "Chọn tệp .exe hoặc lối tắt để thêm trò chơi vào danh sách.",
+    ),
+    ("fbEyebrowFolder", "Chọn thư mục"),
+    ("fbEyebrowFile", "Chọn chương trình"),
+    ("fbPlacesHint", "Chọn một ổ đĩa hoặc thư mục để bắt đầu."),
+    ("fbUp", "Lên một cấp"),
+    ("fbEmpty", "Không có gì để hiển thị ở đây."),
+    ("fbTruncated", "Đang hiển thị {count} mục đầu tiên."),
+    ("fbLoading", "Đang tải…"),
+    ("fbChooseHere", "Chọn thư mục này"),
+    ("fbPlaces", "Vị trí"),
+    ("fbSystemDialog", "Hộp thoại hệ thống"),
+    ("fbCancel", "Hủy"),
+    ("fbCurrent", "Vị trí hiện tại: {path}"),
+    (
+        "fbHintKeys",
+        "↑↓ Di chuyển · Enter Mở · ← hoặc Esc Quay lại · Space Chọn thư mục · P Vị trí · , Hủy",
+    ),
+    (
+        "fbHintKeysFile",
+        "↑↓ Di chuyển · Enter Mở hoặc chọn · ← hoặc Esc Quay lại · P Vị trí · , Hủy",
+    ),
+    (
+        "fbHintPad",
+        "{open} Mở · {back} Quay lại · {choose} Chọn thư mục · {places} Vị trí · {cancel} Hủy",
+    ),
+    (
+        "fbHintPadFile",
+        "{open} Mở hoặc chọn · {back} Quay lại · {places} Vị trí · {cancel} Hủy",
     ),
     ("pickProgram", "Chọn tệp .exe hoặc lối tắt"),
     ("onThisPc", "Có trên máy này"),
@@ -1459,7 +1515,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 329);
+        assert_eq!(en.len(), 345);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

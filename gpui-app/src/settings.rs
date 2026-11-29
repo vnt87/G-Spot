@@ -55,6 +55,7 @@ pub fn move_tab(tab: Tab, delta: isize) -> Tab {
     TABS[(i + delta).rem_euclid(TABS.len() as isize) as usize].0
 }
 
+#[cfg(test)]
 pub fn move_row(tab: Tab, row: usize, delta: isize, home_shown: bool) -> usize {
     let rows = rows_of(tab, home_shown);
     let i = rows.iter().position(|r| *r == row).unwrap_or(0) as isize;
