@@ -106,8 +106,15 @@ fn saves_travel_between_two_pcs_through_a_git_remote() {
         return;
     }
     let root = tempdir().unwrap();
-    assert!(git_ok(root.path(), &["init", "--bare", "-b", "main", "remote.git"]));
-    let remote = root.path().join("remote.git");
+    // Set GSPOT_GIT_REMOTE to the URL of an empty repository to run this
+    // against a real host (for example a private GitHub repo) instead.
+    let remote = match std::env::var("GSPOT_GIT_REMOTE") {
+        Ok(url) if !url.trim().is_empty() => PathBuf::from(url),
+        _ => {
+            assert!(git_ok(root.path(), &["init", "--bare", "-b", "main", "remote.git"]));
+            root.path().join("remote.git")
+        }
+    };
     let mut a = Pc::new(root.path(), &remote, "pc-a");
     let mut b = Pc::new(root.path(), &remote, "pc-b");
 
@@ -140,5 +147,7 @@ fn saves_travel_between_two_pcs_through_a_git_remote() {
             .unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
-    assert_eq!(head(&remote), head(&b.folder));
+    if remote.is_dir() {
+        assert_eq!(head(&remote), head(&b.folder));
+    }
 }
