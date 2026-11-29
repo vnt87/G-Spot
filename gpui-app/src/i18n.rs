@@ -554,6 +554,24 @@ static EN: &[(&str, &str)] = &[
         "saveSyncEnabledAllToast",
         "Save sync is on for the detected games.",
     ),
+    ("gitSyncTitle", "Git sync"),
+    (
+        "gitSyncDescription",
+        "If the sync folder is a clone of a private git repository, pull and push it with the git already installed and signed in on this PC.",
+    ),
+    ("gitPull", "Pull"),
+    ("gitPush", "Push"),
+    ("gitAbort", "Abort rebase"),
+    ("gitRunning", "Running git…"),
+    ("gitGameRunning", "Close the running game before using git."),
+    ("gitStatusNoFolder", "Choose a sync folder first."),
+    ("gitStatusChecking", "Checking git…"),
+    ("gitStatusUnavailable", "Git can't be used here: {reason}"),
+    ("gitStatusReady", "Ready on branch {branch}."),
+    (
+        "gitStatusCounts",
+        "Branch {branch}: {ahead} to push, {behind} to pull.",
+    ),
     ("saveSyncSavedToast", "Save sync settings saved."),
     ("saveSyncDialogTitle", "Save sync"),
     (
@@ -1107,6 +1125,30 @@ static VI: &[(&str, &str)] = &[
         "saveSyncEnabledAllToast",
         "Đã bật đồng bộ save cho các trò được nhận diện.",
     ),
+    ("gitSyncTitle", "Đồng bộ qua Git"),
+    (
+        "gitSyncDescription",
+        "Nếu thư mục đồng bộ là bản sao của một kho Git riêng tư, hãy kéo và đẩy bằng Git đã cài sẵn và đã đăng nhập trên máy này.",
+    ),
+    ("gitPull", "Kéo"),
+    ("gitPush", "Đẩy"),
+    ("gitAbort", "Hủy rebase"),
+    ("gitRunning", "Đang chạy Git…"),
+    (
+        "gitGameRunning",
+        "Hãy đóng trò đang chạy trước khi dùng Git.",
+    ),
+    ("gitStatusNoFolder", "Hãy chọn thư mục đồng bộ trước."),
+    ("gitStatusChecking", "Đang kiểm tra Git…"),
+    (
+        "gitStatusUnavailable",
+        "Không dùng được Git ở đây: {reason}",
+    ),
+    ("gitStatusReady", "Sẵn sàng trên nhánh {branch}."),
+    (
+        "gitStatusCounts",
+        "Nhánh {branch}: {ahead} cần đẩy, {behind} cần kéo.",
+    ),
     ("saveSyncSavedToast", "Đã lưu cài đặt đồng bộ save."),
     ("saveSyncDialogTitle", "Đồng bộ save"),
     (
@@ -1367,7 +1409,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 307);
+        assert_eq!(en.len(), 319);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

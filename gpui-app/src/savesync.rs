@@ -11,6 +11,7 @@ use gspot_savesync::{
     Manifest, SyncConfig,
     config::GameSync,
     eligible,
+    git::{self, GIT_TIMEOUT, GitStatus},
     sync::{
         Action, BackupInfo, Choice, ChoiceReason, Env, GameRef, LocalSummary, Outcome,
         RemoteSummary, find_manifest_game, list_backups, resolve, restore_backup, run, suggest_key,
@@ -38,6 +39,7 @@ pub const ROW_DEVICE: usize = 15;
 pub const ROW_CAP: usize = 16;
 pub const ROW_MANIFEST: usize = 17;
 pub const ROW_ENABLE_ALL: usize = 18;
+pub const ROW_GIT: usize = 19;
 /// Size limits the settings row cycles through, in megabytes.
 pub const SIZE_CAPS_MB: [u64; 6] = [50, 100, 200, 500, 1000, 2048];
 
@@ -131,6 +133,50 @@ pub fn expand_env_vars(raw: &str, env: &dyn Fn(&str) -> Option<String>) -> Optio
     }
     expanded.push_str(rest);
     Some(expanded)
+}
+
+pub fn git_commit_message(device_name: &str) -> String {
+    format!("G-Spot save sync from {}", device_name.trim())
+}
+
+/// Each step's command and output, as shown under the git buttons.
+pub fn git_steps_text(outcome: &git::GitOutcome) -> String {
+    outcome
+        .steps
+        .iter()
+        .map(|step| {
+            format!("$ {}\n{}", step.command, step.output)
+                .trim()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// The line under the git buttons: why git can't be used, or where it stands.
+pub fn git_status_line(lang: Lang, has_folder: bool, status: Option<&GitStatus>) -> String {
+    if !has_folder {
+        return i18n::t(lang, "gitStatusNoFolder");
+    }
+    let Some(status) = status else {
+        return i18n::t(lang, "gitStatusChecking");
+    };
+    let branch = status.branch.clone().unwrap_or_default();
+    if let Some(reason) = &status.reason {
+        i18n::tf(lang, "gitStatusUnavailable", &[("reason", reason.clone())])
+    } else if status.ahead > 0 || status.behind > 0 {
+        i18n::tf(
+            lang,
+            "gitStatusCounts",
+            &[
+                ("branch", branch),
+                ("ahead", status.ahead.to_string()),
+                ("behind", status.behind.to_string()),
+            ],
+        )
+    } else {
+        i18n::tf(lang, "gitStatusReady", &[("branch", branch)])
+    }
 }
 
 pub fn manifest_is_stale(fetched_utc: Option<i64>, now: i64) -> bool {
@@ -682,6 +728,11 @@ pub struct SyncState {
     pub busy: bool,
     /// A pre-launch sync is running; ignore further launch requests.
     pub launching: bool,
+    /// What git allows in the sync folder (ADR 0002); `None` until checked.
+    pub git_status: Option<GitStatus>,
+    pub git_busy: bool,
+    /// Last git result: success, summary and the steps' output.
+    pub git_result: Option<(bool, String, String)>,
 }
 
 impl SyncState {
@@ -691,6 +742,9 @@ impl SyncState {
             manifest_games: load_manifest(library).map_or(0, |manifest| manifest.len()),
             busy: false,
             launching: false,
+            git_status: None,
+            git_busy: false,
+            git_result: None,
         }
     }
 
@@ -809,9 +863,15 @@ impl Shelf {
     pub fn sync_reload(&mut self) {
         let busy = self.sync.busy;
         let launching = self.sync.launching;
+        let git_status = self.sync.git_status.take();
+        let git_busy = self.sync.git_busy;
+        let git_result = self.sync.git_result.take();
         self.sync = SyncState::load(&self.path);
         self.sync.busy = busy;
         self.sync.launching = launching;
+        self.sync.git_status = git_status;
+        self.sync.git_busy = git_busy;
+        self.sync.git_result = git_result;
         self.settings.device_draft = self.sync.config.device_name.clone();
     }
 
@@ -943,6 +1003,91 @@ impl Shelf {
         );
     }
 
+    // ---- git sync (ADR 0002) ----
+
+    /// Pull, Push and (while a rebase is stuck) Abort rebase.
+    pub fn git_buttons(&self) -> usize {
+        2 + usize::from(self.sync.git_status.as_ref().is_some_and(|s| s.rebasing))
+    }
+
+    fn git_folder(&self) -> Option<PathBuf> {
+        self.sync
+            .config
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from)
+    }
+
+    /// Local-only check of what git allows in the sync folder.
+    pub fn git_refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.git_folder() else {
+            self.sync.git_status = None;
+            return;
+        };
+        self.sync_job(
+            cx,
+            move |_| git::status(&folder),
+            |this, status, cx| {
+                this.sync.git_status = Some(status);
+                cx.notify();
+            },
+        );
+    }
+
+    /// Runs git button `button`: 0 pull, 1 push, 2 abort rebase.
+    pub fn git_run(&mut self, button: usize, cx: &mut Context<Self>) {
+        if self.sync.git_busy {
+            return;
+        }
+        let Some(folder) = self.git_folder() else {
+            let message = self.t("gitStatusNoFolder");
+            self.toast_sync(message, cx);
+            return;
+        };
+        let Some(status) = self.sync.git_status.clone() else {
+            return;
+        };
+        let allowed = match button {
+            0 | 1 => status.reason.is_none(),
+            _ => status.rebasing,
+        };
+        if !allowed {
+            return;
+        }
+        if self.running.is_some() {
+            let message = self.t("gitGameRunning");
+            self.toast_sync(message, cx);
+            return;
+        }
+        let message = git_commit_message(&self.sync.config.device_name);
+        self.sync.git_busy = true;
+        self.sync.git_result = None;
+        cx.notify();
+        self.sync_job(
+            cx,
+            move |_| match button {
+                0 => git::pull(&folder, GIT_TIMEOUT),
+                1 => git::push(&folder, &message, GIT_TIMEOUT),
+                _ => git::abort_rebase(&folder, GIT_TIMEOUT),
+            },
+            |this, result, cx| {
+                this.sync.git_busy = false;
+                this.sync.git_result = Some(match result {
+                    Ok(outcome) => (
+                        outcome.ok,
+                        outcome.summary.clone(),
+                        git_steps_text(&outcome),
+                    ),
+                    Err(error) => (false, error, String::new()),
+                });
+                this.git_refresh(cx);
+                cx.notify();
+            },
+        );
+    }
+
     /// Activates one of the Save sync settings rows (Enter / A / click).
     pub fn sync_activate_row(&mut self, row: usize, cx: &mut Context<Self>) {
         self.settings.row = row;
@@ -982,6 +1127,7 @@ impl Shelf {
             }
             ROW_MANIFEST => self.sync_update_manifest(cx),
             ROW_ENABLE_ALL => self.sync_enable_all(cx),
+            ROW_GIT => self.git_run(self.settings.git_control, cx),
             _ => {}
         }
         cx.notify();
@@ -1692,6 +1838,73 @@ mod tests {
         );
         assert!(expand_env_vars("%MISSING%\\x", &env).is_none());
         assert!(expand_env_vars("%UNCLOSED", &env).is_none());
+    }
+
+    #[test]
+    fn git_text_covers_every_state_in_both_languages() {
+        let mut status = GitStatus {
+            available: true,
+            is_repo: true,
+            has_origin: true,
+            branch: Some("main".into()),
+            ..GitStatus::default()
+        };
+        for lang in [Lang::En, Lang::Vi] {
+            assert_eq!(
+                git_status_line(lang, false, None),
+                i18n::t(lang, "gitStatusNoFolder")
+            );
+            assert_eq!(
+                git_status_line(lang, true, None),
+                i18n::t(lang, "gitStatusChecking")
+            );
+            assert!(git_status_line(lang, true, Some(&status)).contains("main"));
+            status.ahead = 2;
+            status.behind = 3;
+            let counts = git_status_line(lang, true, Some(&status));
+            assert!(counts.contains('2') && counts.contains('3'));
+            status.ahead = 0;
+            status.behind = 0;
+            status.reason = Some("no origin".into());
+            assert!(git_status_line(lang, true, Some(&status)).contains("no origin"));
+            status.reason = None;
+            for key in [
+                "gitSyncTitle",
+                "gitSyncDescription",
+                "gitPull",
+                "gitPush",
+                "gitAbort",
+                "gitRunning",
+                "gitGameRunning",
+            ] {
+                assert_ne!(i18n::t(lang, key), key);
+            }
+        }
+    }
+
+    #[test]
+    fn git_messages_and_steps_are_plain_text() {
+        assert_eq!(
+            git_commit_message(" Den PC "),
+            "G-Spot save sync from Den PC"
+        );
+        let outcome = git::GitOutcome {
+            ok: true,
+            summary: "Pushed your saves.".into(),
+            steps: vec![
+                git::GitStep {
+                    command: "git add -A".into(),
+                    ok: true,
+                    output: String::new(),
+                },
+                git::GitStep {
+                    command: "git push".into(),
+                    ok: true,
+                    output: "done".into(),
+                },
+            ],
+        };
+        assert_eq!(git_steps_text(&outcome), "$ git add -A\n\n$ git push\ndone");
     }
 
     #[test]
