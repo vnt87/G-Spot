@@ -140,19 +140,57 @@ export function formatTime(utcSeconds: number | null | undefined, language: stri
   });
 }
 
-const ROW_IDS: Record<number, string> = {
+export type GitStatus = {
+  available: boolean;
+  isRepo: boolean;
+  hasOrigin: boolean;
+  branch: string | null;
+  dirty: boolean;
+  ahead: number;
+  behind: number;
+  rebasing: boolean;
+  reason: string | null;
+};
+export type GitStep = { command: string; ok: boolean; output: string };
+export type GitOutcome = { ok: boolean; summary: string; steps: GitStep[] };
+
+export async function gitStatus(): Promise<GitStatus | null> {
+  if (!isDesktop()) return null;
+  return invoke<GitStatus>("savesync_git_status");
+}
+
+export async function gitPull(): Promise<GitOutcome> {
+  return invoke<GitOutcome>("savesync_git_pull");
+}
+
+export async function gitPush(): Promise<GitOutcome> {
+  return invoke<GitOutcome>("savesync_git_push");
+}
+
+export async function gitAbortRebase(): Promise<GitOutcome> {
+  return invoke<GitOutcome>("savesync_git_abort_rebase");
+}
+
+/** Element each Save sync settings row focuses and activates. */
+export const SAVE_SYNC_ROW_IDS: Record<number, string> = {
   13: "savesync-enabled",
   14: "savesync-folder",
   15: "savesync-device",
   16: "savesync-cap",
   17: "savesync-manifest",
   18: "savesync-enable-all",
+  19: "savesync-git-pull",
 };
 
 /** Activates a Save sync settings row from the keyboard or a gamepad. */
 export function activateSaveSyncRow(row: number): boolean {
-  const id = ROW_IDS[row];
+  const id = SAVE_SYNC_ROW_IDS[row];
   if (!id) return false;
+  const active = document.activeElement;
+  if (row === 19 && active instanceof HTMLButtonElement && active.classList.contains("git-action")) {
+    active.click();
+    return true;
+  }
   const element = document.getElementById(id);
   if (!element) return true;
   if (element instanceof HTMLInputElement) element.focus();

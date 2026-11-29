@@ -1,6 +1,7 @@
 //! Tauri side of Savegame Sync: config/manifest storage, commands and the
 //! launch hooks. The logic lives in the `gspot-savesync` crate.
 
+use gspot_savesync::git::{self, GIT_TIMEOUT, GitOutcome, GitStatus};
 use gspot_savesync::paths::Roots;
 use gspot_savesync::sync::{
     Action, BackupInfo, Choice, Env, GameRef, Outcome, find_manifest_game, list_backups,
@@ -25,6 +26,9 @@ const MANIFEST_MAX_AGE_SECONDS: i64 = 7 * 24 * 60 * 60;
 static SYNC_LOCK: Mutex<()> = Mutex::new(());
 /// Games whose process G-Spot is currently watching.
 static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Serializes git actions. It is separate from `SYNC_LOCK` so a slow git
+/// command can never delay the automatic sync around a game launch.
+static GIT_LOCK: Mutex<()> = Mutex::new(());
 static MANIFEST_CACHE: Mutex<Option<Arc<Manifest>>> = Mutex::new(None);
 
 fn set_running(id: &str, running: bool) {
@@ -43,6 +47,14 @@ fn is_running(id: &str) -> bool {
         .lock()
         .ok()
         .and_then(|guard| guard.as_ref().map(|set| set.contains(id)))
+        .unwrap_or(false)
+}
+
+fn any_running() -> bool {
+    RUNNING
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|set| !set.is_empty()))
         .unwrap_or(false)
 }
 
@@ -713,4 +725,87 @@ pub async fn savesync_retry_pending(app: AppHandle) -> Result<(), String> {
         Ok(())
     })
     .await
+}
+
+fn git_folder(app: &AppHandle) -> Result<(PathBuf, String), String> {
+    let config = {
+        let _guard = SYNC_LOCK.lock().map_err(|_| "Save sync is busy.".to_string())?;
+        load_config(app)?
+    };
+    let folder = config
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .ok_or_else(|| "Choose a sync folder first.".to_string())?;
+    Ok((PathBuf::from(folder), config.device_name))
+}
+
+fn git_commit_message(device_name: &str) -> String {
+    format!("G-Spot save sync from {}", device_name.trim())
+}
+
+/// Runs one git action: not while a game is being watched (its saves may be
+/// mid-write) and never two at once.
+fn with_git<T>(
+    app: &AppHandle,
+    work: impl FnOnce(&Path, &str) -> Result<T, String>,
+) -> Result<T, String> {
+    if any_running() {
+        return Err("Close the running game before using git.".into());
+    }
+    let (folder, device_name) = git_folder(app)?;
+    let _guard = GIT_LOCK
+        .try_lock()
+        .map_err(|_| "A git action is already running.".to_string())?;
+    work(&folder, &device_name)
+}
+
+/// What git allows in the sync folder. Local only; it never fetches.
+#[tauri::command]
+pub async fn savesync_git_status(app: AppHandle) -> Result<GitStatus, String> {
+    blocking(move || {
+        let (folder, _) = git_folder(&app)?;
+        Ok(git::status(&folder))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn savesync_git_pull(app: AppHandle) -> Result<GitOutcome, String> {
+    blocking(move || with_git(&app, |folder, _| git::pull(folder, GIT_TIMEOUT))).await
+}
+
+#[tauri::command]
+pub async fn savesync_git_push(app: AppHandle) -> Result<GitOutcome, String> {
+    blocking(move || {
+        with_git(&app, |folder, device| {
+            git::push(folder, &git_commit_message(device), GIT_TIMEOUT)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn savesync_git_abort_rebase(app: AppHandle) -> Result<GitOutcome, String> {
+    blocking(move || with_git(&app, |folder, _| git::abort_rebase(folder, GIT_TIMEOUT))).await
+}
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+
+    #[test]
+    fn the_commit_message_names_the_device() {
+        assert_eq!(git_commit_message(" Den PC "), "G-Spot save sync from Den PC");
+    }
+
+    #[test]
+    fn a_watched_game_blocks_git() {
+        assert!(!any_running());
+        set_running("custom-git-test", true);
+        assert!(any_running());
+        set_running("custom-git-test", false);
+        assert!(!any_running());
+    }
 }

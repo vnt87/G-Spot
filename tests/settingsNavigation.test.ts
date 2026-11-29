@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab } from "../src/settingsNavigation.ts";
 
 test("settings categories cover every existing setting exactly once", () => {
-  assert.deepEqual(SETTINGS_TABS.flatMap((tab) => [...tab.rows]).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual(SETTINGS_TABS.flatMap((tab) => [...tab.rows]).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19]);
 });
 
 test("row navigation stays within the selected category", () => {
@@ -22,4 +22,10 @@ test("keep-display-awake row is skipped where the platform cannot inhibit displa
 test("shoulder navigation wraps across categories", () => {
   assert.equal(moveSettingsTab("general", -1), "savesync");
   assert.equal(moveSettingsTab("savesync", 1), "general");
+});
+
+test("the git sync row is the last Save sync row and navigation stops there", () => {
+  assert.equal(moveSettingsRow("savesync", 18, 1), 19);
+  assert.equal(moveSettingsRow("savesync", 19, 1), 19);
+  assert.equal(moveSettingsRow("savesync", 19, -1), 18);
 });

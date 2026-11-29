@@ -3,6 +3,7 @@ import { Volume2, Gamepad2, Library, RefreshCw, Settings2 } from "lucide-react";
 import { SETTINGS_TABS, type SettingsTab } from "./settingsNavigation";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import ControllerDiagram from "./ControllerDiagram";
+import GitSyncSection from "./GitSyncSection";
 import { translate } from "./i18n";
 import { nextSizeCap, type SaveSyncSettings, type SaveSyncStatus } from "./saveSync";
 import type { ControllerScheme, Language, ThemeName } from "./types";
@@ -893,6 +894,14 @@ export default function Settings({
                 </button>
               </div>
             </section>
+
+            <GitSyncSection
+              language={language}
+              row={row}
+              supported={Boolean(saveSync?.supported)}
+              folder={saveSync?.folder ?? null}
+              onRow={onRow}
+            />
           </>
         )}
       </div>
