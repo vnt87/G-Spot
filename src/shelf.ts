@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { accents, sampleGames } from "./sampleLibrary";
+import { browseForPath } from "./browserLogic";
 import { loadControllerSystemDetails, type NativeControllerDetails } from "./controllerDetails";
 import type {
   ArtSearch,
@@ -277,12 +278,20 @@ export async function pickProgram(): Promise<string | null> {
       : platform.os === "macos"
         ? [{ name: "Applications", extensions: ["app"] }]
         : undefined;
-  const selected = await open({
-    title: "Pick an app or program",
-    multiple: false,
-    ...(filters ? { filters } : {}),
+  const title = "Pick an app or program";
+  return browseForPath({
+    mode: "file",
+    title,
+    extensions: filters?.[0].extensions ?? [],
+    native: async () => {
+      const selected = await open({
+        title,
+        multiple: false,
+        ...(filters ? { filters } : {}),
+      });
+      return typeof selected === "string" ? selected : null;
+    },
   });
-  return typeof selected === "string" ? selected : null;
 }
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {

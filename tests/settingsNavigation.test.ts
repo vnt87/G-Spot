@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab } from "../src/settingsNavigation.ts";
+import { DEPENDENT_SAVE_SYNC_ROWS, SETTINGS_TABS, moveSettingsRow, moveSettingsTab } from "../src/settingsNavigation.ts";
 
 test("settings categories cover every existing setting exactly once", () => {
   assert.deepEqual(SETTINGS_TABS.flatMap((tab) => [...tab.rows]).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
@@ -35,4 +35,15 @@ test("the git sync row is the last Save sync row and navigation stops there", ()
   assert.equal(moveSettingsRow("savesync", 18, 1), 19);
   assert.equal(moveSettingsRow("savesync", 19, 1), 19);
   assert.equal(moveSettingsRow("savesync", 19, -1), 18);
+});
+
+test("dimmed Save sync rows are stepped over in both directions", () => {
+  const off = DEPENDENT_SAVE_SYNC_ROWS;
+  assert.equal(moveSettingsRow("savesync", 13, 1, true, true, off), 14);
+  assert.equal(moveSettingsRow("savesync", 14, 1, true, true, off), 15);
+  assert.equal(moveSettingsRow("savesync", 15, 1, true, true, off), 15);
+  assert.equal(moveSettingsRow("savesync", 15, -1, true, true, off), 14);
+  assert.equal(moveSettingsRow("savesync", 17, -1, true, true, off), 15);
+  assert.equal(moveSettingsRow("savesync", 15, 1, true, true, []), 16);
+  assert.equal(moveSettingsRow("savesync", 15, 1, true, true, [16]), 17);
 });

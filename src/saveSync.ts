@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { browseForPath } from "./browserLogic";
 import { isDesktop } from "./shelf";
 
 export type SaveSyncGame = {
@@ -116,9 +117,16 @@ export async function retryPendingSaveSync(): Promise<void> {
   await invoke("savesync_retry_pending");
 }
 
+/** Asks for a folder with the in-app browser (gamepad friendly), or the system dialog as a fallback. */
 export async function pickSaveSyncFolder(title: string): Promise<string | null> {
-  const selected = await open({ title, directory: true, multiple: false });
-  return typeof selected === "string" ? selected : null;
+  return browseForPath({
+    mode: "folder",
+    title,
+    native: async () => {
+      const selected = await open({ title, directory: true, multiple: false });
+      return typeof selected === "string" ? selected : null;
+    },
+  });
 }
 
 export async function onSaveSyncResult(handler: (event: SaveSyncEvent) => void): Promise<() => void> {
