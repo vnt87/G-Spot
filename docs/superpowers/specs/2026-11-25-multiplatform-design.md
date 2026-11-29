@@ -1,6 +1,6 @@
 # Cross-platform support and tagged releases — design
 
-**Status:** Draft for approval
+**Status:** Draft for approval  
 **Date:** 2026-11-25
 
 ## Intent

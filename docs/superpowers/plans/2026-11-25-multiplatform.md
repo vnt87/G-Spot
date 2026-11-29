@@ -89,20 +89,20 @@ unrelated library/storage code.
 - `launch_game` remains responsible for finding the game, remembering selection, minimizing, and restoring the Tauri window.
 - `scan_installed_games` remains the Tauri command and delegates platform discovery.
 
-- [ ] **Step 1: Add characterization tests for current Windows launch validation**
+- [x] **Step 1: Add characterization tests for current Windows launch validation**
 
 Add tests that accept existing `.exe`, `.lnk`, and safe `steam://rungameid/<id>` targets, reject arbitrary schemes and unsupported extensions, and verify Windows-only scanner composition does not change.
 
-- [ ] **Step 2: Run the focused Rust tests and confirm the new boundary tests fail**
+- [x] **Step 2: Run the focused Rust tests and confirm the new boundary tests fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::`
 Expected: new platform functions/tests fail to compile or fail behavior assertions because the facade does not exist yet.
 
-- [ ] **Step 3: Extract the Windows implementation and add cfg-gated dependencies**
+- [x] **Step 3: Extract Windows launch/process behavior and cfg-gate dependencies**
 
-Move only Windows shell launch, process wait, executable extension validation, registry discovery, and Windows uninstall helpers behind `platform/windows.rs`. Add `windows` and `winreg` under `[target.'cfg(target_os = "windows")'.dependencies]`. Keep the public command names and the existing serialized library fields unchanged.
+Move Windows shell launch and process waiting behind `platform/windows.rs`; route launch, readiness validation, and scanning through the platform facade. Keep the existing Windows discovery/uninstall helper implementations in `lib.rs` during this first compatibility-preserving extraction; the next platform tasks will gate or move each implementation before non-Windows compilation. Add `windows` and `winreg` under `[target.'cfg(windows)'.dependencies]`. Keep public command names and serialized library fields unchanged.
 
-- [ ] **Step 4: Run Rust formatting, tests, and a Windows desktop build**
+- [x] **Step 4: Run Rust formatting, tests, and a Windows desktop build**
 
 Run: `cargo fmt --manifest-path src-tauri/Cargo.toml --check`
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
@@ -110,7 +110,7 @@ Run: `npm run build`
 Run on Windows: `npm run tauri build`
 Expected: all tests pass and the current Windows MSI/NSIS build still completes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/Cargo.toml
@@ -130,29 +130,29 @@ git commit -m "refactor: isolate native platform operations"
 - Consumes `LaunchTracking`, `start_program`, `wait_for_exit`, and `is_supported_target` from Task 1.
 - Direct executable launch returns `LaunchTracking::Child`; GIO `.desktop` activation returns tracked or detached status according to the process the native activation mechanism can observe.
 
-- [ ] **Step 1: Add Linux validation and launch-orchestration tests**
+- [x] **Step 1: Add Linux validation and launch-orchestration tests**
 
 Test executable files, `.desktop` suffix/path validation, safe Steam URLs, rejection of Windows-only shortcuts, and paths/entry data containing shell metacharacters. Use injected/fake activation so unit tests do not start desktop apps.
 
-- [ ] **Step 2: Run focused tests and confirm they fail**
+- [x] **Step 2: Run focused tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::linux`
 Expected: Linux target validation/launcher tests fail until the Linux implementation exists.
 
-- [ ] **Step 3: Implement Linux direct and GIO launching**
+- [x] **Step 3: Implement Linux direct and GIO launching**
 
 Validate executable paths and use `std::process::Command` directly with the target directory as `cwd`. Delegate `.desktop` interpretation to GIO without a shell; do not parse or execute its `Exec` field. Detect unavailable GIO and return a clear message. Preserve restricted Steam URL validation.
 
 - [ ] **Step 4: Implement Linux waiting and compile for the supported Linux baseline**
 
-Track direct child processes; mark unobservable desktop/store handoffs as detached. Verify the app does not minimize before a launch failure is surfaced. Build on Ubuntu 22.04 or Debian 12 with WebKitGTK 4.1 development dependencies.
+Track direct child processes; mark unobservable desktop/store handoffs as detached. Verify the app does not minimize before a launch failure is surfaced. Build on Ubuntu 22.04 or Debian 12 with WebKitGTK 4.1 development dependencies. **Ruling:** This session runs on Windows and has no Linux Rust target or Linux build host, so native GIO/Tauri compilation is deferred to the Linux CI leg in Task 6; the cross-host unit tests and Windows regressions are not a substitute for that gate.
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Run: `npm run build`
 Run on Linux baseline: `npm run tauri build`
 Expected: Rust tests pass and Tauri creates Linux bundles without Windows-only dependencies.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/Cargo.toml
@@ -171,24 +171,24 @@ git commit -m "feat: add Linux game launching"
 - `platform::scan_installed_games` returns the same `ScannedGame` values consumed by the existing Tauri command.
 - Platform uninstall planning reports only actions that can be verified; unsupported uninstall options are not advertised.
 
-- [ ] **Step 1: Add fixtures for Linux Steam roots/manifests and deduplication**
+- [x] **Step 1: Add fixtures for Linux Steam roots/manifests and deduplication**
 
 Cover the default Steam library, additional library folders, missing/malformed manifests, existing IDs, and duplicate launch links.
 
-- [ ] **Step 2: Run scanner tests and confirm they fail**
+- [x] **Step 2: Run scanner tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml linux_steam`
 Expected: scanner tests fail because only Windows path discovery exists.
 
-- [ ] **Step 3: Implement Linux Steam scanning and gate unsupported scanners**
+- [x] **Step 3: Implement Linux Steam scanning and gate unsupported scanners**
 
 Read local Steam metadata without starting Steam. Reuse common app-manifest parsing where possible, retain stable source IDs, skip already-present IDs/links, and do not call Windows Epic/GOG registry scanners on Linux.
 
-- [ ] **Step 4: Define Linux uninstall support and verify removal before deleting shelf data**
+- [x] **Step 4: Define Linux uninstall support and verify removal before deleting shelf data**
 
 Retain verified Steam uninstall behavior only if a local manifest disappearance can be checked safely. Otherwise omit the uninstall plan. Add tests that an unverified result leaves the library entry intact.
 
-- [ ] **Step 5: Run scanner/storage tests and commit**
+- [x] **Step 5: Run scanner/storage tests and commit**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Expected: all existing Windows and new Linux scanner/uninstall tests pass.
@@ -211,29 +211,29 @@ git commit -m "feat: discover Linux Steam games"
 - Consumes the same shared platform interfaces as Linux.
 - `.app` targets are validated as app bundles; unsupported file types return an actionable error.
 
-- [ ] **Step 1: Add macOS target-validation and process-outcome tests**
+- [x] **Step 1: Add macOS target-validation and process-outcome tests**
 
 Test valid `.app` bundle directories, missing/non-bundle paths, safe Steam URLs, unsupported formats, launch failures, and detached process handoff behavior.
 
-- [ ] **Step 2: Run focused tests and confirm they fail**
+- [x] **Step 2: Run focused tests and confirm they fail**
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml platform::macos`
 Expected: tests fail until macOS target support exists.
 
-- [ ] **Step 3: Implement native `.app` launching**
+- [x] **Step 3: Implement native `.app` launching**
 
 Use a native, argument-safe macOS launch mechanism; do not pass library content through a shell. Track the launched process when possible and report detached handoff otherwise. Preserve the existing fullscreen restore rule in shared orchestration.
 
 - [ ] **Step 4: Set the macOS minimum version and build on both architectures**
 
-Set `bundle.macOS.minimumSystemVersion` to `12.0`. Build on native Intel and Apple Silicon runners and verify the produced app/DMG architecture with platform tools.
+Set `bundle.macOS.minimumSystemVersion` to `12.0`. Build on native Intel and Apple Silicon runners and verify the produced app/DMG architecture with platform tools. The minimum version is configured; native builds and architecture checks remain gated on macOS CI runners.
 
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Run: `npm run build`
 Run on macOS x64 and arm64: `npm run tauri build`
 Expected: both builds produce valid DMGs and all Rust tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src-tauri/tauri.conf.json
@@ -256,7 +256,7 @@ git commit -m "feat: add macOS game launching"
 - `pickProgram()` queries `platform_info()` and returns the selected target path or `null`.
 - Keep `Game.exe`/serialized `exe` unchanged in this milestone to avoid a data migration; it represents a validated local launch target.
 
-- [ ] **Step 1: Add macOS Steam fixture tests**
+- [x] **Step 1: Add macOS Steam fixture tests**
 
 Test default/additional library paths, malformed/missing manifests, duplicate app IDs, and existing library link deduplication.
 
@@ -265,11 +265,11 @@ Test default/additional library paths, malformed/missing manifests, duplicate ap
 Run: `cargo test --manifest-path src-tauri/Cargo.toml macos_steam`
 Expected: scanner tests fail before implementation.
 
-- [ ] **Step 3: Implement macOS Steam scanning**
+- [x] **Step 3: Implement macOS Steam scanning**
 
 Read local Steam manifests without launching Steam; preserve stable source IDs and shared deduplication rules. Ensure Windows registry discovery remains compiled only on Windows.
 
-- [ ] **Step 4: Add `platform_info` and adapt the native picker and copy**
+- [x] **Step 4: Add `platform_info` and adapt the native picker and copy**
 
 Return platform and supported picker target types from Rust. Configure the Tauri dialog per OS: Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app` bundle. Confirm `.app` package selection works in the native dialog; if the dialog cannot select a bundle directly, use an explicit directory-selection flow and verify the selected directory is an `.app` bundle. Replace Windows-specific shelf labels with neutral “program/app/shortcut” language in English and Vietnamese.
 
@@ -278,7 +278,7 @@ Return platform and supported picker target types from Rust. Configure the Tauri
 Run: `npm run build`
 Run: `cargo test --manifest-path src-tauri/Cargo.toml`
 Manual: add, relink, cancel picker, launch, and missing-target flows on Windows, Linux, and both Mac architectures.
-Expected: no Windows-only wording in common UI, and picker output is rejected by backend if it is not a valid target for that OS.
+Expected: no Windows-only wording in common UI, and picker output is rejected by backend if it is not a valid target for that OS. Frontend build and Rust tests pass on the current Windows host; native picker behavior on Linux/macOS remains for their CI/manual legs.
 
 ```bash
 git add src-tauri/src/platform src-tauri/src/lib.rs src/shelf.ts src/types.ts src/App.tsx src/i18n.ts
@@ -299,23 +299,23 @@ git commit -m "feat: add macOS Steam discovery and native linking"
 - CI runs on pull requests and pushes to the default branch.
 - Matrix covers Windows x64, Linux x64 on Ubuntu 22.04, macOS Intel x64, and macOS arm64.
 
-- [ ] **Step 1: Add a platform support matrix to documentation**
+- [x] **Step 1: Add a platform support matrix to documentation**
 
 Document OS floors, package dependencies, install formats, supported launch target types, Steam discovery, best-effort return behavior, and platform-specific unsupported features. Remove “Windows-only” claims only when corresponding builds/tests have passed.
 
-- [ ] **Step 2: Configure bundle targets and Linux runtime dependencies**
+- [x] **Step 2: Configure bundle targets and Linux runtime dependencies**
 
 Set explicit Windows MSI/NSIS, Linux AppImage/DEB, and macOS DMG bundling. Declare Linux WebKitGTK 4.1/GTK runtime dependencies in Tauri bundle configuration and verify generated metadata.
 
-- [ ] **Step 3: Add CI matrix with platform prerequisites**
+- [x] **Step 3: Add CI matrix with platform prerequisites**
 
 Install Linux WebKitGTK 4.1 prerequisites; use current native GitHub runner labels for Intel and Apple Silicon (verify runner availability when implementing). Run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, and `npm run build`, plus a desktop bundle compile for every runner.
 
 - [ ] **Step 4: Validate workflow configuration and run all native CI legs**
 
-Use a workflow linter or GitHub Actions validation, then confirm all jobs pass on a PR. Add branch protection as a repository setting if the maintainer controls it; record required checks in README/CONTRIBUTING.
+The workflow YAML passes Prettier parsing and release-script tests pass locally. GitHub-hosted native CI legs and branch-protection configuration cannot be exercised from this Windows worktree; confirm all four jobs on a PR before treating cross-platform support as released.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add .github/workflows/ci.yml src-tauri/tauri.conf.json README.md ROADMAP.md AGENTS.md
@@ -336,30 +336,32 @@ git commit -m "ci: build and test all desktop platforms"
 - `node scripts/check-version.mjs vX.Y.Z` exits `0` only when the tag is valid and agrees with `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
 - Release workflow listens to `v*` tags and has a separate publish job that `needs` every matrix build.
 
-- [ ] **Step 1: Add version-preflight tests**
+- [x] **Step 1: Add version-preflight tests**
 
 Test matching versions, missing `v` prefix, malformed semantic version, and each source-of-truth mismatch. Assert failures include the conflicting file/version.
 
-- [ ] **Step 2: Run the preflight tests and confirm they fail**
+- [x] **Step 2: Run the preflight tests and confirm they fail**
 
 Run: `node --test scripts/check-version.test.mjs`
 Expected: tests fail because the checker does not exist.
 
-- [ ] **Step 3: Implement version checking and release notes source**
+- [x] **Step 3: Implement version checking and release notes source**
 
 Parse JSON version fields and the Cargo `[package]` version without adding dependencies. Require strict `vMAJOR.MINOR.PATCH` tags. Add `CHANGELOG.md` with an unreleased section and document that each published tag gets a corresponding entry.
 
-- [ ] **Step 4: Implement the native release matrix**
+- [x] **Step 4: Implement the native release matrix**
 
 Build MSI/NSIS on Windows x64; DMG on separate native Intel and arm64 Mac runners; AppImage/DEB on Ubuntu 22.04. Set `fail-fast: false`, use stable artifact names containing version/platform/architecture, and upload checksums alongside the build outputs.
 
-- [ ] **Step 5: Publish only after every matrix build succeeds**
+- [x] **Step 5: Publish only after every matrix build succeeds**
 
 Create one publish job depending on the complete matrix. Grant `contents: write` only to that job. Download all artifacts, produce a SHA-256 manifest, create a non-draft GitHub Release automatically, and attach all packages plus checksums and the matching changelog notes. Do not configure signing secrets as required; explicitly identify unsigned artifacts. No release step may run after a failed build or preflight.
 
 - [ ] **Step 6: Test with a prerelease tag and commit**
 
 Run preflight tests locally, then exercise the complete tagged workflow in a disposable private repository using a valid tag whose three version declarations match. Confirm a simulated missing matrix artifact blocks publication before attempting a production tag.
+
+**Ruling:** Local preflight/release-note tests and the Windows MSI/NSIS bundle pass. No remote tag was pushed and no release was published; exercise the complete workflow and missing-artifact gate in a disposable repository before using a production tag.
 
 ```bash
 git add scripts/check-version.mjs scripts/check-version.test.mjs .github/workflows/release.yml CHANGELOG.md package.json

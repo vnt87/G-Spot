@@ -1,13 +1,13 @@
 # G-Spot — project context
 
-G-Spot is a couch-first Windows game launcher. It presents a fullscreen TV-style shelf of games, links local `.exe` / `.lnk` programs (or safe `steam://` URLs), launches them, minimizes itself while the game runs, and restores when the game exits. Navigation is keyboard- and gamepad-first; pointer input is optional. The visual themes are **Night** (default, dark), **Physical** (`skeu`, a wood/metal/CRT look), and **Famicom** (warm molded plastic and red cartridge-era details).
+G-Spot is a couch-first game launcher targeting Windows x64, Linux x64, and Intel/Apple Silicon macOS. It presents a fullscreen TV-style shelf of games and launches only platform-approved local targets or safe `steam://` URLs. It minimizes itself while tracked programs run and restores when they exit; launcher/store handoffs are best-effort. Navigation is keyboard- and gamepad-first; pointer input is optional. The visual themes are **Night** (default, dark), **Physical** (`skeu`, a wood/metal/CRT look), and **Famicom** (warm molded plastic and red cartridge-era details). Cross-platform support remains a work in progress until native CI and manual smoke-test gates pass.
 
 ## Stack
 
-- **Desktop shell:** Tauri 2 (Rust, edition 2024), Windows-only.
+- **Desktop shell:** Tauri 2 (Rust, edition 2024), Windows/Linux/macOS.
 - **Frontend:** React 19 + TypeScript ~6 + Vite 8. No router, state library, CSS framework, or frontend test runner.
 - **Tauri APIs:** `@tauri-apps/api` v2, `@tauri-apps/plugin-dialog` v2.
-- **Native calls:** `windows` crate 0.61 — `ShellExecuteExW` for shortcuts/URLs, process wait/handle APIs for restore; `winreg` for GOG and Steam install discovery.
+- **Native calls:** `src-tauri/src/platform/` contains the OS launch boundary. Windows uses `ShellExecuteExW`, process handles, and `winreg`; Linux uses direct executable spawning and GIO for `.desktop`/Steam activation; macOS uses `open` for `.app`/Steam activation.
 - **Build output:** `dist/` (generated), Rust bundle config in `src-tauri/tauri.conf.json`.
 
 ## Commands
@@ -17,13 +17,15 @@ npm install                         # install frontend deps
 npm run dev                         # Vite only, port 1420 — browser preview
 npm run tauri dev                   # real desktop app (starts Vite automatically)
 npm run build                       # tsc + vite build (verified working)
-npm run tauri build                 # Windows bundle
+npm run tauri build                 # native OS bundle(s)
 npm run desktop:build               # build and deploy exe to %LOCALAPPDATA%\G-Spot\g-spot.exe
 npx tsc --noEmit                    # typecheck only
 cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
 ```
 
 `npm run dev` is not the real app: `isDesktop()` returns false, data is in-memory, and linking/launching are intentionally disabled. Use `npm run tauri dev` to exercise dialog, storage, and process behavior. Rust must be installed for desktop builds; the UI itself needs no Rust.
+
+Native build prerequisites are OS-specific: Windows requires MSVC and WebView2; Linux requires WebKitGTK 4.1/GTK 3 and Tauri's documented development packages; macOS requires Xcode Command Line Tools. Build Linux release bundles on Ubuntu 22.04/Debian 12 and macOS bundles on native architecture runners.
 
 ## Layout
 
@@ -39,6 +41,7 @@ src/
 src-tauri/
   src/main.rs         binary entry
   src/lib.rs          commands, JSON storage, validation, launch/restore, unit tests
+  src/platform/       target validation, launching, scanning, and uninstall seams
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
 data/
@@ -52,9 +55,9 @@ data/
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
 - `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
-- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, and local display preferences, stored beside the library. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, cover-label visibility, and keep-display-awake preference. Display-awake inhibition is currently Windows-only and is advertised via `platform_info`. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
-- `ready` is computed backend-side: safe `steam://` URL, or an existing file with an `.exe`/`.lnk` extension. Unlinked games have `exe: ""` and `ready: false`.
+- `ready` is computed backend-side: safe `steam://` URL, or an existing supported target (Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app` bundle). Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
 - All shelf operations are serialized by a global `SHELF_LOCK`; a poisoned lock produces "The shelf is busy."
 - Selection changes call `remember_game` after a 350 ms debounce; remember errors are swallowed. `launch_game` also records the game as last played.
@@ -72,6 +75,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `ignore_custom_games` | `{ programs: { id, title, exe }[] }` | `void` (custom-scan ids only; stored in `state.json` `ignored_programs`, shared with the GPUI edition) |
 | `list_ignored_programs` | — | `IgnoredProgram[]` |
 | `restore_ignored_program` | `{ id: string }` | remaining `IgnoredProgram[]` (the scan may offer it again) |
+| `platform_info` | — | Current OS and supported native target types |
 | `remember_game` | `{ id: string }` | `void` |
 | `launch_game` | `{ id: string }` | `void` |
 | `uninstall_plan` | `{ gameId: string }` | `UninstallPlan` |
@@ -95,9 +99,9 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - IDs: 1–64 chars, ASCII alphanumeric or `-`, unique across the library. Client IDs come from `crypto.randomUUID()`.
 - Title: required, ≤80 chars. Developer ≤80 chars. Blurb ≤180 chars.
 - Accent: exactly `#RRGGBB`, normalized to uppercase.
-- Executable: blank (unlinked), a safe `steam://` URL, or a path ending in `.exe` / `.lnk`. Never broaden this to arbitrary shell input or URL schemes.
+- Launch target: blank (unlinked), a safe `steam://` URL, or a path accepted by the active platform module. Never broaden this to arbitrary shell input or URL schemes.
 - `steam://` is restricted to ASCII alphanumerics plus `: / _ - % .`; this prevents command injection.
-- `launch_game` refuses empty links and missing files. `.exe` launches directly with its own directory as cwd; `.lnk` and Steam URLs go through `ShellExecuteExW`.
+- `launch_game` refuses empty links and missing targets. No platform sends user-controlled target text through a shell. Linux `.desktop` files are activated by GIO; macOS `.app` bundles and Steam URIs use the native `open` tool.
 - New Tauri APIs require permissions in `src-tauri/capabilities/default.json`. Do not widen capabilities casually; `tauri.conf.json` already has `csp: null`.
 - The launch flow minimizes the main window, waits on the spawned process in a background thread, then unminimizes, shows, refocuses, and re-enters fullscreen only if it was fullscreen before. Steam URLs are fire-and-forget, so the launcher stays minimized (no process handle to watch).
 
@@ -110,12 +114,13 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - The portrait-card track is positioned by measuring the active card against the shelf width in `useLayoutEffect`, with a `ResizeObserver`; the `is-settled` class enables the CSS transition only after first placement. It remeasures when returning from Settings. Changing the carousel layout means revisiting that effect.
 - The selected cover is reused as a mildly blurred, dimmed backdrop; it changes without an animated transition. The scrim is darkest on the left behind the title and gradually reveals the artwork toward the right. Games without loaded art use the theme and accent glow. Preserve the scrims for readability.
 - Foreground carousel cards use a direction-aware, short 3D shuffle when selection changes; keep it on the cards, not the backdrop. Inactive cards with covers angle subtly inward toward the focused card. Reduced-motion preferences use a brief scale-only version.
-- Adding: the desktop path opens the native picker filtered to `.exe`/`.lnk`, derives a title from the filename, assigns the next accent color, saves, and focuses the new game. An unlinked existing game gets the picked program attached. The browser preview can add a blank in-memory entry but cannot link or launch.
+- Adding: the desktop path queries `platform_info` and opens the native picker for the current OS, derives a title from the selected path, assigns the next accent color, saves, and focuses the new game. An unlinked existing game gets the picked target attached. The browser preview can add a blank in-memory entry but cannot link or launch.
 - Newly added and detected games queue sequential background SteamGridDB searches when a key is configured, selecting the first allowed portrait; existing games and manually selected artwork are not overwritten. Explicit cover selection remains available with C / gamepad Y. Steam AppIDs in `steam://rungameid/<id>` also offer Steam library portraits in the picker. Candidates are URL-host-filtered; downloaded images are decoded and re-encoded by Rust.
-- Launcher autoscan runs after the initial shelf load and can be rerun from Settings. It reads Steam library manifests (including additional libraries), Epic `.item` manifests, and GOG registry entries. Source IDs are stable to prevent re-import; known executable paths are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
+- Launcher autoscan runs after the initial shelf load and can be rerun from Settings. All supported desktop OSes scan Steam library manifests (including additional libraries); Windows additionally reads Epic `.item` manifests and GOG registry entries. Source IDs are stable to prevent re-import; known launch targets are also deduplicated. Steam entries use safe `steam://rungameid/<id>` links; Epic/GOG are linked only when an existing executable is identified.
 - GOG `dependsOn` registry metadata identifies installed DLC. DLC records are excluded from autoscan and hidden in shelf views without deleting them from the library; saves preserve hidden DLC entries. Each parent game's derived `dlcCount` is computed from unique registry records, not persisted.
-- Uninstall resolves a real uninstaller in this order: GOG registry, Steam `steam://uninstall/<appId>`, Epic manifest `Uninstaller.exe`, then a matching Windows uninstall registry entry. GOG plans always receive `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (preserving any existing silent flag) so the uninstaller never needs keyboard input; Windows plans prefer `QuietUninstallString`. The dialog defaults to Cancel, non-Steam uninstallers are waited on, Steam is polled, and the shelf entry (plus captured GOG DLC records) is removed only after the game is verified gone.
+- Uninstall support is platform-specific: Windows resolves GOG, Steam, Epic, and registered uninstallers; Linux currently offers verified Steam uninstall only; macOS does not advertise uninstall. The dialog defaults to Cancel, Steam is polled where supported, and shelf data is removed only after removal is verified.
 - Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Cover-label visibility persists through `set_hide_cover_labels`. English/Vietnamese localization covers the interface and accessible labels, and the language preference persists through `set_language`. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
+- Theme audio and switch-effect preferences are stored locally by `src/audio.ts`; display-awake controls are shown only on platforms that report support.
 - Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
 
 ### Input map
@@ -153,5 +158,5 @@ Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 
 - `data/library.json` is the dev database. The separate production seed in `data/seed-library.json` is embedded at compile time and changes only on rebuild.
 - Malformed `library.json` surfaces an error instead of being auto-repaired; missing files are seeded automatically. Writes are direct (not atomic), so avoid killing the app mid-save.
 - The window starts fullscreen at 1920×1080 (minimum 960×540). Launcher restore behavior depends on the saved fullscreen flag at launch time.
-- The native picker and launch code are Windows-specific (`std::os::windows`, Win32 shell APIs). Do not assume cross-platform behavior.
+- Native picker and launch behavior varies by OS. Keep target validation and launching inside `src-tauri/src/platform/`; validate each native build and dialog on its own runner before claiming support.
 - If a new `invoke` fails with a permission error, check `src-tauri/capabilities/default.json` before changing the command.

@@ -52,7 +52,7 @@ The current baseline is **0.1.0**: a working fullscreen shelf with linking, laun
 | 0.5 | Find and organize | Search, sorting, favorites, scale to large shelves | Planned |
 | 0.6 | Comfort and access | Remapping, accessibility audit, personalization | Planned |
 | 0.7 | Interop | Import/export, bulk add, Steam discovery | Planned |
-| 0.8 | Hardening | Tests, CI, CSP, signing, release engineering | Planned |
+| 0.8 | Hardening | Tests, cross-platform CI, CSP, and tagged release engineering | In progress |
 | 1.0 | Stable | Signed release, updates, support policy | Planned |
 
 ---
@@ -309,7 +309,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 
 **Goal:** turn a working prototype into something that can be shipped and maintained.
 
-**Status:** Planned
+**Status:** In progress — Windows launch extraction, Linux/macOS launch and Steam modules, platform-aware linking, version preflight, and native workflow definitions are underway; native hosted-runner results and manual validation remain release gates.
 
 ### Scope
 
@@ -317,25 +317,26 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 | --- | --- | --- | --- |
 | Rust tests for storage, validation, atomicity, and migration | Test | P0 | L |
 | Frontend test harness for helpers, reducers, and critical components | Test | P0 | L |
-| Windows CI: fmt, clippy, tests, typecheck, build, audits | CI | P0 | M |
+| Native CI matrix: Windows x64, Ubuntu 22.04 x64, macOS Intel, and Apple Silicon | CI | P0 | L |
 | Enable a Content Security Policy and review capabilities | Security | P0 | M |
 | Threat model and dependency policy | Security | P1 | M |
 | Performance budgets and profiling on reference hardware | Performance | P1 | M |
 | Opt-in local diagnostics / exportable logs | Support | P1 | M |
 | Error boundary and crash-safe UI recovery | Reliability | P1 | S |
 | CHANGELOG, CONTRIBUTING, SECURITY, screenshots, in-app help | Docs | P0 | M |
-| Signed installers, checksums, clean-VM smoke test | Release | P0 | L |
+| Tag/version preflight and atomic multi-platform release with SHA-256 checksums | Release | P0 | L |
 | Upgrade/uninstall data-retention policy | Release | P0 | S |
 | Accessibility and input test matrix | Test | P0 | M |
 
 ### Acceptance criteria
 
-- CI runs on Windows and is required for merges.
+- Native CI runs formatting, clippy, Rust tests, frontend build, and desktop bundle builds on all four target legs.
 - `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, `npm run build`, and dependency audits pass.
 - CSP is enabled with no inline/eval requirements from the bundled UI.
 - Installer upgrade preserves the library; uninstall behavior is documented and tested.
-- Signed artifacts are built from a tagged commit and verified on a clean Windows VM.
-- Manual matrix passes on Windows 10 and 11, 1080p and 4K, keyboard and gamepad, with all three themes.
+- A valid `vMAJOR.MINOR.PATCH` tag matches all three version sources; a failed build or missing package prevents publication.
+- One published release contains Windows MSI/NSIS, Linux AppImage/DEB, Intel/Apple Silicon macOS DMGs, and SHA-256 checksums; signing status is stated honestly.
+- Manual matrix passes on Windows 10/11, Ubuntu 22.04 or Debian 12, and macOS 12+ on Intel and Apple Silicon, with keyboard/gamepad and all three themes where available.
 - No high or critical dependency advisories at release time.
 
 ---
@@ -384,6 +385,7 @@ These continue across releases and should be considered in every change.
 | Privacy | No telemetry by default; any diagnostics stay local and opt-in; online features require an explicit decision | Continuous |
 | Developer experience | Typecheck script, clear commands, CI, no generated-file edits, platform seams for tests | 0.2 onward |
 | Localization | Keep strings externalizable; decide on actual languages only when there is demand | Post-1.0 |
+| Cross-platform launch and release | Preserve platform-specific safe launch boundaries, validate native builds, and publish complete checksummed tag releases only | 0.8 and every release |
 
 ### Proposed performance budgets
 
@@ -433,7 +435,7 @@ These are targets to validate on reference hardware, not current guarantees.
 | Controller mapping varies by device/WebView2 | Medium | Medium | Test common pads, provide remapping and keyboard fallback, handle disconnects |
 | Artwork storage grows without bound | Medium | Medium | Size/dimension caps, normalization, orphan cleanup, quota visibility |
 | Malicious/corrupt image or library file | Medium | High | Validate and re-encode images, constrain paths, fail closed, never execute library content |
-| Windows-only APIs block automated tests | High | Medium | Isolate behind a platform trait with fakes; keep manual matrix explicit |
+| Native launch behavior differs by operating system | High | High | Keep OS-specific modules, native CI builds, and a per-platform manual smoke matrix |
 | CI cannot validate real launching | High | Medium | Unit-test the abstraction; maintain a manual smoke checklist per release |
 | Signing keys or update manifests are mismanaged | Medium | High | Document key ownership, restrict CI secrets, test rollback |
 | Scope creep delays a stable release | High | High | Release gates, non-goals, defer P2 work, ship smaller milestones |
@@ -455,7 +457,7 @@ Every release should satisfy these unless a written exception is recorded.
 - [ ] Dependency audits are reviewed.
 - [ ] Manual matrix passes: Windows 10/11, 1080p/4K, keyboard/gamepad, all three themes.
 - [ ] Installer upgrade preserves existing data; uninstall behavior is documented.
-- [ ] Builds are signed and checksummed for public releases.
+- [ ] Public release packages are checksummed; signing status and limitations are stated accurately.
 - [ ] Screenshots and in-app help match the shipped UI.
 - [ ] A rollback or recovery path is documented.
 
@@ -488,7 +490,7 @@ These need a decision before the related milestone is finalized.
 7. **Minimum platform:** which Windows versions and WebView2 assumptions are supported?
 8. **Localization:** externalize strings now, or wait for demonstrated demand?
 9. **Profiles:** single library per Windows user, or explicit multiple profiles?
-10. **Cross-platform:** keep Windows-only indefinitely, or invest in a platform abstraction for Linux/macOS?
+10. **Cross-platform:** decided — implement native Windows, Linux, and macOS launch modules and build on native CI runners. Public support remains gated on successful CI and manual OS smoke tests.
 
 ---
 

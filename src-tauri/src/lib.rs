@@ -4,15 +4,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
-use windows::Win32::System::Power::{
-    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, EXECUTION_STATE, SetThreadExecutionState,
-};
+#[cfg(windows)]
+use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
+
+mod platform;
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -21,7 +21,7 @@ const LIBRARY_VERSION: u32 = 2;
 const ART_WIDTH: u32 = 600;
 const ART_HEIGHT: u32 = 900;
 const MAX_ART_BYTES: usize = 12 * 1024 * 1024;
-const USER_AGENT: &str = "G-Spot/0.1 (Windows)";
+const USER_AGENT: &str = "G-Spot/0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,20 +108,30 @@ struct EpicReconciliation {
 
 struct KeepDisplayAwakePreference(AtomicBool);
 
+#[cfg(any(windows, test))]
 fn execution_state_flags(keep_display_awake: bool) -> u32 {
-    ES_CONTINUOUS.0
+    const ES_CONTINUOUS: u32 = 0x8000_0000;
+    const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+
+    ES_CONTINUOUS
         | if keep_display_awake {
-            ES_DISPLAY_REQUIRED.0
+            ES_DISPLAY_REQUIRED
         } else {
             0
         }
 }
 
 fn set_display_execution_state(keep_display_awake: bool) {
-    let flags = EXECUTION_STATE(execution_state_flags(keep_display_awake));
-    unsafe {
-        let _ = SetThreadExecutionState(flags);
+    #[cfg(windows)]
+    {
+        let flags = EXECUTION_STATE(execution_state_flags(keep_display_awake));
+        unsafe {
+            let _ = SetThreadExecutionState(flags);
+        }
     }
+
+    #[cfg(not(windows))]
+    let _ = keep_display_awake;
 }
 
 fn should_request_display(
@@ -403,6 +413,7 @@ fn preferred_controller_display_name(system_name: &str, device_name: Option<&str
     system_name.trim().to_string()
 }
 
+#[cfg(windows)]
 fn device_property(
     device_info_set: &windows::Win32::Devices::DeviceAndDriverInstallation::HDEVINFO,
     device_info: &windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVINFO_DATA,
@@ -429,6 +440,7 @@ fn device_property(
     Some((property_type, buffer))
 }
 
+#[cfg(windows)]
 fn decode_device_property_strings(bytes: &[u8]) -> Vec<String> {
     let wide = bytes
         .chunks_exact(2)
@@ -440,6 +452,7 @@ fn decode_device_property_strings(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+#[cfg(windows)]
 fn device_reported_controller_name(vendor_id: u16, product_id: u16) -> Option<String> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
@@ -529,6 +542,7 @@ struct NativeControllerDetails {
     charging: Option<bool>,
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
     use windows::Devices::Power::BatteryReport;
@@ -591,6 +605,12 @@ fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
     }
 
     Ok(details)
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn controller_system_details() -> Result<Vec<NativeControllerDetails>, String> {
+    Ok(Vec::new())
 }
 
 const SCAN_ACCENTS: [&str; 6] = [
@@ -670,6 +690,7 @@ fn vdf_values(text: &str, wanted: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(any(windows, test))]
 fn stable_scan_id(prefix: &str, value: &str) -> String {
     let suffix: String = value
         .chars()
@@ -691,6 +712,7 @@ fn stable_scan_id(prefix: &str, value: &str) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn uuid_like_id() -> String {
     // Only used when a manifest does not provide a usable source identifier.
     format!(
@@ -703,7 +725,12 @@ fn uuid_like_id() -> String {
 }
 
 fn normalized_link(value: &str) -> String {
-    value.trim().replace('/', "\\").to_ascii_lowercase()
+    let value = value.trim();
+    if cfg!(windows) {
+        value.replace('/', "\\").to_ascii_lowercase()
+    } else {
+        value.to_string()
+    }
 }
 
 fn scan_candidate(
@@ -734,6 +761,7 @@ fn scan_candidate(
     });
 }
 
+#[cfg(windows)]
 fn steam_roots() -> Vec<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -769,6 +797,7 @@ fn steam_roots() -> Vec<PathBuf> {
     roots
 }
 
+#[cfg(windows)]
 fn scan_steam(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -836,6 +865,7 @@ fn scan_steam(
     }
 }
 
+#[cfg(windows)]
 fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return String::new();
@@ -864,7 +894,9 @@ fn clean_executable(raw: Option<&str>, install_location: Option<&str>) -> String
     }
 }
 
+#[cfg(windows)]
 #[derive(Debug, Deserialize)]
+#[cfg(windows)]
 struct EpicV2Installation {
     #[serde(rename = "installationId")]
     installation_id: Option<String>,
@@ -876,6 +908,7 @@ struct EpicV2Installation {
     item_id: Option<String>,
 }
 
+#[cfg(windows)]
 fn epic_v2_installations(text: &str) -> Vec<EpicV2Installation> {
     let mut order = Vec::new();
     let mut by_id = HashMap::new();
@@ -940,6 +973,7 @@ fn epic_v2_installations(text: &str) -> Vec<EpicV2Installation> {
         .collect()
 }
 
+#[cfg(windows)]
 fn epic_v2_titles(text: &str) -> HashMap<String, String> {
     let mut titles = HashMap::new();
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -969,6 +1003,7 @@ fn epic_v2_titles(text: &str) -> HashMap<String, String> {
     titles
 }
 
+#[cfg(windows)]
 fn title_from_executable(exe: &str) -> String {
     Path::new(exe)
         .file_stem()
@@ -987,6 +1022,7 @@ fn title_from_executable(exe: &str) -> String {
         .join(" ")
 }
 
+#[cfg(windows)]
 fn epic_v2_data_root() -> Option<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
@@ -1008,6 +1044,7 @@ fn epic_v2_data_root() -> Option<PathBuf> {
     fallback.is_dir().then_some(fallback)
 }
 
+#[cfg(windows)]
 fn scan_epic_v2(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -1066,6 +1103,7 @@ fn scan_epic_v2(
     }
 }
 
+#[cfg(windows)]
 fn scan_epic(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -1125,12 +1163,14 @@ fn scan_epic(
     }
 }
 
+#[cfg(windows)]
 fn registry_string(key: &winreg::RegKey, names: &[&str]) -> Option<String> {
     names
         .iter()
         .find_map(|name| key.get_value::<String, _>(name).ok())
 }
 
+#[cfg(any(windows, test))]
 fn gog_dependency(source_id: &str, depends_on: Option<&str>) -> Option<(String, String)> {
     let parent = depends_on?.trim();
     if parent.is_empty()
@@ -1146,6 +1186,7 @@ fn gog_dependency(source_id: &str, depends_on: Option<&str>) -> Option<(String, 
     ))
 }
 
+#[cfg(windows)]
 fn gog_dlc_parents() -> HashMap<String, String> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -1174,6 +1215,12 @@ fn gog_dlc_parents() -> HashMap<String, String> {
     parents
 }
 
+#[cfg(not(windows))]
+fn gog_dlc_parents() -> HashMap<String, String> {
+    HashMap::new()
+}
+
+#[cfg(windows)]
 fn scan_gog(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -1286,6 +1333,15 @@ struct ScannedGame {
     accent: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlatformInfo {
+    os: &'static str,
+    target_types: Vec<&'static str>,
+    keep_display_awake: bool,
+}
+
+#[cfg(windows)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct EpicManifest {
@@ -1404,6 +1460,7 @@ struct GameLaunchEvent {
 }
 
 #[derive(Debug, Clone)]
+#[cfg(windows)]
 struct UninstallEntry {
     display_name: String,
     uninstall_string: String,
@@ -1535,19 +1592,36 @@ fn steam_app_id(exe: &str) -> Option<String> {
     (!id.is_empty() && id.len() <= 10).then_some(id)
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 fn numeric_id<'a>(prefix: &str, game_id: &'a str) -> Option<&'a str> {
     let value = game_id.strip_prefix(prefix)?;
     (!value.is_empty() && value.chars().all(|char| char.is_ascii_digit())).then_some(value)
 }
 
+#[cfg(windows)]
 fn normalized_name(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+#[cfg(windows)]
 fn is_executable_file(path: &Path) -> bool {
     path.is_file() && is_program_extension(path)
 }
 
+// Uninstall registry strings always describe a Windows program, so the
+// extension check must not follow the host platform's target rules.
+#[cfg(any(windows, test))]
+fn has_windows_program_extension(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("exe" | "lnk")
+    )
+}
+
+#[cfg(any(windows, test))]
 fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     let text = raw.trim();
     if text.is_empty() {
@@ -1557,7 +1631,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     let mut program = String::new();
     if chars.peek() == Some(&'"') {
         chars.next();
-        while let Some(char) = chars.next() {
+        for char in chars.by_ref() {
             if char == '"' {
                 break;
             }
@@ -1573,7 +1647,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
         }
     }
     let path = PathBuf::from(program.trim());
-    if !is_program_extension(&path) {
+    if !has_windows_program_extension(&path) {
         return None;
     }
 
@@ -1597,6 +1671,7 @@ fn split_uninstall_command(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     Some((path, arguments))
 }
 
+#[cfg(any(windows, test))]
 fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
     let has_silent = arguments.iter().any(|argument| {
         argument.eq_ignore_ascii_case("/SILENT") || argument.eq_ignore_ascii_case("/VERYSILENT")
@@ -1615,6 +1690,7 @@ fn inno_quiet_arguments(mut arguments: Vec<String>) -> Vec<String> {
     arguments
 }
 
+#[cfg(windows)]
 fn is_inno_uninstaller(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
@@ -1626,6 +1702,7 @@ fn is_inno_uninstaller(path: &Path) -> bool {
         })
 }
 
+#[cfg(windows)]
 fn gog_plan_from_commands(
     game: &Game,
     quiet: Option<(PathBuf, Vec<String>)>,
@@ -1659,6 +1736,7 @@ fn gog_plan_from_commands(
     })
 }
 
+#[cfg(any(windows, test))]
 fn command_line(arguments: &[String]) -> String {
     arguments
         .iter()
@@ -1673,6 +1751,7 @@ fn command_line(arguments: &[String]) -> String {
         .join(" ")
 }
 
+#[cfg(windows)]
 fn registry_uninstall_entries() -> Vec<UninstallEntry> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -1724,12 +1803,14 @@ fn registry_uninstall_entries() -> Vec<UninstallEntry> {
     entries
 }
 
+#[cfg(windows)]
 fn path_within(path: &Path, parent: &Path) -> bool {
     let path = normalized_link(&path.to_string_lossy());
     let parent = normalized_link(&parent.to_string_lossy());
     path == parent || path.starts_with(&format!("{parent}\\"))
 }
 
+#[cfg(windows)]
 fn uninstall_entry_score(game: &Game, entry: &UninstallEntry) -> u8 {
     let launcher = normalized_name(&entry.display_name);
     if [
@@ -1772,6 +1853,7 @@ fn uninstall_entry_score(game: &Game, entry: &UninstallEntry) -> u8 {
     }
 }
 
+#[cfg(windows)]
 fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let (entry, (path, arguments)) = registry_uninstall_entries()
         .into_iter()
@@ -1807,6 +1889,7 @@ fn windows_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     })
 }
 
+#[cfg(windows)]
 fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -1842,6 +1925,7 @@ fn gog_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     None
 }
 
+#[cfg(windows)]
 fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let app_id = numeric_id("steam-", &game.id)?;
     let steam = steam_roots()
@@ -1860,6 +1944,7 @@ fn steam_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     })
 }
 
+#[cfg(windows)]
 fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     let manifests = epic_manifest_directory()?;
     let entries = fs::read_dir(manifests).ok()?;
@@ -1894,7 +1979,8 @@ fn epic_uninstall_plan(game: &Game) -> Option<UninstallPlan> {
     None
 }
 
-fn uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
+#[cfg(windows)]
+fn windows_uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
     gog_uninstall_plan(game)
         .or_else(|| steam_uninstall_plan(game))
         .or_else(|| epic_uninstall_plan(game))
@@ -1905,6 +1991,7 @@ fn uninstall_plan_for(game: &Game) -> Result<UninstallPlan, String> {
         })
 }
 
+#[cfg(windows)]
 fn steam_library_installed(app_id: &str) -> bool {
     let manifest = format!("appmanifest_{app_id}.acf");
     steam_roots().iter().any(|root| {
@@ -1917,7 +2004,8 @@ fn steam_library_installed(app_id: &str) -> bool {
     })
 }
 
-fn game_still_installed(game: &Game) -> bool {
+#[cfg(windows)]
+fn windows_game_still_installed(game: &Game) -> bool {
     if let Some(app_id) = steam_app_id(&game.exe) {
         return steam_library_installed(&app_id);
     }
@@ -1951,21 +2039,11 @@ fn remove_games_from_library(app: &AppHandle, ids: &[String]) -> Result<ShelfVie
 
 fn program_ready(exe: &str) -> bool {
     let exe = exe.trim();
-    if exe.is_empty() {
-        return false;
-    }
-    if is_steam_url(exe) {
-        return true;
-    }
-    let path = Path::new(exe);
-    path.is_file() && is_program_extension(path)
+    !exe.is_empty() && platform::is_ready_target(exe)
 }
 
 fn is_program_extension(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()),
-        Some(ext) if ext == "exe" || ext == "lnk"
-    )
+    platform::is_supported_target(&path.to_string_lossy())
 }
 
 fn validate_game(game: &Game) -> Result<(), String> {
@@ -1985,10 +2063,10 @@ fn validate_game(game: &Game) -> Result<(), String> {
     if !is_accent(&game.accent) {
         return Err("A shelf color needs to be a hex color like #E25B45.".into());
     }
-    if let Some(name) = &game.artwork {
-        if !valid_artwork_name(&game.id, name) {
-            return Err("That artwork does not belong to this game.".into());
-        }
+    if let Some(name) = &game.artwork
+        && !valid_artwork_name(&game.id, name)
+    {
+        return Err("That artwork does not belong to this game.".into());
     }
     let exe = game.exe.trim();
     if exe.is_empty() || is_steam_url(exe) {
@@ -1996,7 +2074,7 @@ fn validate_game(game: &Game) -> Result<(), String> {
     }
     let path = Path::new(exe);
     if !is_program_extension(path) {
-        return Err("Link an .exe or a shortcut.".into());
+        return Err("Link a program supported on this platform or use a safe Steam link.".into());
     }
     Ok(())
 }
@@ -2163,7 +2241,7 @@ fn prune_artwork(app: &AppHandle, games: &[Game]) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.ends_with(".jpg") && !keep.iter().any(|kept| *kept == name) {
+        if name.ends_with(".jpg") && !keep.contains(&name) {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -2311,6 +2389,7 @@ fn save_shelf(app: AppHandle, games: Vec<Game>) -> Result<ShelfView, String> {
     })
 }
 
+#[cfg(windows)]
 fn scan_all_installed(
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
@@ -2472,6 +2551,7 @@ fn discover_custom_games_in_roots(
     found
 }
 
+#[cfg(windows)]
 fn windows_drive_roots() -> Vec<PathBuf> {
     use windows::Win32::Storage::FileSystem::GetLogicalDrives;
 
@@ -2480,6 +2560,11 @@ fn windows_drive_roots() -> Vec<PathBuf> {
         .filter(|index| drives & (1 << index) != 0)
         .map(|index| PathBuf::from(format!("{}:\\", char::from(b'A' + index as u8))))
         .collect()
+}
+
+#[cfg(not(windows))]
+fn windows_drive_roots() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[tauri::command]
@@ -2532,8 +2617,7 @@ async fn scan_installed_games(app: AppHandle) -> Result<Vec<ScannedGame>, String
         ))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut found = Vec::new();
-        scan_all_installed(&existing_ids, &existing_links, &mut found);
+        let mut found = platform::scan_installed_games(&existing_ids, &existing_links);
         found.retain(|game| !is_manual_removal_suppressed(&manually_removed_game_ids, &game.id));
         found
     })
@@ -2585,6 +2669,34 @@ fn restore_ignored_program(app: AppHandle, id: String) -> Result<Vec<IgnoredProg
         write_json(&state_path, &state)?;
         Ok(state.ignored_programs)
     })
+}
+
+#[tauri::command]
+fn platform_info() -> PlatformInfo {
+    #[cfg(windows)]
+    {
+        PlatformInfo {
+            os: "windows",
+            target_types: vec!["exe", "lnk"],
+            keep_display_awake: true,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PlatformInfo {
+            os: "linux",
+            target_types: vec!["executable", "desktop"],
+            keep_display_awake: false,
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        PlatformInfo {
+            os: "macos",
+            target_types: vec!["app"],
+            keep_display_awake: false,
+        }
+    }
 }
 
 #[tauri::command]
@@ -2973,10 +3085,10 @@ async fn apply_artwork_inner(
             response.status()
         ));
     }
-    if let Some(length) = response.content_length() {
-        if length > MAX_ART_BYTES as u64 {
-            return Err("That artwork file is too large.".into());
-        }
+    if let Some(length) = response.content_length()
+        && length > MAX_ART_BYTES as u64
+    {
+        return Err("That artwork file is too large.".into());
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
@@ -3006,14 +3118,14 @@ async fn apply_artwork_inner(
         if !valid_game_id(&game.id) {
             return Err("That game's id is not valid for artwork storage.".into());
         }
-        if let Some(expected) = expected_revision {
-            if !automatic_artwork_allowed(
+        if let Some(expected) = expected_revision
+            && !automatic_artwork_allowed(
                 game.artwork.is_some(),
                 expected,
                 artwork_revision(&game_id, false)?,
-            ) {
-                return view_for(&app);
-            }
+            )
+        {
+            return view_for(&app);
         }
 
         let dir = artwork_dir(&app)?;
@@ -3094,10 +3206,10 @@ fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
             return Err("That game's id is not valid for artwork storage.".into());
         }
 
-        if let Some(name) = game.artwork.take() {
-            if valid_artwork_name(&game.id, &name) {
-                let _ = fs::remove_file(artwork_dir(&app)?.join(name));
-            }
+        if let Some(name) = game.artwork.take()
+            && valid_artwork_name(&game.id, &name)
+        {
+            let _ = fs::remove_file(artwork_dir(&app)?.join(name));
         }
         game.artwork_credit = None;
         write_json(
@@ -3128,11 +3240,11 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         return Err("Link a program first.".into());
     }
 
-    let tracked = start_program(exe)?;
+    let tracked = platform::start_program(exe)?;
     let _ = app.emit(
         "game-launched",
         GameLaunchEvent {
-            tracked: tracked.is_some(),
+            tracked: tracked.is_tracked(),
         },
     );
     let _ = with_shelf(|| remember(&app, &id));
@@ -3146,17 +3258,12 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         let _ = window.minimize();
     }
 
-    let Some(tracked) = tracked else {
+    if matches!(tracked, platform::LaunchTracking::Detached) {
         return Ok(());
-    };
+    }
 
     thread::spawn(move || {
-        match tracked {
-            Tracked::Child(mut child) => {
-                let _ = child.wait();
-            }
-            Tracked::Handle(raw) => wait_for_process(raw),
-        }
+        let _ = platform::wait_for_exit(tracked);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
@@ -3181,7 +3288,7 @@ fn uninstall_plan(app: AppHandle, game_id: String) -> Result<UninstallPlan, Stri
             .iter()
             .find(|game| game.id == game_id)
             .ok_or_else(|| "That game is not on the shelf.".to_string())?;
-        uninstall_plan_for(game)
+        platform::uninstall_plan_for(game)
     })
 }
 
@@ -3252,15 +3359,11 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
             .find(|game| game.id == game_id)
             .cloned()
             .ok_or_else(|| "That game is not on the shelf.".to_string())?;
-        let dlc_children: Vec<String> = gog_dlc_parents()
-            .into_iter()
-            .filter_map(|(child, parent)| (parent == game_id).then_some(child))
-            .collect();
-        Ok((uninstall_plan_for(&game)?, game, dlc_children))
+        let dlc_children = platform::gog_dlc_children(&game_id);
+        Ok((platform::uninstall_plan_for(&game)?, game, dlc_children))
     })?;
 
     let track = plan.source != "Steam";
-    let parameters = command_line(&plan.arguments);
     let pending_epic = if plan.source == "Epic Games" {
         Some(EpicPendingUninstall {
             game_id: game_id.clone(),
@@ -3279,8 +3382,8 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
         Some(pending) => Some(persist_epic_pending_uninstall(&app, pending)?),
         None => None,
     };
-    let tracked = match shell_run(PathBuf::from(&plan.command), Some(&parameters), None, track) {
-        Ok(tracked) => tracked.map(Tracked::Handle),
+    let tracked = match platform::start_uninstaller(&plan, track) {
+        Ok(tracked) => tracked,
         Err(error) => {
             if let Some(previous) = previous_pending_epic {
                 let _ = restore_epic_pending_uninstall(&app, &game_id, previous);
@@ -3293,26 +3396,21 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
     let is_epic_uninstall = pending_epic.is_some();
     let completed = tauri::async_runtime::spawn_blocking(move || {
         if let Some(tracked) = tracked {
-            let success = match tracked {
-                Tracked::Child(mut child) => {
-                    child.wait().map(|status| status.success()).unwrap_or(false)
-                }
-                Tracked::Handle(raw) => wait_for_process_code(raw) == 0,
-            };
+            let success = platform::wait_for_exit(tracked) == Some(0);
             if !success {
                 return false;
             }
         } else {
             // Steam uninstall is confirmed in Steam UI; poll briefly for removal.
             for _ in 0..60 {
-                if !game_still_installed(&game_for_check) {
+                if !platform::game_still_installed(&game_for_check) {
                     return true;
                 }
                 thread::sleep(Duration::from_secs(2));
             }
-            return !game_still_installed(&game_for_check);
+            return !platform::game_still_installed(&game_for_check);
         }
-        is_epic_uninstall || !game_still_installed(&game_for_check)
+        is_epic_uninstall || !platform::game_still_installed(&game_for_check)
     })
     .await
     .map_err(|_| "The uninstaller could not be monitored.".to_string())?;
@@ -3361,119 +3459,6 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
     })
 }
 
-enum Tracked {
-    Child(std::process::Child),
-    Handle(isize),
-}
-
-fn start_program(exe: &str) -> Result<Option<Tracked>, String> {
-    if is_steam_url(exe) {
-        shell_open(exe, None, false)?;
-        return Ok(None);
-    }
-
-    let path = PathBuf::from(exe);
-    if !path.is_file() {
-        return Err("That program is not on this PC.".into());
-    }
-
-    let extension = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
-    match extension.as_str() {
-        "exe" => {
-            let mut command = Command::new(&path);
-            if let Some(directory) = path.parent() {
-                command.current_dir(directory);
-            }
-            let child = command
-                .spawn()
-                .map_err(|error| format!("Couldn't start it. {error}"))?;
-            Ok(Some(Tracked::Child(child)))
-        }
-        "lnk" => {
-            let handle = shell_open(path.as_os_str(), None, true)?;
-            Ok(handle.map(Tracked::Handle))
-        }
-        _ => Err("Link an .exe or a shortcut.".into()),
-    }
-}
-
-fn shell_open(
-    file: impl AsRef<std::ffi::OsStr>,
-    directory: Option<&Path>,
-    track: bool,
-) -> Result<Option<isize>, String> {
-    shell_run(file, None, directory, track)
-}
-
-fn shell_run(
-    file: impl AsRef<std::ffi::OsStr>,
-    parameters: Option<&str>,
-    directory: Option<&Path>,
-    track: bool,
-) -> Result<Option<isize>, String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::PCWSTR;
-
-    let wide = |value: &std::ffi::OsStr| value.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let file = wide(file.as_ref());
-    let parameters = parameters.map(|value| wide(std::ffi::OsStr::new(value)));
-    let directory = directory.map(|path| wide(path.as_os_str()));
-    let verb = wide(std::ffi::OsStr::new("open"));
-
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: if track { SEE_MASK_NOCLOSEPROCESS } else { 0 },
-        lpVerb: PCWSTR(verb.as_ptr()),
-        lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: parameters
-            .as_ref()
-            .map(|value| PCWSTR(value.as_ptr()))
-            .unwrap_or(PCWSTR::null()),
-        lpDirectory: directory
-            .as_ref()
-            .map(|value| PCWSTR(value.as_ptr()))
-            .unwrap_or(PCWSTR::null()),
-        nShow: SW_SHOWNORMAL.0 as i32,
-        ..Default::default()
-    };
-
-    unsafe {
-        ShellExecuteExW(&mut info).map_err(|error| format!("Couldn't start it. {error}"))?;
-    }
-
-    if !track {
-        return Ok(None);
-    }
-
-    let raw = info.hProcess.0 as isize;
-    if raw == 0 { Ok(None) } else { Ok(Some(raw)) }
-}
-
-fn wait_for_process(raw: isize) {
-    let _ = wait_for_process_code(raw);
-}
-
-fn wait_for_process_code(raw: isize) -> u32 {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
-
-    unsafe {
-        let handle = HANDLE(raw as *mut core::ffi::c_void);
-        let _ = WaitForSingleObject(handle, INFINITE);
-        let mut code = 0;
-        let _ = GetExitCodeProcess(handle, &mut code);
-        let _ = CloseHandle(handle);
-        code
-    }
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -3493,7 +3478,7 @@ pub fn run() {
             WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
                 let app = window.app_handle();
                 if let Some(webview_window) = app.get_webview_window(window.label()) {
-                    sync_display_execution_state_from_app(&app, &webview_window);
+                    sync_display_execution_state_from_app(app, &webview_window);
                 }
             }
             WindowEvent::Destroyed => set_display_execution_state(false),
@@ -3507,6 +3492,7 @@ pub fn run() {
             ignore_custom_games,
             list_ignored_programs,
             restore_ignored_program,
+            platform_info,
             remember_game,
             launch_game,
             controller_system_details,
@@ -3950,6 +3936,24 @@ mod tests {
         assert!(!is_steam_url("https://example.com"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_platform_accepts_existing_target_types_only() {
+        assert!(super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.exe"
+        ));
+        assert!(super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.lnk"
+        ));
+        assert!(super::platform::is_supported_target(
+            "steam://rungameid/400"
+        ));
+        assert!(!super::platform::is_supported_target("https://example.com"));
+        assert!(!super::platform::is_supported_target(
+            r"C:\Games\Ridge\Ridge.bat"
+        ));
+    }
+
     #[test]
     fn steam_app_ids_are_read_from_launch_links() {
         assert_eq!(
@@ -3974,7 +3978,7 @@ mod tests {
             r#""C:\Games\Orbit\unins000.exe" /VERYSILENT /DIR="C:\Games\Orbit""#,
         )
         .unwrap();
-        assert_eq!(path.file_name().unwrap(), "unins000.exe");
+        assert_eq!(path.to_string_lossy(), "C:\\Games\\Orbit\\unins000.exe");
         assert_eq!(arguments, vec!["/VERYSILENT", "/DIR=C:\\Games\\Orbit"]);
         assert_eq!(
             command_line(&["steam://uninstall/620".to_string()]),
@@ -4002,6 +4006,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn gog_normal_uninstall_command_stays_interactive() {
         let game = game("C:\\Games\\Orbit\\Orbit.exe");
@@ -4019,6 +4024,7 @@ mod tests {
         assert_eq!(plan.arguments, vec!["--remove"]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn gog_explicit_quiet_command_is_preferred_without_rewriting_arguments() {
         let game = game("C:\\Games\\Orbit\\Orbit.exe");
@@ -4037,6 +4043,7 @@ mod tests {
         assert_eq!(plan.arguments, vec!["--quiet"]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn gog_inno_uninstaller_gets_only_supported_silent_arguments_once() {
         let game = game("C:\\Games\\Orbit\\Orbit.exe");
@@ -4062,6 +4069,7 @@ mod tests {
         }));
     }
 
+    #[cfg(windows)]
     #[test]
     fn gog_inno_uninstaller_name_is_case_insensitive() {
         let game = game("C:\\Games\\Orbit\\Orbit.exe");
@@ -4087,6 +4095,7 @@ mod tests {
         assert_eq!(numeric_id("gog-", "gog-abc"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn uninstall_entries_must_match_the_game() {
         let mut linked = game("C:\\Games\\Orbit\\Orbit.exe");
@@ -4240,7 +4249,7 @@ mod tests {
             &existing_links,
             "epic-orbit".into(),
             "Orbit".into(),
-            "c:/games/orbit/orbit.exe".into(),
+            "C:\\Games\\Orbit\\Orbit.exe".into(),
         );
         scan_candidate(
             &mut found,
@@ -4337,6 +4346,7 @@ mod tests {
         fs::remove_dir_all(drive).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn epic_manifest_fields_are_read() {
         let payload = r#"{
@@ -4352,6 +4362,7 @@ mod tests {
         assert_eq!(manifest.is_application, Some(true));
     }
 
+    #[cfg(windows)]
     #[test]
     fn epic_v2_installations_keeps_latest_record_per_id() {
         let text = concat!(
@@ -4365,6 +4376,7 @@ mod tests {
         assert_eq!(found[0].launch_executable.as_deref(), Some("new.exe"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn epic_v2_installations_skips_dlc_and_missing_exe() {
         let text = concat!(
@@ -4376,6 +4388,7 @@ mod tests {
         assert!(epic_v2_installations(text).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn epic_v2_titles_match_namespace_and_item_id() {
         let text = r#"{"items":[{"appId":{"namespaceId":"ns","itemId":"a"},"title":"Real Title"},{"appId":{"namespaceId":"other","itemId":"a"},"title":"Wrong Title"}]}"#;
@@ -4387,6 +4400,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn title_from_executable_falls_back() {
         assert_eq!(
@@ -4436,8 +4450,18 @@ mod tests {
     fn library_rejects_bad_colors_and_scripts() {
         assert!(validate_game(&game("")).is_ok());
         assert!(validate_game(&game("steam://rungameid/400")).is_ok());
+        #[cfg(windows)]
         assert!(validate_game(&game("C:\\Games\\Ridge\\Ridge.exe")).is_ok());
+        #[cfg(target_os = "linux")]
+        assert!(validate_game(&game("/home/player/Games/runner")).is_ok());
+        #[cfg(target_os = "macos")]
+        assert!(validate_game(&game("/Applications/Ridge.app")).is_ok());
+        #[cfg(windows)]
         assert!(validate_game(&game("C:\\Games\\Ridge\\run.bat")).is_err());
+        #[cfg(target_os = "linux")]
+        assert!(validate_game(&game("/home/player/Games/game.exe")).is_err());
+        #[cfg(target_os = "macos")]
+        assert!(validate_game(&game("/Applications/Ridge.exe")).is_err());
         let mut broken = game("");
         broken.accent = "red".into();
         assert!(validate_game(&broken).is_err());

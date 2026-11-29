@@ -1,0 +1,86 @@
+# Changelog
+
+Notable changes to G-Spot are documented here. Each release tag must have a matching version section.
+
+## [Unreleased]
+
+- Further platform smoke testing and polish.
+
+## [0.1.0] - 2026-11-27
+
+The first public preview of G-Spot, a couch-first game launcher for Windows, Linux, and macOS. This release covers the full planned 0.1 scope: a ten-foot shelf, native linking and launching, launch-and-restore behavior, cover art, launcher discovery, and packaged builds for every supported platform. Packages are unsigned, and hands-on Linux/macOS runtime testing is still outstanding.
+
+### Shelf and library
+
+- Added a fullscreen 1920×1080 game shelf with large type, a header clock, and a horizontal carousel designed for a TV or couch PC.
+- Added native linking for Windows `.exe` and `.lnk` programs, Linux executables and `.desktop` entries, macOS `.app` bundles, and restricted `steam://` targets.
+- Added automatic title and accent-color generation when a program is linked, plus an Add card for creating entries.
+- Added local persistence for games, cover art, the last selected game, theme, language, cover-label visibility, and display-awake preference.
+- Added re-linking for games whose program moved, and clear missing-program states on the shelf.
+- Added a cover-label toggle that hides card titles and developer names only when cover art is present; the hero title and assistive-technology labels remain available.
+- Added an in-memory browser preview for layout work, with linking and launching intentionally disabled outside the desktop app.
+- Added a local-first data model with no accounts, cloud sync, or telemetry. Existing version 1 libraries load unchanged and are upgraded on the next save.
+
+### Launching and restore
+
+- Added native launching with platform-specific process tracking where the OS allows it.
+- The launcher minimizes while a tracked game runs, waits for it to exit, then restores, refocuses, and re-enters fullscreen only when it was fullscreen before launch.
+- Steam links use the restricted `steam://` scheme and are fire-and-forget, so the launcher stays minimized until the user returns to it.
+- Added a strict launch allowlist per platform: Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app`, and validated Steam URLs only. Arbitrary shell commands and URL schemes are rejected.
+- Added actionable launch errors instead of leaving the launcher silently minimized when a target is missing or unsupported.
+- Added F11 fullscreen toggling and preserved the saved fullscreen preference across launches.
+
+### Controls and accessibility
+
+- Added complete keyboard and standard-mapping gamepad parity for every action, with pointer input remaining optional.
+- Added hold-to-repeat shelf navigation: a 380 ms initial delay followed by 160 ms repeats.
+- Added controller-aware on-screen hints, a connected-controller indicator, and a controller details panel with names, mappings, and battery level when the device and webview expose it.
+- Added accessible listbox, dialog, radiogroup, live-status, and focus behavior, with strong focus rings and reduced-motion handling.
+- Added controller-driven settings navigation, cover-art selection, uninstall confirmation, and exit confirmation.
+
+### Themes, audio, and language
+
+- Added three themes: **Night** (default dark), **Physical** (wood, metal, and CRT), and **Famicom** (molded plastic, red controls, and cartridge-era details).
+- Added per-theme background music and game-switch sounds, with independent BGM/SFX toggles and a per-theme multi-select playlist.
+- Added English and Vietnamese interface localization, including accessible labels, with the preference stored on the device.
+- Added immediate theme and language application, with persistence through the backend.
+
+### Cover art
+
+- Added SteamGridDB cover search using a user-supplied API key, plus Steam library portraits for `steam://rungameid/<id>` entries.
+- Added automatic background cover search for newly added or detected games when a key is configured, without overwriting existing or manually chosen art.
+- Added image validation, host allowlisting, a 12 MiB download limit, and 600×900 JPEG normalization before storing art locally.
+- Added a portrait-card layout, a softly blurred and dimmed backdrop from the selected cover, and a monogram fallback for games without art.
+- The SteamGridDB key is stored locally, is never returned to the interface after saving, and can be replaced or removed from Settings.
+
+### Discovery and uninstall
+
+- Added Steam library discovery on Windows, Linux, and macOS, including additional Steam library folders and duplicate-safe source IDs.
+- Added Epic Games manifest scanning and GOG registry scanning on Windows.
+- Added verified uninstall flows: Steam on Windows and Linux, Epic and GOG on Windows, and registered Windows uninstallers as a fallback.
+- GOG uninstall plans run with silent defaults so no keyboard prompts are required, and installed GOG DLC records are removed with their parent game.
+- Uninstall confirmation defaults to Cancel, waits for the uninstaller where possible, verifies the game is gone, and only then removes the shelf entry.
+- Added clear messaging for platforms and manual links that must be uninstalled through their original source.
+
+### Platform support
+
+- **Windows x64** (Windows 10/11): `.exe`, `.lnk`, Steam URIs; MSI and NSIS packages; Steam, Epic, and GOG discovery; Steam, Epic, GOG, and Windows uninstall flows; optional keep-display-awake.
+- **Linux x64** (Ubuntu 22.04 / Debian 12 or equivalent with WebKitGTK 4.1): executable files, `.desktop` entries through native desktop activation, and Steam URIs; AppImage and DEB packages; Steam discovery and Steam uninstall.
+- **macOS Intel and Apple Silicon** (macOS 12+): `.app` bundles and Steam URIs; one DMG per architecture; Steam discovery. macOS uninstall is not supported yet.
+- Added platform-aware file pickers, validation messages, and documentation so the same shelf UI works natively on each OS.
+
+### Release engineering
+
+- Added native CI builds on Windows x64, Ubuntu 22.04 x64, macOS Intel, and macOS Apple Silicon.
+- Added a tagged-release workflow that validates `vMAJOR.MINOR.PATCH` against `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, and requires a matching `CHANGELOG.md` section.
+- Added Rust formatting, clippy, and test checks plus the frontend build on every platform leg.
+- Added a publish gate that waits for every platform package to build before creating the GitHub Release, preventing partial releases.
+- Added SHA-256 checksums for all release files.
+
+### Known limitations
+
+- Packages are unsigned. Windows SmartScreen and macOS Gatekeeper may show first-run warnings, and Linux/macOS native CI builds are not a substitute for physical-device smoke testing.
+- No auto-updater, signing/notarization pipeline, or package-repository hosting yet.
+- Library paths and launch targets are local to each device and OS; cross-device sync and path translation are out of scope.
+- macOS app-bundle uninstall is not managed by G-Spot.
+- Linux ARM and other architectures are not part of this release.

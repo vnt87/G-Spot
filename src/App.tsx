@@ -48,6 +48,7 @@ import {
   artworkImage,
   clearArtwork,
   draftFromPath,
+  getPlatformInfo,
   isDesktop,
   launchGame,
   loadShelf,
@@ -210,6 +211,7 @@ export default function App() {
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
+  const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("display");
   const settingsTabRef = useRef<SettingsTab>("display");
@@ -273,6 +275,7 @@ export default function App() {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
+  const keepDisplayAwakeSupportedRef = useRef(keepDisplayAwakeSupported);
   const pickerRef = useRef<Picker | null>(picker);
   const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
   const [ignoredOpen, setIgnoredOpen] = useState(false);
@@ -292,6 +295,7 @@ export default function App() {
   controllerSchemeRef.current = controllerScheme;
   audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
+  keepDisplayAwakeSupportedRef.current = keepDisplayAwakeSupported;
   pickerRef.current = picker;
   customGameCandidatesRef.current = customGameCandidates;
   uninstallPlanRef.current = uninstallPlan;
@@ -733,6 +737,20 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    getPlatformInfo()
+      .then((info) => {
+        if (!cancelled) setKeepDisplayAwakeSupported(info.keepDisplayAwake);
+      })
+      .catch(() => {
+        if (!cancelled) setKeepDisplayAwakeSupported(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     loadShelf()
       .then((shelf) => {
         if (cancelled) return;
@@ -1119,7 +1137,9 @@ export default function App() {
   }, [selectSettingsTab]);
 
   const moveSettingsFocus = useCallback((delta: number) => {
-    focusSettingsRow(moveSettingsRow(settingsTabRef.current, rowRef.current, delta));
+    focusSettingsRow(
+      moveSettingsRow(settingsTabRef.current, rowRef.current, delta, keepDisplayAwakeSupportedRef.current),
+    );
   }, [focusSettingsRow]);
 
   const moveSettingsControl = useCallback((delta: number) => {
@@ -2030,6 +2050,7 @@ export default function App() {
             hideCoverLabels={hideCoverLabels}
             keepDisplayAwake={keepDisplayAwake}
             alwaysAnimate={alwaysAnimate}
+            keepDisplayAwakeSupported={keepDisplayAwakeSupported}
             audioPreferences={audioPreferences}
             row={settingsRow}
             tab={settingsTab}

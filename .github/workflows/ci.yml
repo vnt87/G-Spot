@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            runner: windows-2022
+            target: windows-x86_64
+            bundles: msi,nsis
+          - name: Linux x64 (Ubuntu 22.04)
+            runner: ubuntu-22.04
+            target: linux-x86_64
+            bundles: appimage,deb
+          - name: macOS Intel
+            runner: macos-15-intel
+            target: macos-x86_64
+            arch: x86_64
+            bundles: dmg
+          - name: macOS Apple Silicon
+            runner: macos-15
+            target: macos-aarch64
+            arch: arm64
+            bundles: dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            libfuse2 \
+            libgtk-3-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            patchelf \
+            wget
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - run: npm ci
+
+      - name: Test release scripts
+        run: node --test scripts/*.test.mjs
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Run Rust lint checks
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build desktop bundles
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+
+      - name: Verify macOS binary architecture
+        if: runner.os == 'macOS'
+        run: |
+          lipo -info src-tauri/target/release/g-spot
+          lipo src-tauri/target/release/g-spot -verify_arch ${{ matrix.arch }}

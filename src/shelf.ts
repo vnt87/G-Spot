@@ -9,6 +9,7 @@ import type {
   GameDraft,
   ControllerScheme,
   Language,
+  PlatformInfo,
   Shelf,
   ThemeName,
   UninstallOutcome,
@@ -61,7 +62,7 @@ export async function readControllerSystemDetails(): Promise<NativeControllerDet
 
 export function titleFromPath(path: string): string {
   const base = path.split(/[/\\]/).pop() ?? "Game";
-  const stem = base.replace(/\.(exe|lnk)$/i, "").replace(/[._]+/g, " ").trim();
+  const stem = base.replace(/\.(exe|lnk|app)$/i, "").replace(/[._]+/g, " ").trim();
   if (!stem) return "Game";
   return stem.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
@@ -246,12 +247,26 @@ export async function removeGame(id: string): Promise<Shelf> {
 }
 
 export async function pickProgram(): Promise<string | null> {
+  const platform = await getPlatformInfo();
+  const filters =
+    platform.os === "windows"
+      ? [{ name: "Programs", extensions: ["exe", "lnk"] }]
+      : platform.os === "macos"
+        ? [{ name: "Applications", extensions: ["app"] }]
+        : undefined;
   const selected = await open({
-    title: "Link a program",
+    title: "Pick an app or program",
     multiple: false,
-    filters: [{ name: "Programs", extensions: ["exe", "lnk"] }],
+    ...(filters ? { filters } : {}),
   });
   return typeof selected === "string" ? selected : null;
+}
+
+export async function getPlatformInfo(): Promise<PlatformInfo> {
+  if (!isDesktop()) {
+    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false };
+  }
+  return invoke<PlatformInfo>("platform_info");
 }
 
 export async function artworkImage(id: string): Promise<string | null> {

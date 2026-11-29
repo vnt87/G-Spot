@@ -13,6 +13,7 @@ type SettingsProps = {
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
   alwaysAnimate: boolean;
+  keepDisplayAwakeSupported: boolean;
   audioPreferences: AudioPreferences;
   row: number;
   tab: SettingsTab;
@@ -48,6 +49,7 @@ export default function Settings({
   hideCoverLabels,
   keepDisplayAwake,
   alwaysAnimate,
+  keepDisplayAwakeSupported,
   audioPreferences,
   row,
   tab,
@@ -577,7 +579,7 @@ export default function Settings({
           </div>
         </section>
 
-        <section
+        {keepDisplayAwakeSupported && <section
           className={row === 10 ? "setting is-focused" : "setting"}
           aria-labelledby="display-awake-title"
           aria-describedby="display-awake-description"
@@ -611,7 +613,7 @@ export default function Settings({
               <span>{keepDisplayAwake ? t("audioOn") : t("audioOff")}</span>
             </button>
           </div>
-        </section>
+        </section>}
 
         <section
           className={row === 12 ? "setting is-focused" : "setting"}

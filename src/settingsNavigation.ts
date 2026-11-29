@@ -1,3 +1,5 @@
+const KEEP_DISPLAY_AWAKE_ROW = 10;
+
 export const SETTINGS_TABS = [
   { id: "display", rows: [0, 4, 9, 10] },
   { id: "audio", rows: [5, 6, 7] },
@@ -13,8 +15,14 @@ export function moveSettingsTab(tab: SettingsTab, delta: number): SettingsTab {
   return SETTINGS_TABS[(index + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length].id;
 }
 
-export function moveSettingsRow(tab: SettingsTab, row: number, delta: number): number {
-  const rows: readonly number[] = SETTINGS_TABS.find((item) => item.id === tab)!.rows;
+export function moveSettingsRow(
+  tab: SettingsTab,
+  row: number,
+  delta: number,
+  keepDisplayAwakeSupported = true,
+): number {
+  const rows: readonly number[] = SETTINGS_TABS.find((item) => item.id === tab)!
+    .rows.filter((item) => item !== KEEP_DISPLAY_AWAKE_ROW || keepDisplayAwakeSupported);
   const index = Math.max(0, rows.indexOf(row));
   return rows[Math.max(0, Math.min(rows.length - 1, index + delta))];
 }

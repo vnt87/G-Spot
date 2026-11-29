@@ -16,6 +16,11 @@ export type GameSource = "steam" | "epic" | "gog" | "custom";
 export type ThemeName = "night" | "skeu" | "famicom";
 export type Language = "en" | "vi";
 export type ControllerScheme = "playstation" | "xbox" | "nintendo";
+export type PlatformInfo = {
+  os: "windows" | "linux" | "macos";
+  targetTypes: string[];
+  keepDisplayAwake: boolean;
+};
 
 export type Shelf = {
   games: Game[];
