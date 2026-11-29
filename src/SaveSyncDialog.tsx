@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { translate, localizedError } from "./i18n";
+import { isFileBrowserOpen } from "./browserLogic";
 import {
   enableSaveSyncGame,
   formatBytes,
@@ -237,6 +238,8 @@ export default function SaveSyncDialog({
   useEffect(() => {
     // Own the keyboard while the dialog is open so the shelf stays still.
     const onKey = (event: KeyboardEvent) => {
+      // The in-app file browser opens over this dialog and owns the keys while it is up.
+      if (isFileBrowserOpen()) return;
       const input: SaveSyncInput | null =
         event.key === "Escape" || event.key === "Backspace"
           ? "back"

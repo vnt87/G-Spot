@@ -592,6 +592,11 @@ static EN: &[(&str, &str)] = &[
         "gitStatusCounts",
         "Branch {branch}: {ahead} to push, {behind} to pull.",
     ),
+    ("gitStatusSyncOff", "Turn on Save sync first."),
+    (
+        "saveSyncTurnOnFirst",
+        "Turn on Save sync to use the dimmed options.",
+    ),
     ("saveSyncSavedToast", "Save sync settings saved."),
     ("saveSyncDialogTitle", "Save sync"),
     (
@@ -1189,6 +1194,11 @@ static VI: &[(&str, &str)] = &[
         "gitStatusCounts",
         "Nhánh {branch}: {ahead} cần đẩy, {behind} cần kéo.",
     ),
+    ("gitStatusSyncOff", "Hãy bật đồng bộ save trước."),
+    (
+        "saveSyncTurnOnFirst",
+        "Bật đồng bộ save để dùng các tùy chọn bị mờ.",
+    ),
     ("saveSyncSavedToast", "Đã lưu cài đặt đồng bộ save."),
     ("saveSyncDialogTitle", "Đồng bộ save"),
     (
@@ -1449,7 +1459,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 327);
+        assert_eq!(en.len(), 329);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

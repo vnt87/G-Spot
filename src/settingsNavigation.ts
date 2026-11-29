@@ -16,12 +16,20 @@ export function moveSettingsTab(tab: SettingsTab, delta: number): SettingsTab {
   return SETTINGS_TABS[(index + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length].id;
 }
 
+/** Save sync rows that only do something while Save sync is on. */
+export const DEPENDENT_SAVE_SYNC_ROWS: readonly number[] = [16, 17, 18, 19];
+
+/**
+ * Moves to the neighbouring row. Rows in `skipRows` (dimmed ones) are stepped
+ * over, so a gamepad never stops on a control that does nothing.
+ */
 export function moveSettingsRow(
   tab: SettingsTab,
   row: number,
   delta: number,
   keepDisplayAwakeSupported = true,
   homeButtonAvailable = true,
+  skipRows: readonly number[] = [],
 ): number {
   const rows: readonly number[] = SETTINGS_TABS.find((item) => item.id === tab)!
     .rows.filter(
@@ -29,6 +37,13 @@ export function moveSettingsRow(
         (item !== KEEP_DISPLAY_AWAKE_ROW || keepDisplayAwakeSupported) &&
         (item !== HOME_BUTTON_ROW || homeButtonAvailable),
     );
-  const index = Math.max(0, rows.indexOf(row));
-  return rows[Math.max(0, Math.min(rows.length - 1, index + delta))];
+  let index = Math.max(0, rows.indexOf(row));
+  const direction = Math.sign(delta);
+  for (let remaining = Math.abs(delta); remaining > 0; remaining -= 1) {
+    let next = index + direction;
+    while (next >= 0 && next < rows.length && skipRows.includes(rows[next])) next += direction;
+    if (next < 0 || next >= rows.length) break;
+    index = next;
+  }
+  return rows[index];
 }

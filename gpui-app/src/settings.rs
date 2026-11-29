@@ -61,6 +61,31 @@ pub fn move_row(tab: Tab, row: usize, delta: isize, home_shown: bool) -> usize {
     rows[(i + delta).clamp(0, rows.len() as isize - 1) as usize]
 }
 
+/// Like [`move_row`], but steps over the rows in `skip` (dimmed ones), so the
+/// gamepad never stops on a control that does nothing.
+pub fn move_row_skipping(
+    tab: Tab,
+    row: usize,
+    delta: isize,
+    home_shown: bool,
+    skip: &[usize],
+) -> usize {
+    let rows = rows_of(tab, home_shown);
+    let mut index = rows.iter().position(|r| *r == row).unwrap_or(0) as isize;
+    let step = delta.signum();
+    for _ in 0..delta.abs() {
+        let mut next = index + step;
+        while next >= 0 && (next as usize) < rows.len() && skip.contains(&rows[next as usize]) {
+            next += step;
+        }
+        if next < 0 || next as usize >= rows.len() {
+            break;
+        }
+        index = next;
+    }
+    rows[index as usize]
+}
+
 pub struct Settings {
     pub tab: Tab,
     pub row: usize,
@@ -164,8 +189,13 @@ impl Shelf {
             Cmd::Mute => self.toggle_bgm(cx),
             Cmd::Up | Cmd::Down => {
                 let delta = if cmd == Cmd::Up { -1 } else { 1 };
-                self.settings.row =
-                    move_row(self.settings.tab, row, delta, self.settings.home_shown);
+                self.settings.row = move_row_skipping(
+                    self.settings.tab,
+                    row,
+                    delta,
+                    self.settings.home_shown,
+                    self.sync_skipped_rows(),
+                );
                 self.settings.key_control = 0;
                 self.settings.track_control = 0;
                 self.settings.git_control = 0;
@@ -556,8 +586,15 @@ impl Shelf {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.settings.row == row;
+        let dimmed = self.sync_dimmed(row);
+        let description = if dimmed {
+            format!("{description} {}", self.t("saveSyncTurnOnFirst"))
+        } else {
+            description
+        };
         div()
             .id(("setting", row))
+            .opacity(if dimmed { 0.45 } else { 1.0 })
             .flex()
             .items_center()
             .justify_between()
@@ -1219,6 +1256,8 @@ impl Shelf {
                 }
                 let line = if self.sync.git_busy {
                     self.t("gitRunning")
+                } else if !self.sync.config.enabled {
+                    self.t("gitStatusSyncOff")
                 } else {
                     savesync::git_status_line(
                         self.lang,
@@ -1381,6 +1420,11 @@ mod tests {
         assert_eq!(move_row(Tab::SaveSync, 18, 1, false), 19);
         assert_eq!(move_row(Tab::SaveSync, 19, 1, false), 19);
         assert_eq!(move_row(Tab::SaveSync, 13, -1, false), 13);
+        let off = &savesync::DEPENDENT_ROWS;
+        assert_eq!(move_row_skipping(Tab::SaveSync, 13, 1, false, off), 14);
+        assert_eq!(move_row_skipping(Tab::SaveSync, 15, 1, false, off), 15);
+        assert_eq!(move_row_skipping(Tab::SaveSync, 17, -1, false, off), 15);
+        assert_eq!(move_row_skipping(Tab::SaveSync, 15, 1, false, &[]), 16);
     }
 
     #[test]

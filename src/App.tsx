@@ -4,6 +4,8 @@ import Settings from "./Settings";
 import CustomGamesReview from "./CustomGamesReview";
 import IgnoredProgramsDialog from "./IgnoredProgramsDialog";
 import SaveSyncDialog, { describeOutcome, type SaveSyncInput } from "./SaveSyncDialog";
+import FileBrowser from "./FileBrowser";
+import { registerFileBrowser, type FileBrowserInput, type FileBrowserRequest } from "./browserLogic";
 import {
   activateSaveSyncRow,
   SAVE_SYNC_ROW_IDS,
@@ -18,7 +20,7 @@ import {
   type SaveSyncStatus,
   type SyncOutcome,
 } from "./saveSync";
-import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
+import { DEPENDENT_SAVE_SYNC_ROWS, SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
   playSwitchSfx,
   readAudioPreferences,
@@ -246,6 +248,39 @@ export default function App() {
   const saveSyncInputRef = useRef<((input: SaveSyncInput) => void) | null>(null);
   const saveSyncRef = useRef<SaveSyncStatus | null>(null);
   saveSyncRef.current = saveSync;
+  const [fileBrowser, setFileBrowser] = useState<{
+    request: FileBrowserRequest;
+    resolve: (path: string | null) => void;
+  } | null>(null);
+  const fileBrowserRef = useRef(fileBrowser);
+  fileBrowserRef.current = fileBrowser;
+  const fileBrowserOpenRef = useRef(false);
+  const fileBrowserInputRef = useRef<((input: FileBrowserInput) => void) | null>(null);
+  fileBrowserOpenRef.current = fileBrowser !== null;
+
+  useEffect(() => {
+    // Every path request in the app goes through the in-app browser, which a gamepad can drive.
+    if (!isDesktop()) return;
+    registerFileBrowser(
+      (request) =>
+        new Promise<string | null>((resolve) => {
+          if (fileBrowserOpenRef.current) {
+            resolve(null);
+            return;
+          }
+          fileBrowserOpenRef.current = true;
+          setFileBrowser({ request, resolve });
+        }),
+    );
+    return () => registerFileBrowser(null);
+  }, []);
+
+  const finishFileBrowser = useCallback((path: string | null) => {
+    const current = fileBrowserRef.current;
+    fileBrowserOpenRef.current = false;
+    setFileBrowser(null);
+    current?.resolve(path);
+  }, []);
   saveSyncOpenRef.current = saveSyncDialog !== null;
   const [art, setArt] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
@@ -1361,6 +1396,7 @@ export default function App() {
         delta,
         keepDisplayAwakeSupportedRef.current,
         homeButtonAvailableRef.current,
+        saveSyncRef.current?.enabled ? [] : DEPENDENT_SAVE_SYNC_ROWS,
       ),
     );
   }, [focusSettingsRow]);
@@ -1987,7 +2023,20 @@ export default function App() {
         }
         if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
         else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
-        if (saveSyncOpenRef.current) {
+        if (fileBrowserOpenRef.current) {
+          const send = fileBrowserInputRef.current;
+          if (send) {
+            press(up && !down, "fb-up", now, () => send("up"));
+            press(down && !up, "fb-down", now, () => send("down"));
+            if (buttonA && !previousA) send("open");
+            if (buttonB && !previousB) send("parent");
+            if (buttonY && !previousY) send("choose");
+            if (buttonX && !previousX) send("places");
+            if (leftBumper && !previousLeftBumper) send("pageUp");
+            if (rightBumper && !previousRightBumper) send("pageDown");
+            if (start && !previousStart) send("cancel");
+          }
+        } else if (saveSyncOpenRef.current) {
           held.clear();
           const send = saveSyncInputRef.current;
           if (send) {
@@ -2791,6 +2840,17 @@ export default function App() {
           inputRef={saveSyncInputRef}
           onClose={closeSaveSync}
           onStatus={setSaveSync}
+        />
+      )}
+
+      {fileBrowser && (
+        <FileBrowser
+          language={language}
+          controllerConnected={controllerConnected}
+          controllerScheme={controllerScheme}
+          request={fileBrowser.request}
+          inputRef={fileBrowserInputRef}
+          onDone={finishFileBrowser}
         />
       )}
 

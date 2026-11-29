@@ -40,6 +40,8 @@ pub const ROW_CAP: usize = 16;
 pub const ROW_MANIFEST: usize = 17;
 pub const ROW_ENABLE_ALL: usize = 18;
 pub const ROW_GIT: usize = 19;
+/// Rows that only do something while Save sync is on; dimmed and skipped otherwise.
+pub const DEPENDENT_ROWS: [usize; 4] = [ROW_CAP, ROW_MANIFEST, ROW_ENABLE_ALL, ROW_GIT];
 /// Size limits the settings row cycles through, in megabytes.
 pub const SIZE_CAPS_MB: [u64; 6] = [50, 100, 200, 500, 1000, 2048];
 
@@ -1005,6 +1007,20 @@ impl Shelf {
 
     // ---- git sync (ADR 0002) ----
 
+    /// True for a Save sync option that is inert because sync is off.
+    pub fn sync_dimmed(&self, row: usize) -> bool {
+        !self.sync.config.enabled && DEPENDENT_ROWS.contains(&row)
+    }
+
+    /// The rows up/down must step over right now.
+    pub fn sync_skipped_rows(&self) -> &'static [usize] {
+        if self.sync.config.enabled {
+            &[]
+        } else {
+            &DEPENDENT_ROWS
+        }
+    }
+
     /// Pull, Push and (while a rebase is stuck) Abort rebase.
     pub fn git_buttons(&self) -> usize {
         2 + usize::from(self.sync.git_status.as_ref().is_some_and(|s| s.rebasing))
@@ -1038,7 +1054,7 @@ impl Shelf {
 
     /// Runs git button `button`: 0 pull, 1 push, 2 abort rebase.
     pub fn git_run(&mut self, button: usize, cx: &mut Context<Self>) {
-        if self.sync.git_busy {
+        if self.sync.git_busy || !self.sync.config.enabled {
             return;
         }
         let Some(folder) = self.git_folder() else {
@@ -1091,6 +1107,10 @@ impl Shelf {
     /// Activates one of the Save sync settings rows (Enter / A / click).
     pub fn sync_activate_row(&mut self, row: usize, cx: &mut Context<Self>) {
         self.settings.row = row;
+        if self.sync_dimmed(row) {
+            cx.notify();
+            return;
+        }
         match row {
             ROW_ENABLED => {
                 let enabled = !self.sync.config.enabled;
@@ -1876,6 +1896,8 @@ mod tests {
                 "gitAbort",
                 "gitRunning",
                 "gitGameRunning",
+                "gitStatusSyncOff",
+                "saveSyncTurnOnFirst",
             ] {
                 assert_ne!(i18n::t(lang, key), key);
             }

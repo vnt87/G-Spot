@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 #[cfg(windows)]
 use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
+mod browse;
 mod home_button;
 mod platform;
 mod savesync;
@@ -3556,7 +3557,9 @@ pub fn run() {
             savesync::savesync_git_status,
             savesync::savesync_git_pull,
             savesync::savesync_git_push,
-            savesync::savesync_git_abort_rebase
+            savesync::savesync_git_abort_rebase,
+            browse::browse_places,
+            browse::browse_directory
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

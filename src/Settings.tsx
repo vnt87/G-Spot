@@ -103,6 +103,18 @@ export default function Settings({
     if (saveSync) setDeviceDraft(saveSync.deviceName);
   }, [saveSync?.deviceName]);
 
+  const syncOn = Boolean(saveSync?.enabled);
+  // Options that only matter while Save sync is on are dimmed and skipped by the arrows.
+  const syncRowClass = (target: number, dependent: boolean) =>
+    [
+      "setting",
+      "savesync-section",
+      row === target ? "is-focused" : "",
+      dependent && !syncOn ? "is-dimmed" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
   const commitDeviceName = () => {
     const name = deviceDraft.trim();
     if (saveSync && name && name !== saveSync.deviceName) onSaveSyncSettings({ deviceName: name });
@@ -743,6 +755,11 @@ export default function Settings({
                 {t(saveSync ? "saveSyncWindowsOnly" : "saveSyncOnlyDesktop")}
               </p>
             )}
+            {saveSync?.supported && !syncOn && (
+              <p className="savesync-note savesync-section" role="status">
+                {t("saveSyncTurnOnFirst")}
+              </p>
+            )}
             <section
               className={row === 13 ? "setting savesync-section is-focused" : "setting savesync-section"}
               aria-labelledby="savesync-enabled-title"
@@ -850,7 +867,8 @@ export default function Settings({
             </section>
 
             <section
-              className={row === 16 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              className={syncRowClass(16, true)}
+              aria-disabled={!syncOn}
               aria-labelledby="savesync-cap-title"
               aria-describedby="savesync-cap-description"
             >
@@ -866,7 +884,7 @@ export default function Settings({
                   id="savesync-cap"
                   type="button"
                   className="key-button"
-                  disabled={!saveSync?.supported || saveSyncBusy}
+                  disabled={!saveSync?.supported || !syncOn || saveSyncBusy}
                   aria-describedby="savesync-cap-description"
                   onFocus={() => onRow(16)}
                   onClick={(event) => {
@@ -881,7 +899,8 @@ export default function Settings({
             </section>
 
             <section
-              className={row === 17 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              className={syncRowClass(17, true)}
+              aria-disabled={!syncOn}
               aria-labelledby="savesync-manifest-title"
               aria-describedby="savesync-manifest-description"
             >
@@ -917,7 +936,8 @@ export default function Settings({
             </section>
 
             <section
-              className={row === 18 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              className={syncRowClass(18, true)}
+              aria-disabled={!syncOn}
               aria-labelledby="savesync-enable-all-title"
               aria-describedby="savesync-enable-all-description"
             >
@@ -951,6 +971,7 @@ export default function Settings({
               language={language}
               row={row}
               supported={Boolean(saveSync?.supported)}
+              syncEnabled={syncOn}
               folder={saveSync?.folder ?? null}
               onRow={onRow}
             />

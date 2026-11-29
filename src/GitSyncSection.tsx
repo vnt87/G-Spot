@@ -9,6 +9,8 @@ type GitSyncSectionProps = {
   language: Language;
   row: number;
   supported: boolean;
+  /** Save sync itself is on; Git sync is dimmed and inert until then. */
+  syncEnabled: boolean;
   folder: string | null;
   onRow: (row: number) => void;
 };
@@ -22,7 +24,7 @@ function describeError(error: unknown): string {
 }
 
 /** Pull, Push and Abort rebase for a sync folder that is a git clone (ADR 0002). */
-export default function GitSyncSection({ language, row, supported, folder, onRow }: GitSyncSectionProps) {
+export default function GitSyncSection({ language, row, supported, syncEnabled, folder, onRow }: GitSyncSectionProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
   const [status, setStatus] = useState<GitStatus | null>(null);
@@ -69,11 +71,12 @@ export default function GitSyncSection({ language, row, supported, folder, onRow
     }
   };
 
-  const usable = supported && Boolean(folder) && status !== null && status.reason === null;
-  const canAbort = supported && Boolean(folder) && status?.rebasing === true;
+  const usable = supported && syncEnabled && Boolean(folder) && status !== null && status.reason === null;
+  const canAbort = supported && syncEnabled && Boolean(folder) && status?.rebasing === true;
 
   let line: string;
   if (!supported || !folder) line = t("gitStatusNoFolder");
+  else if (!syncEnabled) line = t("gitStatusSyncOff");
   else if (!status) line = t("gitStatusChecking");
   else if (status.reason) line = t("gitStatusUnavailable", { reason: status.reason });
   else if (status.ahead > 0 || status.behind > 0)
@@ -88,7 +91,10 @@ export default function GitSyncSection({ language, row, supported, folder, onRow
 
   return (
     <section
-      className={row === GIT_ROW ? "setting savesync-section is-focused" : "setting savesync-section"}
+      className={["setting", "savesync-section", row === GIT_ROW ? "is-focused" : "", syncEnabled ? "" : "is-dimmed"]
+        .filter(Boolean)
+        .join(" ")}
+      aria-disabled={!syncEnabled}
       aria-labelledby="savesync-git-title"
       aria-describedby="savesync-git-description"
     >
