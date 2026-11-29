@@ -7,18 +7,19 @@ test("settings categories cover every existing setting exactly once", () => {
 });
 
 test("row navigation stays within the selected category", () => {
-  assert.equal(moveSettingsRow("display", 0, 1), 4);
-  assert.equal(moveSettingsRow("display", 0, -1), 0);
+  assert.equal(moveSettingsRow("general", 0, 1), 1);
+  assert.equal(moveSettingsRow("general", 1, 1), 4);
+  assert.equal(moveSettingsRow("general", 0, -1), 0);
   assert.equal(moveSettingsRow("audio", 7, 1), 7);
 });
 
 test("keep-display-awake row is skipped where the platform cannot inhibit display sleep", () => {
-  assert.equal(moveSettingsRow("display", 9, 1), 10);
-  assert.equal(moveSettingsRow("display", 9, 1, true), 10);
-  assert.equal(moveSettingsRow("display", 9, 1, false), 9);
+  assert.equal(moveSettingsRow("general", 9, 1), 10);
+  assert.equal(moveSettingsRow("general", 9, 1, true), 10);
+  assert.equal(moveSettingsRow("general", 9, 1, false), 9);
 });
 
 test("shoulder navigation wraps across categories", () => {
-  assert.equal(moveSettingsTab("display", -1), "general");
-  assert.equal(moveSettingsTab("general", 1), "display");
+  assert.equal(moveSettingsTab("general", -1), "savesync");
+  assert.equal(moveSettingsTab("savesync", 1), "general");
 });

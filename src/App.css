@@ -1066,11 +1066,10 @@ kbd {
   font-size: 14px;
 }
 
-.settings-list[data-tab="display"] > :not(:nth-child(1)):not(:nth-child(5)):not(:nth-child(10)):not(:nth-child(11)),
-.settings-list[data-tab="audio"] > :not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)),
-.settings-list[data-tab="controls"] > :not(:nth-child(3)),
-.settings-list[data-tab="library"] > :not(:nth-child(4)):not(:nth-child(9)):not(:nth-child(12)),
-.settings-list[data-tab="general"] > :not(:nth-child(2)),
+.settings-list[data-tab="general"] > :not([data-row="0"]):not([data-row="1"]):not([data-row="4"]):not([data-row="9"]):not([data-row="10"]),
+.settings-list[data-tab="audio"] > :not([data-row="5"]):not([data-row="6"]):not([data-row="7"]),
+.settings-list[data-tab="controls"] > :not([data-row="2"]),
+.settings-list[data-tab="library"] > :not([data-row="3"]):not([data-row="8"]):not([data-row="12"]),
 .settings-list[data-tab="savesync"] > :not(.savesync-section) {
   display: none;
 }

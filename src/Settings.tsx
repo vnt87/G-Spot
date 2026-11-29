@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Monitor, Volume2, Gamepad2, Library, RefreshCw, Settings2 } from "lucide-react";
+import { Volume2, Gamepad2, Library, RefreshCw, Settings2 } from "lucide-react";
 import { SETTINGS_TABS, type SettingsTab } from "./settingsNavigation";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import ControllerDiagram from "./ControllerDiagram";
@@ -86,8 +86,8 @@ export default function Settings({
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
-  const icons = [Monitor, Volume2, Gamepad2, Library, RefreshCw, Settings2];
-  const tabLabels = ["settingsDisplay", "settingsAudio", "settingsControlsTab", "settingsLibrary", "settingsSaveSync", "settingsGeneral"] as const;
+  const icons = [Settings2, Volume2, Gamepad2, Library, RefreshCw];
+  const tabLabels = ["settingsGeneral", "settingsAudio", "settingsControlsTab", "settingsLibrary", "settingsSaveSync"] as const;
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -185,6 +185,7 @@ export default function Settings({
       <div id="settings-tab-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`} className="settings-list" data-tab={tab}>
         <section
           className={row === 0 ? "setting is-focused" : "setting"}
+          data-row="0"
           aria-labelledby="appearance-title"
           aria-describedby="appearance-description"
         >
@@ -236,6 +237,7 @@ export default function Settings({
 
         <section
           className={row === 1 ? "setting setting-language is-focused" : "setting setting-language"}
+          data-row="1"
           aria-labelledby="language-title"
           aria-describedby="language-description"
         >
@@ -271,6 +273,7 @@ export default function Settings({
 
         <section
           className={row === 2 ? "setting setting-controller-scheme is-focused" : "setting setting-controller-scheme"}
+          data-row="2"
           aria-labelledby="controller-scheme-title"
           aria-describedby="controller-scheme-description"
         >
@@ -309,6 +312,7 @@ export default function Settings({
 
         <section
           className={row === 3 ? "setting setting-key is-focused" : "setting setting-key"}
+          data-row="3"
           aria-labelledby="steamgriddb-title"
         >
           <div className="setting-copy">
@@ -388,6 +392,7 @@ export default function Settings({
 
         <section
           className={row === 4 ? "setting setting-labels is-focused" : "setting setting-labels"}
+          data-row="4"
           aria-labelledby="cover-labels-title"
           aria-describedby="cover-labels-description"
         >
@@ -426,6 +431,7 @@ export default function Settings({
 
         <section
           className={row === 5 ? "setting is-focused" : "setting"}
+          data-row="5"
           aria-labelledby="bgm-title"
           aria-describedby="bgm-description"
         >
@@ -460,6 +466,7 @@ export default function Settings({
 
         <section
           className={row === 6 ? "setting is-focused" : "setting"}
+          data-row="6"
           aria-labelledby="sfx-title"
           aria-describedby="sfx-description"
         >
@@ -494,6 +501,7 @@ export default function Settings({
 
         <section
           className={row === 7 ? "setting is-focused" : "setting"}
+          data-row="7"
           aria-labelledby="bgm-tracks-title"
           aria-describedby="bgm-tracks-description"
         >
@@ -532,6 +540,7 @@ export default function Settings({
 
         <section
           className={row === 8 ? "setting setting-scan is-focused" : "setting setting-scan"}
+          data-row="8"
           aria-labelledby="launchers-title"
           aria-describedby="launchers-description"
         >
@@ -571,6 +580,7 @@ export default function Settings({
 
         <section
           className={row === 9 ? "setting is-focused" : "setting"}
+          data-row="9"
           aria-labelledby="always-animate-title"
           aria-describedby="always-animate-description"
         >
@@ -605,6 +615,7 @@ export default function Settings({
 
         {keepDisplayAwakeSupported && <section
           className={row === 10 ? "setting is-focused" : "setting"}
+          data-row="10"
           aria-labelledby="display-awake-title"
           aria-describedby="display-awake-description"
         >
@@ -641,6 +652,7 @@ export default function Settings({
 
         <section
           className={row === 12 ? "setting is-focused" : "setting"}
+          data-row="12"
           aria-labelledby="ignored-programs-title"
           aria-describedby="ignored-programs-description"
         >

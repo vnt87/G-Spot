@@ -227,8 +227,8 @@ export default function App() {
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
   const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
   const [settingsRow, setSettingsRow] = useState(0);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("display");
-  const settingsTabRef = useRef<SettingsTab>("display");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const settingsTabRef = useRef<SettingsTab>("general");
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
   const [saveSync, setSaveSync] = useState<SaveSyncStatus | null>(null);
   const [saveSyncBusy, setSaveSyncBusy] = useState(false);
@@ -1109,8 +1109,8 @@ export default function App() {
     rowRef.current = 0;
     setScreen("settings");
     setSettingsRow(0);
-    settingsTabRef.current = "display";
-    setSettingsTab("display");
+    settingsTabRef.current = "general";
+    setSettingsTab("general");
     void steamGridDbStatus()
       .then(setSgdbConfigured)
       .catch(() => {});
