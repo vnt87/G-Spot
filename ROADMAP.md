@@ -380,6 +380,8 @@ Opt-in sync of savegames for GOG and custom games between PCs through a user-cho
 | M2 | Automatic pull before launch and push after exit, conflict handling, retry queue | Implemented in the Tauri edition (a real tracked launch pulled before and pushed after exit); two-PC smoke test pending |
 | M3 | GPUI edition parity, glossary and decision record | Implemented. The GPUI build, its tests and a launch smoke pass; its Save sync screens have not been exercised by hand |
 
+Git sync: Settings has Pull, Push and Abort rebase buttons for a sync folder that is a git clone ([plan](docs/superpowers/plans/2026-11-29-savesync-git-buttons.md)). Release gate: manual two-PC smoke test against a private repository.
+
 Known limits: Windows-to-Windows only, files only (no registry saves), no encryption at rest, folder transport only. Direct p2p, WebDAV and cloud APIs would be new `Transport` backends.
 
 ---
@@ -515,7 +517,7 @@ For now, G-Spot is not trying to be:
 - A DRM bypass or a way to launch games you do not own.
 - A storefront client, downloader, or account manager.
 - A mod manager or emulator frontend with bundled cores.
-- A mandatory cloud service or hosted backend. Opt-in savegame sync through a folder the user chooses is supported (see [the Savegame Sync design](docs/superpowers/specs/2026-11-29-savegame-sync-design.md) and [ADR 0001](docs/adr/0001-opt-in-folder-save-sync.md)).
+- A mandatory cloud service or hosted backend. Opt-in savegame sync through a folder the user chooses is supported, and a sync folder that is a git clone can be pulled and pushed from Settings using the user's own git (see [the Savegame Sync design](docs/superpowers/specs/2026-11-29-savegame-sync-design.md), [ADR 0001](docs/adr/0001-opt-in-folder-save-sync.md) and [ADR 0002](docs/adr/0002-git-assisted-save-sync.md)).
 - A mobile or web-hosted product.
 - A telemetry or recommendation platform.
 - A general-purpose desktop launcher for documents and apps.

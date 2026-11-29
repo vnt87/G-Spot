@@ -8,6 +8,8 @@ Two PCs that both run G-Spot and both have the same game installed can keep that
 
 ## Non-goals
 
+Amended by [ADR 0002](../../adr/0002-git-assisted-save-sync.md): the app may run the user's own `git` on a Settings button press when the sync folder is a git clone. This spec's transport design is unchanged.
+
 - Direct peer-to-peer transport, WebDAV, and the Google Drive API (the `Transport` trait leaves room for them).
 - Encryption at rest (the snapshot envelope has a `version` field so it can be added).
 - Registry-based saves, Linux/macOS save paths and Proton prefixes. v1 is Windows-to-Windows, files only.

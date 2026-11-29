@@ -4,6 +4,8 @@ Terms used in G-Spot's domain model. Keep definitions short and use these names 
 
 ## Save sync
 
+- **Git-assisted sync**: using a sync folder that is a git clone, with Settings buttons that run the user's own `git` pull and push. See ADR 0002.
+
 - **Sync folder**: the folder both PCs can reach (NAS share, cloud-drive folder, Syncthing). The only place Save sync reads or writes besides local data.
 - **Sync key**: the shared identity of a game across PCs. For manifest games it is the Ludusavi entry name; for others it is a name the user chose or linked.
 - **Snapshot**: one immutable archive of a game's save files plus a JSON sidecar, written once and never edited.
