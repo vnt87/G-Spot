@@ -24,7 +24,11 @@ pub const TABS: [(Tab, &str, &[usize]); 5] = [
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8, 11]),
-    (Tab::SaveSync, "settingsSaveSync", &[13, 14, 15, 16, 17, 18]),
+    (
+        Tab::SaveSync,
+        "settingsSaveSync",
+        &[13, 14, 15, 16, 17, 18, 19],
+    ),
 ];
 
 const ROW_DONE: usize = 12;
@@ -58,6 +62,8 @@ pub struct Settings {
     pub scan_message: Option<String>,
     /// The device name being typed in the Save sync tab.
     pub device_draft: String,
+    /// Button inside the Git sync row: 0 pull, 1 push, 2 abort rebase.
+    pub git_control: usize,
 }
 
 impl Default for Settings {
@@ -70,6 +76,7 @@ impl Default for Settings {
             track_control: 0,
             scan_message: None,
             device_draft: String::new(),
+            git_control: 0,
         }
     }
 }
@@ -107,6 +114,10 @@ impl Shelf {
         self.settings.row = rows_of(tab)[0];
         self.settings.key_control = 0;
         self.settings.track_control = 0;
+        self.settings.git_control = 0;
+        if tab == Tab::SaveSync {
+            self.git_refresh(cx);
+        }
         cx.notify();
     }
 
@@ -132,6 +143,7 @@ impl Shelf {
                 self.settings.row = move_row(self.settings.tab, row, delta);
                 self.settings.key_control = 0;
                 self.settings.track_control = 0;
+                self.settings.git_control = 0;
                 cx.notify();
             }
             Cmd::Left | Cmd::Right => {
@@ -150,6 +162,12 @@ impl Shelf {
                         let n = audio::tracks(self.theme.key()).len().max(1) as isize;
                         self.settings.track_control =
                             (self.settings.track_control as isize + delta).rem_euclid(n) as usize;
+                        cx.notify();
+                    }
+                    savesync::ROW_GIT => {
+                        let n = self.git_buttons() as isize;
+                        self.settings.git_control =
+                            (self.settings.git_control as isize + delta).rem_euclid(n) as usize;
                         cx.notify();
                     }
                     _ => {}
@@ -246,7 +264,7 @@ impl Shelf {
                 cx.notify();
             }
             11 => self.open_ignored(cx),
-            savesync::ROW_ENABLED..=savesync::ROW_ENABLE_ALL => self.sync_activate_row(row, cx),
+            savesync::ROW_ENABLED..=savesync::ROW_GIT => self.sync_activate_row(row, cx),
             _ => self.close_settings(cx),
         }
     }
@@ -1123,6 +1141,79 @@ impl Shelf {
                     cx,
                 )
             }
+            savesync::ROW_GIT => {
+                let focused = self.settings.row == savesync::ROW_GIT;
+                let mut labels = vec![self.t("gitPull"), self.t("gitPush")];
+                if self.git_buttons() > 2 {
+                    labels.push(self.t("gitAbort"));
+                }
+                let mut buttons = div().flex().gap(px(14.0));
+                for (index, label) in labels.into_iter().enumerate() {
+                    buttons = buttons.child(
+                        self.chip(
+                            pal,
+                            format!("savesync-git-{index}"),
+                            label,
+                            focused && self.settings.git_control == index,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.git_control = index;
+                            this.sync_activate_row(savesync::ROW_GIT, cx)
+                        })),
+                    );
+                }
+                let line = if self.sync.git_busy {
+                    self.t("gitRunning")
+                } else {
+                    savesync::git_status_line(
+                        self.lang,
+                        self.sync.config.folder.is_some(),
+                        self.sync.git_status.as_ref(),
+                    )
+                };
+                let mut control = div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(10.0))
+                    .max_w(px(560.0))
+                    .child(buttons)
+                    .child(
+                        div()
+                            .text_size(px(19.0))
+                            .text_color(rgb(pal.muted))
+                            .child(line),
+                    );
+                if let Some((ok, summary, output)) = self.sync.git_result.clone() {
+                    control = control.child(
+                        div()
+                            .text_size(px(20.0))
+                            .font_weight(if ok {
+                                FontWeight::NORMAL
+                            } else {
+                                FontWeight::BOLD
+                            })
+                            .child(summary),
+                    );
+                    if !output.is_empty() {
+                        control = control.child(
+                            div()
+                                .text_size(px(15.0))
+                                .text_color(rgb(pal.muted))
+                                .line_clamp(8)
+                                .child(output),
+                        );
+                    }
+                }
+                self.row_shell(
+                    savesync::ROW_GIT,
+                    pal,
+                    self.t("gitSyncTitle"),
+                    self.t("gitSyncDescription"),
+                    control.into_any_element(),
+                    cx,
+                )
+            }
             11 => {
                 let count = crate::flows::ignored_programs(&self.state.extra).len();
                 let control = self
@@ -1204,10 +1295,11 @@ mod tests {
             .collect();
         seen.sort();
         let mut expected: Vec<usize> = (0..=11).collect();
-        expected.extend(13..=18);
+        expected.extend(13..=19);
         assert_eq!(seen, expected);
-        assert_eq!(rows_of(Tab::SaveSync), &[13, 14, 15, 16, 17, 18]);
-        assert_eq!(move_row(Tab::SaveSync, 18, 1), 18);
+        assert_eq!(rows_of(Tab::SaveSync), &[13, 14, 15, 16, 17, 18, 19]);
+        assert_eq!(move_row(Tab::SaveSync, 18, 1), 19);
+        assert_eq!(move_row(Tab::SaveSync, 19, 1), 19);
         assert_eq!(move_row(Tab::SaveSync, 13, -1), 13);
     }
 

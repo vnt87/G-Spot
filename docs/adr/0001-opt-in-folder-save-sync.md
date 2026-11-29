@@ -1,6 +1,6 @@
 # 0001 Opt-in, folder-based Save sync
 
-Date: 2026-11-29. Status: accepted.
+Date: 2026-11-29. Status: accepted. Amended by [0002](0002-git-assisted-save-sync.md).
 
 ## Context
 
@@ -8,7 +8,7 @@ G-Spot's roadmap listed "a cloud-sync or always-online service" as a non-goal, a
 
 ## Decision
 
-Add Save sync as an opt-in feature that is off by default. G-Spot only reads and writes files in a folder the user chooses, so any sync mechanism the user already trusts can carry them (Synology share over a tailnet, Drive for Desktop, Syncthing). G-Spot contains no accounts, OAuth, hosted backend or sync networking. The only internet access is a one-time, cached download of the community Ludusavi manifest after the feature is enabled.
+Add Save sync as an opt-in feature that is off by default. G-Spot only reads and writes files in a folder the user chooses, so any sync mechanism the user already trusts can carry them (Synology share over a tailnet, Drive for Desktop, Syncthing). G-Spot contains no accounts, OAuth, hosted backend or sync networking of its own (0002 lets it invoke the user's git on a button press). The only internet access is a one-time, cached download of the community Ludusavi manifest after the feature is enabled.
 
 The non-goal is reworded to "a mandatory cloud service". Only GOG and custom games are eligible, because Steam and Epic already sync saves.
 

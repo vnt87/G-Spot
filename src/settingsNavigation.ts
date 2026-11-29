@@ -5,7 +5,7 @@ export const SETTINGS_TABS = [
   { id: "audio", rows: [5, 6, 7] },
   { id: "controls", rows: [2] },
   { id: "library", rows: [3, 8, 12] },
-  { id: "savesync", rows: [13, 14, 15, 16, 17, 18] },
+  { id: "savesync", rows: [13, 14, 15, 16, 17, 18, 19] },
 ] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];

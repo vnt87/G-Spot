@@ -3536,7 +3536,11 @@ pub fn run() {
             savesync::savesync_resolve,
             savesync::savesync_backups,
             savesync::savesync_restore,
-            savesync::savesync_retry_pending
+            savesync::savesync_retry_pending,
+            savesync::savesync_git_status,
+            savesync::savesync_git_pull,
+            savesync::savesync_git_push,
+            savesync::savesync_git_abort_rebase
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

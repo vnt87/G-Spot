@@ -1097,6 +1097,45 @@ kbd {
   font-size: clamp(14px, 1vw, 18px);
 }
 
+.git-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.key-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.git-result {
+  display: grid;
+  gap: 0.5rem;
+  max-width: min(60ch, 100%);
+}
+
+.git-summary {
+  margin: 0;
+  font-size: clamp(15px, 1.1vw, 20px);
+}
+
+.git-result[data-ok="false"] .git-summary {
+  font-weight: 700;
+}
+
+.git-output {
+  margin: 0;
+  max-height: 12em;
+  overflow: auto;
+  padding: 0.7em 0.9em;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  color: var(--muted);
+  font: clamp(12px, 0.9vw, 16px) / 1.4 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .settings .settings-list {
   flex: 1;
   min-height: 0;

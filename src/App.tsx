@@ -6,6 +6,7 @@ import IgnoredProgramsDialog from "./IgnoredProgramsDialog";
 import SaveSyncDialog, { describeOutcome, type SaveSyncInput } from "./SaveSyncDialog";
 import {
   activateSaveSyncRow,
+  SAVE_SYNC_ROW_IDS,
   configureSaveSync,
   enableAllSaveSyncGames,
   onSaveSyncResult,
@@ -1271,7 +1272,7 @@ export default function App() {
                             ? "keep-display-awake"
                             : row === 12
                               ? "manage-ignored"
-                              : "settings-done";
+                              : SAVE_SYNC_ROW_IDS[row] ?? "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1762,7 +1763,7 @@ export default function App() {
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
           else if (rowRef.current === 1) nudgeLanguage();
           else if (rowRef.current === 2) nudgeControllerScheme(event.key === "ArrowLeft" ? -1 : 1);
-          else if (rowRef.current === 3 || rowRef.current === 7) moveSettingsControl(event.key === "ArrowLeft" ? -1 : 1);
+          else if (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19) moveSettingsControl(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           moveSettingsFocus(-1);
@@ -2024,7 +2025,7 @@ export default function App() {
              if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
                nudgeControllerScheme(left && !previousLeft ? -1 : 1);
              }
-          if ((left && !previousLeft || right && !previousRight) && (rowRef.current === 3 || rowRef.current === 7)) {
+          if ((left && !previousLeft || right && !previousRight) && (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19)) {
             moveSettingsControl(left && !previousLeft ? -1 : 1);
           }
           if (up && !previousUp) {

@@ -3,10 +3,13 @@
 //! The crate is UI-free and network-free: it resolves save locations from the
 //! Ludusavi manifest, packs them into immutable snapshots, decides what to do
 //! with a pure state machine and moves snapshots through a [`Transport`]. The
-//! host app owns HTTP (manifest download) and the user interface.
+//! host app owns HTTP (manifest download) and the user interface. The only
+//! other outside contact is [`git`], which spawns the user's own `git` when
+//! the host asks (ADR 0002); the crate has no network code of its own.
 
 pub mod config;
 pub mod engine;
+pub mod git;
 pub mod manifest;
 pub mod paths;
 pub mod snapshot;
