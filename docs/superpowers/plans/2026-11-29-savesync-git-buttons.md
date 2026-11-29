@@ -160,7 +160,7 @@ Deviations from the plan as written, made during implementation:
 - Git actions take their own `GIT_LOCK` (try-lock) instead of `SYNC_LOCK`, so a git command that runs for up to a minute can never delay the automatic sync around a game launch. They still refuse while any watched game runs.
 - Results are shown inline under the buttons (summary plus a scrollable output block) instead of in a separate dialog. This keeps focus handling to the existing Settings row model and stays reachable by keyboard and gamepad.
 - Buttons use `aria-disabled` instead of `disabled`, so a row whose action is unavailable still takes focus and explains why.
-- The two-PC git tests skip themselves when git cannot talk to a local bare repository (on some locked-down Windows sessions git's helper shell cannot start when git is spawned from Rust). They run on normal machines and CI.
+- The two-PC git tests skip themselves when git cannot talk to a local bare repository. On the development machine this happens only when the test binary runs from inside `target\debug\build\...`: git's helper shell then fails to start. The same binary copied to any other folder runs them for real, and all seven git tests passed there (two-PC push and pull, rejected push, rebase conflict and abort, refusal on local changes, `.part` exclusion). To run them unskipped, copy the test executable out of `target` and run it with `git::`.
 - Fixed a latent bug found on the way: focus for Save sync rows 13-18 fell through to the Done button, whose focus handler reset the row.
 
 ## Out of Scope
