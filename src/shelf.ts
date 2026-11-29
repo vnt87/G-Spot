@@ -8,6 +8,7 @@ import type {
   Game,
   GameDraft,
   ControllerScheme,
+  HomeButtonStatus,
   Language,
   PlatformInfo,
   Shelf,
@@ -161,6 +162,28 @@ export async function saveKeepDisplayAwake(keep: boolean): Promise<void> {
     return;
   }
   await invoke("set_keep_display_awake", { keep });
+}
+
+const noHomeButton: HomeButtonStatus = {
+  available: false,
+  takeover: false,
+  gameBarOwns: false,
+  steamRunning: false,
+};
+
+export async function getHomeButtonStatus(): Promise<HomeButtonStatus> {
+  if (!isDesktop()) return noHomeButton;
+  return invoke<HomeButtonStatus>("home_button_status");
+}
+
+export async function setHomeTakeover(enabled: boolean): Promise<HomeButtonStatus> {
+  return invoke<HomeButtonStatus>("set_home_takeover", { enabled });
+}
+
+/// Hides the window to the notification area. The window comes back from the
+/// tray icon, its menu, or the controller Home button.
+export async function minimizeToTray(): Promise<void> {
+  await invoke("minimize_to_tray");
 }
 
 export async function saveAlwaysAnimate(alwaysAnimate: boolean): Promise<void> {

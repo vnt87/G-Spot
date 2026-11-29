@@ -6,7 +6,7 @@ import ControllerDiagram from "./ControllerDiagram";
 import GitSyncSection from "./GitSyncSection";
 import { translate } from "./i18n";
 import { nextSizeCap, type SaveSyncSettings, type SaveSyncStatus } from "./saveSync";
-import type { ControllerScheme, Language, ThemeName } from "./types";
+import type { ControllerScheme, HomeButtonStatus, Language, ThemeName } from "./types";
 
 type SettingsProps = {
   theme: ThemeName;
@@ -16,6 +16,8 @@ type SettingsProps = {
   keepDisplayAwake: boolean;
   alwaysAnimate: boolean;
   keepDisplayAwakeSupported: boolean;
+  homeButton: HomeButtonStatus | null;
+  onHomeTakeover: (enabled: boolean) => void;
   audioPreferences: AudioPreferences;
   row: number;
   tab: SettingsTab;
@@ -58,6 +60,8 @@ export default function Settings({
   keepDisplayAwake,
   alwaysAnimate,
   keepDisplayAwakeSupported,
+  homeButton,
+  onHomeTakeover,
   audioPreferences,
   row,
   tab,
@@ -647,6 +651,54 @@ export default function Settings({
             >
               <span className="preference-toggle-indicator" aria-hidden="true" />
               <span>{keepDisplayAwake ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>}
+
+        {homeButton?.available && <section
+          className={row === 20 ? "setting is-focused" : "setting"}
+          data-row="20"
+          aria-labelledby="home-button-title"
+          aria-describedby="home-button-description"
+        >
+          <div className="setting-copy">
+            <span className="setting-index" aria-hidden="true">12</span>
+            <div>
+              <h2 id="home-button-title">{t("homeButtonTakeover")}</h2>
+              <p id="home-button-description">{t("homeButtonTakeoverDescription")}</p>
+              <p className="setting-status">
+                {homeButton.takeover
+                  ? t("homeButtonTookOver")
+                  : homeButton.gameBarOwns
+                    ? t("homeButtonGameBarOwns")
+                    : null}
+                {homeButton.steamRunning && (
+                  <>
+                    {" "}
+                    {t("homeButtonSteamRunning")}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="home-button-takeover"
+              type="button"
+              className={homeButton.takeover ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={homeButton.takeover}
+              aria-labelledby="home-button-title"
+              aria-describedby="home-button-description"
+              onFocus={() => onRow(20)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(20);
+                onHomeTakeover(!homeButton.takeover);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{homeButton.takeover ? t("audioOn") : t("audioOff")}</span>
             </button>
           </div>
         </section>}

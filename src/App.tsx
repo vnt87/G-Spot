@@ -63,9 +63,11 @@ import {
   artworkImage,
   clearArtwork,
   draftFromPath,
+  getHomeButtonStatus,
   getPlatformInfo,
   isDesktop,
   launchGame,
+  minimizeToTray,
   loadShelf,
   onGameExited,
   onGameLaunched,
@@ -76,6 +78,7 @@ import {
   saveHideCoverLabels,
   ignoreCustomGames,
   saveKeepDisplayAwake,
+  setHomeTakeover,
   saveAlwaysAnimate,
   saveControllerScheme,
   saveLanguage,
@@ -90,8 +93,12 @@ import {
   uninstallGame,
   uninstallPlan as getUninstallPlan,
 } from "./shelf";
-import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, Language, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan } from "./types";
 import "./App.css";
+
+// The three choices on the exit dialog, in left-to-right order.
+type ExitChoice = "cancel" | "tray" | "exit";
+const EXIT_CHOICES: readonly ExitChoice[] = ["cancel", "tray", "exit"];
 
 const ADD_ACCENT = "#F0B429";
 const SOURCE_ICONS: Record<GameSource, string> = {
@@ -227,6 +234,7 @@ export default function App() {
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
   const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
+  const [homeButton, setHomeButton] = useState<HomeButtonStatus | null>(null);
   const [settingsRow, setSettingsRow] = useState(0);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const settingsTabRef = useRef<SettingsTab>("general");
@@ -250,10 +258,11 @@ export default function App() {
   const controllerButtonRef = useRef<HTMLButtonElement>(null);
   const controllerCloseRef = useRef<HTMLButtonElement>(null);
   const [exitOpen, setExitOpen] = useState(false);
-  const [exitChoice, setExitChoice] = useState<"cancel" | "exit">("cancel");
+  const [exitChoice, setExitChoice] = useState<ExitChoice>("cancel");
   const exitOpenRef = useRef(false);
-  const exitChoiceRef = useRef<"cancel" | "exit">("cancel");
+  const exitChoiceRef = useRef<ExitChoice>("cancel");
   const cancelExitRef = useRef<HTMLButtonElement>(null);
+  const trayExitRef = useRef<HTMLButtonElement>(null);
   const confirmExitRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [uninstallOpen, setUninstallOpen] = useState(false);
@@ -299,6 +308,7 @@ export default function App() {
   const settingsWasOpen = useRef(false);
   const rowRef = useRef(settingsRow);
   const keepDisplayAwakeSupportedRef = useRef(keepDisplayAwakeSupported);
+  const homeButtonAvailableRef = useRef(false);
   const pickerRef = useRef<Picker | null>(picker);
   const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
   const [ignoredOpen, setIgnoredOpen] = useState(false);
@@ -319,6 +329,7 @@ export default function App() {
   audioPreferencesRef.current = audioPreferences;
   rowRef.current = settingsRow;
   keepDisplayAwakeSupportedRef.current = keepDisplayAwakeSupported;
+  homeButtonAvailableRef.current = homeButton?.available ?? false;
   pickerRef.current = picker;
   customGameCandidatesRef.current = customGameCandidates;
   uninstallPlanRef.current = uninstallPlan;
@@ -379,11 +390,20 @@ export default function App() {
     setExitOpen(false);
   }, []);
 
-  const chooseExit = useCallback((choice: "cancel" | "exit") => {
+  const chooseExit = useCallback((choice: ExitChoice) => {
     exitChoiceRef.current = choice;
     setExitChoice(choice);
-    (choice === "cancel" ? cancelExitRef : confirmExitRef).current?.focus();
+    (choice === "cancel" ? cancelExitRef : choice === "tray" ? trayExitRef : confirmExitRef).current?.focus();
   }, []);
+
+  /// Left/Right stop at the ends: Cancel and Quit do not wrap.
+  const moveExit = useCallback(
+    (delta: number) => {
+      const index = EXIT_CHOICES.indexOf(exitChoiceRef.current);
+      chooseExit(EXIT_CHOICES[Math.max(0, Math.min(EXIT_CHOICES.length - 1, index + delta))]);
+    },
+    [chooseExit],
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -423,6 +443,20 @@ export default function App() {
       showToast(messageFor(error));
     }
   }, [cancelExit, showToast]);
+  const sendToTray = useCallback(async () => {
+    if (!isDesktop()) {
+      cancelExit();
+      showToast(t("exitDesktopOnly"));
+      return;
+    }
+    try {
+      await minimizeToTray();
+      cancelExit();
+    } catch (error: unknown) {
+      cancelExit();
+      showToast(messageFor(error));
+    }
+  }, [cancelExit, showToast, t]);
 
   useEffect(() => {
     if (exitOpen) {
@@ -1115,7 +1149,20 @@ export default function App() {
     void steamGridDbStatus()
       .then(setSgdbConfigured)
       .catch(() => {});
+    // Refreshed on every open: Steam may have started or stopped since.
+    void getHomeButtonStatus()
+      .then(setHomeButton)
+      .catch(() => setHomeButton(null));
   }, []);
+
+  const applyHomeTakeover = useCallback(
+    (enabled: boolean) => {
+      void setHomeTakeover(enabled)
+        .then(setHomeButton)
+        .catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
 
   const closeSettings = useCallback(() => {
     screenRef.current = "shelf";
@@ -1308,7 +1355,13 @@ export default function App() {
 
   const moveSettingsFocus = useCallback((delta: number) => {
     focusSettingsRow(
-      moveSettingsRow(settingsTabRef.current, rowRef.current, delta, keepDisplayAwakeSupportedRef.current),
+      moveSettingsRow(
+        settingsTabRef.current,
+        rowRef.current,
+        delta,
+        keepDisplayAwakeSupportedRef.current,
+        homeButtonAvailableRef.current,
+      ),
     );
   }, [focusSettingsRow]);
 
@@ -1646,13 +1699,15 @@ export default function App() {
           cancelExit();
         } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
-          chooseExit(event.key === "ArrowLeft" ? "cancel" : "exit");
+          moveExit(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "Tab") {
           event.preventDefault();
-          chooseExit(exitChoiceRef.current === "cancel" ? "exit" : "cancel");
+          const index = EXIT_CHOICES.indexOf(exitChoiceRef.current);
+          chooseExit(EXIT_CHOICES[(index + 1) % EXIT_CHOICES.length]);
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           if (exitChoiceRef.current === "exit") void confirmExit();
+          else if (exitChoiceRef.current === "tray") void sendToTray();
           else cancelExit();
         }
         return;
@@ -1845,7 +1900,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1971,11 +2026,12 @@ export default function App() {
           if ((buttonB && !previousB) || (buttonA && !previousA) || !connected) closeControllerDetails();
         } else if (exitOpenRef.current) {
           held.clear();
-          if (left && !previousLeft) chooseExit("cancel");
-          if (right && !previousRight) chooseExit("exit");
+          if (left && !previousLeft) moveExit(-1);
+          if (right && !previousRight) moveExit(1);
           if (buttonB && !previousB) cancelExit();
           if (buttonA && !previousA) {
             if (exitChoiceRef.current === "exit") void confirmExit();
+            else if (exitChoiceRef.current === "tray") void sendToTray();
             else cancelExit();
           }
         } else if (uninstallOpenRef.current) {
@@ -2113,7 +2169,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -2241,6 +2297,8 @@ export default function App() {
             keepDisplayAwake={keepDisplayAwake}
             alwaysAnimate={alwaysAnimate}
             keepDisplayAwakeSupported={keepDisplayAwakeSupported}
+            homeButton={homeButton}
+            onHomeTakeover={applyHomeTakeover}
             audioPreferences={audioPreferences}
             row={settingsRow}
             tab={settingsTab}
@@ -2688,6 +2746,18 @@ export default function App() {
                 {t("cancel")}
               </button>
               <button
+                ref={trayExitRef}
+                type="button"
+                className={exitChoice === "tray" ? "art-button is-focused" : "art-button"}
+                onFocus={() => {
+                  exitChoiceRef.current = "tray";
+                  setExitChoice("tray");
+                }}
+                onClick={() => void sendToTray()}
+              >
+                {t("exitMinimizeToTray")}
+              </button>
+              <button
                 ref={confirmExitRef}
                 type="button"
                 className={exitChoice === "exit" ? "art-button is-focused" : "art-button"}
@@ -2697,7 +2767,7 @@ export default function App() {
                 }}
                 onClick={() => void confirmExit()}
               >
-                {t("exit")}
+                {t("exitQuit")}
               </button>
             </div>
             <p className="exit-hint">

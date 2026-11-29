@@ -1634,6 +1634,13 @@ kbd {
   line-height: 1.35;
 }
 
+.setting-status {
+  margin: 8px 0 0;
+  color: var(--signal);
+  font-size: clamp(14px, 0.95vw, 17px);
+  line-height: 1.35;
+}
+
 .scan-status {
   margin: 0;
   color: var(--muted);

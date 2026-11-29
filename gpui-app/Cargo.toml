@@ -20,10 +20,14 @@ gspot-savesync = { path = "../crates/savesync" }
 ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 winreg = "0.56"
+raw-window-handle = "0.6"
 rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-mp3"] }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",

@@ -1,7 +1,8 @@
 //! Rendering: header, hero, card row, footer hints and every dialog.
 
 use crate::{
-    Busy, Choice, Cmd, IgnoredList, Manage, Picker, PlanState, Review, Screen, Search, Shelf,
+    Busy, Choice, Cmd, ExitChoice, IgnoredList, Manage, Picker, PlanState, Review, Screen, Search,
+    Shelf,
     controller::{self, Battery},
     flows,
     library::Game,
@@ -945,7 +946,7 @@ impl Shelf {
             .into_any_element()
     }
 
-    fn exit_dialog(&self, exit: bool, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn exit_dialog(&self, choice: ExitChoice, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let buttons = div()
             .flex()
             .gap(px(24.0))
@@ -954,15 +955,35 @@ impl Shelf {
                     pal,
                     "exit-cancel".into(),
                     self.t("cancel"),
-                    !exit,
+                    choice == ExitChoice::Cancel,
                     false,
                     false,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.set_screen(Screen::Shelf, cx))),
             )
             .child(
-                self.dialog_button(pal, "exit-quit".into(), self.t("exit"), exit, true, false)
-                    .on_click(cx.listener(|_, _, _, cx| cx.quit())),
+                self.dialog_button(
+                    pal,
+                    "exit-tray".into(),
+                    self.t("exitToTray"),
+                    choice == ExitChoice::Tray,
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.confirm_exit(ExitChoice::Tray, window, cx)
+                })),
+            )
+            .child(
+                self.dialog_button(
+                    pal,
+                    "exit-quit".into(),
+                    self.t("exit"),
+                    choice == ExitChoice::Quit,
+                    true,
+                    false,
+                )
+                .on_click(cx.listener(|_, _, _, cx| crate::tray::quit(cx))),
             );
         let body = div()
             .flex()
@@ -1911,7 +1932,7 @@ impl Render for Shelf {
 
         let mut dialog: Option<AnyElement> = None;
         match &self.screen {
-            Screen::Exit(exit) => dialog = Some(self.exit_dialog(*exit, &pal, cx)),
+            Screen::Exit(choice) => dialog = Some(self.exit_dialog(*choice, &pal, cx)),
             Screen::Controller => dialog = Some(self.controller_dialog(&pal)),
             Screen::Cover(p) => dialog = Some(self.cover_dialog(p, &pal, cx)),
             Screen::Manage(m) => dialog = Some(self.manage_dialog(m, &pal, cx)),

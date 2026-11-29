@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab } from "../src/settingsNavigation.ts";
 
 test("settings categories cover every existing setting exactly once", () => {
-  assert.deepEqual(SETTINGS_TABS.flatMap((tab) => [...tab.rows]).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.deepEqual(SETTINGS_TABS.flatMap((tab) => [...tab.rows]).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 });
 
 test("row navigation stays within the selected category", () => {
@@ -16,7 +16,14 @@ test("row navigation stays within the selected category", () => {
 test("keep-display-awake row is skipped where the platform cannot inhibit display sleep", () => {
   assert.equal(moveSettingsRow("general", 9, 1), 10);
   assert.equal(moveSettingsRow("general", 9, 1, true), 10);
-  assert.equal(moveSettingsRow("general", 9, 1, false), 9);
+  assert.equal(moveSettingsRow("general", 9, 1, false, false), 9);
+});
+
+test("the Home button row is shown only when Windows reports it, and it is the last General row", () => {
+  assert.equal(moveSettingsRow("general", 10, 1, true, true), 20);
+  assert.equal(moveSettingsRow("general", 10, 1, true, false), 10);
+  assert.equal(moveSettingsRow("general", 20, 1, true, true), 20);
+  assert.equal(moveSettingsRow("general", 20, -1, true, true), 10);
 });
 
 test("shoulder navigation wraps across categories", () => {

@@ -12,8 +12,10 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 #[cfg(windows)]
 use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
+mod home_button;
 mod platform;
 mod savesync;
+mod tray;
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -69,6 +71,13 @@ struct StateFile {
     manually_removed_game_ids: Vec<String>,
     #[serde(default)]
     ignored_programs: Vec<IgnoredProgram>,
+    /// Whether G-spot takes over the Home button (see `home_button`).
+    #[serde(default)]
+    home_takeover: bool,
+    /// Xbox Game Bar's Home-button value before the takeover: `-1` when the
+    /// value was absent, otherwise the DWORD. Shared with the GPUI edition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gamebar_home_original: Option<i64>,
 }
 
 /// A program the user hid from the custom-games scan. Shared with the GPUI
@@ -199,6 +208,8 @@ impl Default for StateFile {
             pending_epic_uninstalls: Vec::new(),
             manually_removed_game_ids: Vec::new(),
             ignored_programs: Vec::new(),
+            home_takeover: false,
+            gamebar_home_original: None,
         }
     }
 }
@@ -3486,6 +3497,8 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 sync_display_execution_state(&window, keep_display_awake);
             }
+            let vietnamese = read_state_file(&state_path).language == "vi";
+            tray::setup(app.handle(), vietnamese)?;
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -3516,6 +3529,9 @@ pub fn run() {
             set_theme,
             set_hide_cover_labels,
             set_keep_display_awake,
+            tray::minimize_to_tray,
+            home_button::home_button_status,
+            home_button::set_home_takeover,
             set_always_animate,
             set_controller_scheme,
             set_language,

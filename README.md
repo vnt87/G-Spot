@@ -240,7 +240,7 @@ Press **F11** in the desktop app to toggle fullscreen. The window starts fullscr
 | Rearranging | `Esc` / `Backspace` | Cancel |
 | Shelf | `Esc` / `Backspace` | Open the exit confirmation |
 | Shelf | `F11` | Toggle fullscreen (desktop only) |
-| Exit confirmation | `←` / `→`, `Enter`, `Esc` | Choose, confirm, or cancel |
+| Exit confirmation | `←` / `→`, `Enter`, `Esc` | Choose Cancel, Minimize to tray, or Quit; confirm, or cancel |
 | Cover art | `←` `→` `↑` `↓` | Choose a cover |
 | Cover art | `Enter` | Apply the focused cover |
 | Cover art | `Esc` / `Backspace` | Close |

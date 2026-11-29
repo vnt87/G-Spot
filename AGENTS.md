@@ -144,7 +144,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 | --- | --- | --- |
 | Shelf | ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
 | Controller details | Enter/Esc/Backspace close | A (0) or B (1) close |
-| Exit confirmation | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
+| Exit confirmation | ←/→ choose (Cancel, Minimize to tray, Quit; no wrap), Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
 | Settings | ←/→ choose theme (row 0) or language (row 1), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/toggle/scan, B (1)/Start close |
