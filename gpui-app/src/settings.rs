@@ -3,6 +3,7 @@
 use crate::{
     Cmd, Screen, Shelf, audio,
     controller::{self, SCHEMES},
+    i18n, savesync,
     theme::THEMES,
     ui::with_alpha,
 };
@@ -14,14 +15,16 @@ pub enum Tab {
     Audio,
     Controls,
     Library,
+    SaveSync,
 }
 
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
-pub const TABS: [(Tab, &str, &[usize]); 4] = [
+pub const TABS: [(Tab, &str, &[usize]); 5] = [
     (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10]),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8, 11]),
+    (Tab::SaveSync, "settingsSaveSync", &[13, 14, 15, 16, 17, 18]),
 ];
 
 const ROW_DONE: usize = 12;
@@ -53,6 +56,8 @@ pub struct Settings {
     /// Which music track is highlighted in the tracks row.
     pub track_control: usize,
     pub scan_message: Option<String>,
+    /// The device name being typed in the Save sync tab.
+    pub device_draft: String,
 }
 
 impl Default for Settings {
@@ -64,6 +69,7 @@ impl Default for Settings {
             key_control: 0,
             track_control: 0,
             scan_message: None,
+            device_draft: String::new(),
         }
     }
 }
@@ -71,7 +77,8 @@ impl Default for Settings {
 impl Settings {
     /// True while keystrokes should go into the API key field.
     pub fn is_typing(&self, screen: &Screen) -> bool {
-        matches!(screen, Screen::Settings) && self.row == 3 && self.key_control == 0
+        matches!(screen, Screen::Settings)
+            && ((self.row == 3 && self.key_control == 0) || self.row == savesync::ROW_DEVICE)
     }
 }
 
@@ -149,7 +156,26 @@ impl Shelf {
                 }
             }
             Cmd::Confirm => self.activate_row(row, cx),
-            Cmd::Space if row != 3 => self.activate_row(row, cx),
+            Cmd::Space if row != 3 && row != savesync::ROW_DEVICE => self.activate_row(row, cx),
+            Cmd::Text(text) if row == savesync::ROW_DEVICE => {
+                let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+                if self.settings.device_draft.chars().count() + clean.chars().count() <= 40 {
+                    self.settings.device_draft.push_str(&clean);
+                    cx.notify();
+                }
+            }
+            Cmd::Backspace if row == savesync::ROW_DEVICE => {
+                self.settings.device_draft.pop();
+                cx.notify();
+            }
+            Cmd::Paste if row == savesync::ROW_DEVICE => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let line = text.lines().next().unwrap_or("");
+                    self.settings.device_draft =
+                        line.chars().filter(|c| !c.is_control()).take(40).collect();
+                    cx.notify();
+                }
+            }
             Cmd::Text(text) => {
                 let clean: String = text.chars().filter(|c| !c.is_whitespace()).collect();
                 if self.settings.key_draft.len() + clean.len() <= 128 {
@@ -220,6 +246,7 @@ impl Shelf {
                 cx.notify();
             }
             11 => self.open_ignored(cx),
+            savesync::ROW_ENABLED..=savesync::ROW_ENABLE_ALL => self.sync_activate_row(row, cx),
             _ => self.close_settings(cx),
         }
     }
@@ -913,6 +940,189 @@ impl Shelf {
                     cx,
                 )
             }
+            savesync::ROW_ENABLED => {
+                let on = self.sync.config.enabled;
+                let control = self.toggle_pill(
+                    pal,
+                    savesync::ROW_ENABLED,
+                    on,
+                    self.t("saveSyncOn"),
+                    self.t("saveSyncOff"),
+                    cx,
+                );
+                self.row_shell(
+                    savesync::ROW_ENABLED,
+                    pal,
+                    self.t("saveSyncSettingsTitle"),
+                    self.t("saveSyncDescription"),
+                    control,
+                    cx,
+                )
+            }
+            savesync::ROW_FOLDER => {
+                let folder = self
+                    .sync
+                    .config
+                    .folder
+                    .clone()
+                    .unwrap_or_else(|| self.t("saveSyncFolderNone"));
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(18.0))
+                    .child(
+                        div()
+                            .max_w(px(420.0))
+                            .text_size(px(19.0))
+                            .text_color(rgb(pal.muted))
+                            .line_clamp(2)
+                            .child(folder),
+                    )
+                    .child(
+                        self.chip(
+                            pal,
+                            "savesync-folder".into(),
+                            self.t("saveSyncChooseFolder"),
+                            self.settings.row == savesync::ROW_FOLDER,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sync_activate_row(savesync::ROW_FOLDER, cx)
+                        })),
+                    )
+                    .into_any_element();
+                self.row_shell(
+                    savesync::ROW_FOLDER,
+                    pal,
+                    self.t("saveSyncFolderTitle"),
+                    self.t("saveSyncFolderDescription"),
+                    control,
+                    cx,
+                )
+            }
+            savesync::ROW_DEVICE => {
+                let input_active = self.settings.row == savesync::ROW_DEVICE;
+                let draft = self.settings.device_draft.clone();
+                let field = div()
+                    .id("savesync-device")
+                    .w(px(420.0))
+                    .px(px(18.0))
+                    .py(px(12.0))
+                    .rounded(px(12.0))
+                    .text_size(px(22.0))
+                    .border_2()
+                    .border_color(if input_active {
+                        rgb(pal.signal)
+                    } else {
+                        rgb(pal.panel_edge)
+                    })
+                    .bg(rgb(pal.bg.1))
+                    .text_color(rgb(pal.text))
+                    .child(format!("{draft}{}", if input_active { "▏" } else { "" }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings.row = savesync::ROW_DEVICE;
+                        cx.notify();
+                    }));
+                self.row_shell(
+                    savesync::ROW_DEVICE,
+                    pal,
+                    self.t("saveSyncDeviceTitle"),
+                    self.t("saveSyncDeviceDescription"),
+                    field.into_any_element(),
+                    cx,
+                )
+            }
+            savesync::ROW_CAP => {
+                let control = self
+                    .chip(
+                        pal,
+                        "savesync-cap".into(),
+                        i18n::tf(
+                            self.lang,
+                            "saveSyncCapValue",
+                            &[("count", self.sync.config.size_cap_mb.to_string())],
+                        ),
+                        self.settings.row == savesync::ROW_CAP,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.sync_activate_row(savesync::ROW_CAP, cx)),
+                    )
+                    .into_any_element();
+                self.row_shell(
+                    savesync::ROW_CAP,
+                    pal,
+                    self.t("saveSyncCapTitle"),
+                    self.t("saveSyncCapDescription"),
+                    control,
+                    cx,
+                )
+            }
+            savesync::ROW_MANIFEST => {
+                let status = if self.sync.manifest_games > 0 {
+                    i18n::tf(
+                        self.lang,
+                        "saveSyncManifestStatus",
+                        &[("count", self.sync.manifest_games.to_string())],
+                    )
+                } else {
+                    self.t("saveSyncManifestNever")
+                };
+                let label = if self.sync.busy {
+                    self.t("saveSyncManifestUpdating")
+                } else {
+                    self.t("saveSyncManifestUpdate")
+                };
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(18.0))
+                    .child(
+                        div()
+                            .text_size(px(19.0))
+                            .text_color(rgb(pal.muted))
+                            .child(status),
+                    )
+                    .child(
+                        self.chip(
+                            pal,
+                            "savesync-manifest".into(),
+                            label,
+                            self.settings.row == savesync::ROW_MANIFEST,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sync_activate_row(savesync::ROW_MANIFEST, cx)
+                        })),
+                    )
+                    .into_any_element();
+                self.row_shell(
+                    savesync::ROW_MANIFEST,
+                    pal,
+                    self.t("saveSyncManifestTitle"),
+                    self.t("saveSyncManifestDescription"),
+                    control,
+                    cx,
+                )
+            }
+            savesync::ROW_ENABLE_ALL => {
+                let control = self
+                    .chip(
+                        pal,
+                        "savesync-enable-all".into(),
+                        self.t("saveSyncEnableAll"),
+                        self.settings.row == savesync::ROW_ENABLE_ALL,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sync_activate_row(savesync::ROW_ENABLE_ALL, cx)
+                    }))
+                    .into_any_element();
+                self.row_shell(
+                    savesync::ROW_ENABLE_ALL,
+                    pal,
+                    self.t("saveSyncEnableAllTitle"),
+                    self.t("saveSyncEnableAllDescription"),
+                    control,
+                    cx,
+                )
+            }
             11 => {
                 let count = crate::flows::ignored_programs(&self.state.extra).len();
                 let control = self
@@ -981,8 +1191,9 @@ mod tests {
 
     #[test]
     fn tabs_wrap() {
-        assert_eq!(move_tab(Tab::General, -1), Tab::Library);
-        assert_eq!(move_tab(Tab::Library, 1), Tab::General);
+        assert_eq!(move_tab(Tab::General, -1), Tab::SaveSync);
+        assert_eq!(move_tab(Tab::SaveSync, 1), Tab::General);
+        assert_eq!(move_tab(Tab::Library, 1), Tab::SaveSync);
     }
 
     #[test]
@@ -992,7 +1203,12 @@ mod tests {
             .flat_map(|(.., rows)| rows.iter().copied())
             .collect();
         seen.sort();
-        assert_eq!(seen, (0..=11).collect::<Vec<_>>());
+        let mut expected: Vec<usize> = (0..=11).collect();
+        expected.extend(13..=18);
+        assert_eq!(seen, expected);
+        assert_eq!(rows_of(Tab::SaveSync), &[13, 14, 15, 16, 17, 18]);
+        assert_eq!(move_row(Tab::SaveSync, 18, 1), 18);
+        assert_eq!(move_row(Tab::SaveSync, 13, -1), 13);
     }
 
     #[test]

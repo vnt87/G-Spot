@@ -11,6 +11,7 @@ mod i18n;
 mod launch;
 mod library;
 mod platform;
+mod savesync;
 mod scan;
 mod settings;
 mod state;
@@ -68,6 +69,8 @@ pub enum Cmd {
     Text(String),
     Backspace,
     Paste,
+    /// Open the Save sync dialog for the selected game.
+    SaveSync,
 }
 
 pub struct Reorder {
@@ -152,12 +155,15 @@ pub enum Screen {
     Manage(Box<Manage>),
     Custom(Box<Review>),
     Ignored(Box<IgnoredList>),
+    Sync(Box<savesync::SyncDialog>),
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
 pub struct Running {
     exited: Arc<AtomicBool>,
     was_fullscreen: bool,
+    /// The game that is running, for the push after it exits.
+    game: Game,
 }
 
 pub struct Shelf {
@@ -180,6 +186,8 @@ pub struct Shelf {
     pub hidden: HashSet<String>,
     /// Parent game id -> installed DLC count.
     pub dlc_counts: HashMap<String, usize>,
+    /// Save sync config and background-job flags.
+    pub sync: savesync::SyncState,
     pub covers: HashMap<String, Arc<Image>>,
     /// Blurred copies of covers for the backdrop, built in the background.
     pub backdrops: HashMap<String, Arc<Image>>,
@@ -284,6 +292,9 @@ impl Shelf {
         })
         .detach();
 
+        let sync = savesync::SyncState::load(&path);
+        let mut settings = settings::Settings::default();
+        settings.device_draft = sync.config.device_name.clone();
         let mut this = Self {
             games,
             index,
@@ -298,9 +309,10 @@ impl Shelf {
             theme,
             lang,
             scheme,
-            settings: settings::Settings::default(),
+            settings,
             hidden,
             dlc_counts,
+            sync,
             covers: HashMap::new(),
             backdrops: HashMap::new(),
             backdrop_pending: HashMap::new(),
@@ -336,6 +348,8 @@ impl Shelf {
 
         // Launcher autoscan first, then the custom-games review, like before.
         this.start_scan(false, true, cx);
+        // Retry any save push that failed last time.
+        this.sync_retry_pending(cx);
         this
     }
 
@@ -421,6 +435,7 @@ impl Shelf {
         if let Some(running) = &self.running {
             if running.exited.load(Ordering::SeqCst) {
                 let was_fullscreen = running.was_fullscreen;
+                let finished = running.game.clone();
                 self.running = None;
                 self.pad.reset();
                 window.activate_window();
@@ -429,6 +444,8 @@ impl Shelf {
                 }
                 self.sync_awake();
                 self.audio.resume(self.theme.key(), &self.audio_prefs);
+                // Push this session's saves now that the game has closed.
+                self.sync_after_exit(finished, cx);
                 cx.notify();
             }
             return; // the game owns the controller while it runs
@@ -456,6 +473,7 @@ impl Shelf {
             self.sync_awake();
             if active {
                 self.audio.resume(self.theme.key(), &self.audio_prefs);
+                self.sync_retry_pending(cx);
             } else {
                 self.audio.pause();
             }
@@ -495,6 +513,7 @@ impl Shelf {
             Pad::Confirm => Cmd::Confirm,
             Pad::Back => Cmd::Back,
             Pad::Start => Cmd::Settings,
+            Pad::Select => Cmd::SaveSync,
             Pad::Cover if in_picker => Cmd::Back,
             Pad::Cover => Cmd::Cover,
             Pad::Info if in_picker => Cmd::Remove,
@@ -577,6 +596,7 @@ impl Shelf {
             "s" | "/" if !event.is_held && in_picker => Cmd::Search,
             "," if !event.is_held => Cmd::Settings,
             "c" if !event.is_held => Cmd::Cover,
+            "s" if !event.is_held => Cmd::SaveSync,
             "u" | "delete" if !event.is_held => Cmd::Remove,
             "i" if !event.is_held && self.pad.connected => Cmd::Info,
             "m" if !event.is_held && audio::should_toggle_bgm(key, false) => Cmd::Mute,
@@ -612,6 +632,7 @@ impl Shelf {
             Screen::Manage(_) => self.manage_cmd(cmd, cx),
             Screen::Custom(_) => self.custom_cmd(cmd, cx),
             Screen::Ignored(_) => self.ignored_cmd(cmd, cx),
+            Screen::Sync(_) => self.sync_cmd(cmd, cx),
         }
     }
 
@@ -642,6 +663,7 @@ impl Shelf {
             Cmd::Up => self.start_reorder(cx),
             Cmd::Settings => self.open_settings(cx),
             Cmd::Cover => self.open_cover(cx),
+            Cmd::SaveSync => self.open_sync(cx),
             Cmd::Remove => self.open_manage(cx),
             Cmd::Info if self.pad.connected => self.open_controller(cx),
             Cmd::Back => self.set_screen(Screen::Exit(false), cx),
@@ -713,25 +735,69 @@ impl Shelf {
     }
 
     fn launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.games.get(self.index) else {
+        let Some(game) = self.games.get(self.index).cloned() else {
             return;
         };
-        let (id, exe) = (game.id.clone(), game.exe.clone());
-        match launch::start(&exe) {
+        if self.sync.launching {
+            return;
+        }
+        if !savesync::automatic_enabled(&self.path, &game) {
+            self.start_game(game, window, cx);
+            return;
+        }
+        // Pull the other PC's saves first, off the UI thread. A failure or a
+        // pending decision never blocks the launch.
+        self.sync.launching = true;
+        let message = self.t("saveSyncSyncing");
+        self.say(message);
+        cx.notify();
+        let path = self.path.clone();
+        let synced = game.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { savesync::before_launch(&path, &synced) });
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.sync.launching = false;
+                if let Some(outcome) = outcome {
+                    this.sync_report(&game, outcome, false, cx);
+                }
+                this.start_game(game, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn start_game(&mut self, game: Game, window: &mut Window, cx: &mut Context<Self>) {
+        match launch::start(&game.exe) {
             Ok(exited) => {
-                self.state.last_id = Some(id);
+                self.state.last_id = Some(game.id.clone());
                 self.save_state();
                 let was_fullscreen = window.is_fullscreen();
                 window.minimize_window();
                 self.audio.pause();
-                // Untracked launches (Steam URLs) stay minimized with nothing to wait on.
-                self.running = exited.map(|exited| Running {
-                    exited,
-                    was_fullscreen,
-                });
+                match exited {
+                    Some(exited) => {
+                        self.running = Some(Running {
+                            exited,
+                            was_fullscreen,
+                            game,
+                        });
+                    }
+                    None => {
+                        // Untracked launches (Steam URLs) stay minimized with nothing
+                        // to wait on, so there is no exit to push saves after.
+                        self.running = None;
+                        self.sync_untracked(&game, cx);
+                    }
+                }
                 self.sync_awake();
             }
-            Err(error) => self.say(error),
+            Err(error) => {
+                savesync::clear_running(&game.id);
+                self.say(error);
+            }
         }
         cx.notify();
     }

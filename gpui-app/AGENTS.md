@@ -46,6 +46,7 @@ gpui-app/
     controller.rs label schemes (PlayStation/Xbox/Nintendo), battery info
     launch.rs     start programs, detect exit
     scan.rs       Steam / Epic / GOG / custom-folder discovery
+    savesync.rs   opt-in Save sync (config, manifest download, launch hooks); logic is the shared crates/savesync crate
     uninstall.rs  uninstall plans, Epic recovery, manual removal records
     art.rs        candidates (SteamGridDB, Steam CDN), download, normalize, store
     audio.rs      embedded BGM/SFX, preferences, long-press helpers

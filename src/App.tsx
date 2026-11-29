@@ -3,6 +3,20 @@ import { Gamepad2 } from "lucide-react";
 import Settings from "./Settings";
 import CustomGamesReview from "./CustomGamesReview";
 import IgnoredProgramsDialog from "./IgnoredProgramsDialog";
+import SaveSyncDialog, { describeOutcome, type SaveSyncInput } from "./SaveSyncDialog";
+import {
+  activateSaveSyncRow,
+  configureSaveSync,
+  enableAllSaveSyncGames,
+  onSaveSyncResult,
+  pickSaveSyncFolder,
+  refreshSaveSyncManifest,
+  retryPendingSaveSync,
+  saveSyncStatus as loadSaveSyncStatus,
+  type SaveSyncSettings,
+  type SaveSyncStatus,
+  type SyncOutcome,
+} from "./saveSync";
 import { SETTINGS_TABS, moveSettingsRow, moveSettingsTab, type SettingsTab } from "./settingsNavigation";
 import {
   playSwitchSfx,
@@ -216,6 +230,14 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("display");
   const settingsTabRef = useRef<SettingsTab>("display");
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
+  const [saveSync, setSaveSync] = useState<SaveSyncStatus | null>(null);
+  const [saveSyncBusy, setSaveSyncBusy] = useState(false);
+  const [saveSyncDialog, setSaveSyncDialog] = useState<{ gameId: string; outcome: SyncOutcome | null } | null>(null);
+  const saveSyncOpenRef = useRef(false);
+  const saveSyncInputRef = useRef<((input: SaveSyncInput) => void) | null>(null);
+  const saveSyncRef = useRef<SaveSyncStatus | null>(null);
+  saveSyncRef.current = saveSync;
+  saveSyncOpenRef.current = saveSyncDialog !== null;
   const [art, setArt] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
   const [customGameCandidates, setCustomGameCandidates] = useState<GameDraft[] | null>(null);
@@ -420,6 +442,153 @@ export default function App() {
       return 0;
     });
   }, []);
+
+  const openSaveSync = useCallback((gameId?: string, outcome: SyncOutcome | null = null) => {
+    if (
+      saveSyncOpenRef.current ||
+      controllerDetailsRef.current ||
+      exitOpenRef.current ||
+      uninstallOpenRef.current ||
+      pickerRef.current ||
+      reorderRef.current ||
+      screenRef.current !== "shelf"
+    ) {
+      return;
+    }
+    const id = gameId ?? gamesRef.current[indexRef.current]?.id;
+    if (!id || !gamesRef.current.some((game) => game.id === id)) return;
+    if (!isDesktop()) {
+      showToast(t("saveSyncOnlyDesktop"));
+      return;
+    }
+    saveSyncOpenRef.current = true;
+    setSaveSyncDialog({ gameId: id, outcome });
+  }, [showToast, t]);
+
+  const closeSaveSync = useCallback(() => {
+    saveSyncOpenRef.current = false;
+    setSaveSyncDialog(null);
+  }, []);
+
+  const changeSaveSyncSettings = useCallback(async (patch: Partial<SaveSyncSettings>) => {
+    const current = saveSyncRef.current;
+    if (!current || saveSyncBusy) return;
+    setSaveSyncBusy(true);
+    try {
+      const next = await configureSaveSync({
+        enabled: current.enabled,
+        folder: current.folder,
+        deviceName: current.deviceName,
+        sizeCapMb: current.sizeCapMb,
+        ...patch,
+      });
+      setSaveSync(next);
+      // The save-location list is downloaded once, right after sync is turned on.
+      if (patch.enabled && next.enabled && next.manifestGames === 0) {
+        setSaveSync(await refreshSaveSyncManifest(false));
+      }
+      showToast(t("saveSyncSavedToast"));
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+    } finally {
+      setSaveSyncBusy(false);
+    }
+  }, [saveSyncBusy, showToast, t]);
+
+  const pickSyncFolder = useCallback(async () => {
+    try {
+      const folder = await pickSaveSyncFolder(t("saveSyncFolderTitle"));
+      if (folder) await changeSaveSyncSettings({ folder });
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+    }
+  }, [changeSaveSyncSettings, showToast, t]);
+
+  const updateSaveSyncManifest = useCallback(async () => {
+    if (saveSyncBusy) return;
+    setSaveSyncBusy(true);
+    try {
+      setSaveSync(await refreshSaveSyncManifest(true));
+      showToast(t("saveSyncManifestUpdated"));
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+    } finally {
+      setSaveSyncBusy(false);
+    }
+  }, [saveSyncBusy, showToast, t]);
+
+  const enableAllSaveSync = useCallback(async () => {
+    if (saveSyncBusy) return;
+    setSaveSyncBusy(true);
+    try {
+      setSaveSync(await enableAllSaveSyncGames());
+      showToast(t("saveSyncEnabledAllToast"));
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+    } finally {
+      setSaveSyncBusy(false);
+    }
+  }, [saveSyncBusy, showToast, t]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let active = true;
+    const refresh = () => {
+      void loadSaveSyncStatus()
+        .then((status) => {
+          if (active && status) setSaveSync(status);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    void retryPendingSaveSync().then(refresh).catch(() => {});
+    const onFocus = () => {
+      void retryPendingSaveSync().then(refresh).catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    let unlisten: (() => void) | null = null;
+    void onSaveSyncResult((event) => {
+      refresh();
+      if (event.outcome.kind === "needsChoice") {
+        // A decision is needed, so bring the choice to the screen instead of a toast.
+        if (!saveSyncOpenRef.current) openSaveSync(event.gameId, event.outcome);
+        return;
+      }
+      showToast(
+        translate(languageRef.current, "saveSyncToast", {
+          title: event.title,
+          message: describeOutcome(languageRef.current, event.outcome, saveSyncRef.current?.sizeCapMb),
+        }),
+      );
+    }).then((stop) => {
+      if (active) unlisten = stop;
+      else stop();
+    });
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+      unlisten?.();
+    };
+  }, [openSaveSync, showToast]);
+
+  const saveSyncBadge = (gameId: string) => {
+    const status = saveSync?.enabled
+      ? saveSync.games.find((entry) => entry.id === gameId && entry.enabled)?.lastStatus
+      : null;
+    if (!status) return null;
+    const labels: Record<string, TranslationKey> = {
+      synced: "saveSyncBadgeSynced",
+      conflict: "saveSyncBadgeConflict",
+      "needs-choice": "saveSyncBadgeChoose",
+      offline: "saveSyncBadgeOffline",
+      "too-large": "saveSyncBadgeTooLarge",
+      "needs-location": "saveSyncBadgeLocation",
+      unsupported: "saveSyncBadgeUnsupported",
+    };
+    const label = labels[status];
+    if (!label) return null;
+    return <span className={`card-sync is-${status}`}>{t(label)}</span>;
+  };
 
   const closeUninstall = useCallback(() => {
     if (uninstallBusyRef.current) return;
@@ -1617,6 +1786,7 @@ export default function App() {
           else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
           else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
           else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
+          else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
@@ -1661,6 +1831,9 @@ export default function App() {
       } else if (event.key === "u" || event.key === "U" || event.key === "Delete") {
         event.preventDefault();
         void openUninstall();
+      } else if (event.key === "s" || event.key === "S") {
+        event.preventDefault();
+        openSaveSync();
       } else if ((event.key === "i" || event.key === "I") && navigator.getGamepads().some((pad) => pad?.connected)) {
         event.preventDefault();
         openControllerDetails();
@@ -1671,7 +1844,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -1707,6 +1880,7 @@ export default function App() {
     let previousX = false;
     let previousRightBumper = false;
     let previousLeftBumper = false;
+    let previousSelect = false;
     let wasConnected = false;
     let controllerSignature = "";
 
@@ -1723,6 +1897,7 @@ export default function App() {
         let rightBumper = false;
         let leftBumper = false;
         let start = false;
+        let buttonSelect = false;
         let connected = false;
         const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
         const availableControllers: ControllerInfo[] = [];
@@ -1743,6 +1918,7 @@ export default function App() {
           leftBumper = leftBumper || Boolean(pad.buttons[4]?.pressed);
           rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
+          buttonSelect = buttonSelect || Boolean(pad.buttons[8]?.pressed);
         }
         if (connected !== wasConnected) {
           wasConnected = connected;
@@ -1755,7 +1931,16 @@ export default function App() {
         }
         if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
         else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
-        if (ignoredOpenRef.current) {
+        if (saveSyncOpenRef.current) {
+          held.clear();
+          const send = saveSyncInputRef.current;
+          if (send) {
+            if ((left && !previousLeft) || (up && !previousUp)) send("prev");
+            if ((right && !previousRight) || (down && !previousDown)) send("next");
+            if (buttonA && !previousA) send("confirm");
+            if (buttonB && !previousB) send("back");
+          }
+        } else if (ignoredOpenRef.current) {
           held.clear();
           const rows = Array.from(
             document.querySelectorAll<HTMLElement>(".ignored-panel button:not(:disabled)"),
@@ -1870,6 +2055,7 @@ export default function App() {
             else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
             else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
             else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
+            else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
             else closeSettings();
           }
         } else {
@@ -1883,6 +2069,7 @@ export default function App() {
             if (buttonY && !previousY) void openArtPicker();
             if (buttonX && !previousX) openControllerDetails();
             if (rightBumper && !previousRightBumper) void openUninstall();
+            if (buttonSelect && !previousSelect) openSaveSync();
             if (up && !previousUp) startReorder();
             if (start && !previousStart) openSettings();
           }
@@ -1900,6 +2087,7 @@ export default function App() {
         previousX = buttonX;
         previousRightBumper = rightBumper;
         previousLeftBumper = leftBumper;
+        previousSelect = buttonSelect;
       } else {
         held.clear();
         resetGamepadHolds(gamepadHoldsRef.current);
@@ -1914,6 +2102,7 @@ export default function App() {
         previousX = false;
         previousRightBumper = false;
         previousLeftBumper = false;
+        previousSelect = false;
       }
       frame = window.requestAnimationFrame(loop);
     };
@@ -1923,7 +2112,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;
@@ -1981,7 +2170,7 @@ export default function App() {
       <ArtworkBackdrop src={selected ? art[selected.id] ?? null : null} />
       <div className="glow" />
       {reorderState && <div className="reorder-dim" aria-hidden="true" />}
-      <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen}>
+      <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
         <div className="brand">
           <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
           <span className="wordmark">G-Spot</span>
@@ -2036,7 +2225,7 @@ export default function App() {
 
       <section
         className="hero"
-        inert={exitOpen || controllerDetailsOpen || uninstallOpen}
+        inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
         onClick={() => {
           if (!settingsOpen && !reorderRef.current) activateRef.current();
         }}
@@ -2088,6 +2277,12 @@ export default function App() {
             onSaveKey={saveKey}
             onClearKey={clearKey}
             onScan={() => scanLaunchers(true)}
+            saveSync={saveSync}
+            saveSyncBusy={saveSyncBusy}
+            onSaveSyncSettings={(patch) => void changeSaveSyncSettings(patch)}
+            onSaveSyncPickFolder={() => void pickSyncFolder()}
+            onSaveSyncManifest={() => void updateSaveSyncManifest()}
+            onSaveSyncEnableAll={() => void enableAllSaveSync()}
             onManageIgnored={() => {
               ignoredOpenRef.current = true;
               setIgnoredOpen(true);
@@ -2126,7 +2321,7 @@ export default function App() {
         )}
       </section>
 
-      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen}>
+      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
         {liftedGame && reorderState && reorderPhase && (
           <article
             className={`card reorder-lifted is-${reorderPhase}`}
@@ -2218,6 +2413,7 @@ export default function App() {
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>
               {!game.ready && <span className="card-pill">{t("link")}</span>}
+              {saveSyncBadge(game.id)}
               {art[game.id] ? (
                 <img className="card-art" src={art[game.id]} alt="" draggable={false} />
               ) : (
@@ -2260,7 +2456,7 @@ export default function App() {
         </div>
       </div>
 
-      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
+      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
         {reorderState ? (
           <>
             <p>
@@ -2311,6 +2507,12 @@ export default function App() {
               <p>
                 {controllerConnected ? <GamepadButtonHint index={5} scheme={controllerScheme} /> : <kbd>U</kbd>}
                 <span>{t("uninstall")}</span>
+              </p>
+            )}
+            {selected && saveSync?.enabled && saveSync.games.some((entry) => entry.id === selected.id && entry.eligible) && (
+              <p>
+                <kbd>{controllerConnected ? "Select" : "S"}</kbd>
+                <span>{t("saveSyncHint")}</span>
               </p>
             )}
             <p>
@@ -2507,6 +2709,18 @@ export default function App() {
             </p>
           </div>
         </div>
+      )}
+
+      {saveSyncDialog && games.some((game) => game.id === saveSyncDialog.gameId) && (
+        <SaveSyncDialog
+          language={language}
+          game={games.find((game) => game.id === saveSyncDialog.gameId)!}
+          status={saveSync}
+          initialOutcome={saveSyncDialog.outcome}
+          inputRef={saveSyncInputRef}
+          onClose={closeSaveSync}
+          onStatus={setSaveSync}
+        />
       )}
 
       {uninstallOpen && (

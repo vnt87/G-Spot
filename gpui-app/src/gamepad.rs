@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::XboxController::{
-    XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BUTTON_FLAGS, XINPUT_GAMEPAD_DPAD_DOWN,
-    XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_UP,
-    XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_START,
-    XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE, XInputGetState,
+    XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_BUTTON_FLAGS,
+    XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
+    XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER,
+    XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE, XInputGetState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub enum Pad {
     /// B
     Back,
     Start,
+    /// Back / Select: the Save sync dialog
+    Select,
     /// Y
     Cover,
     /// X
@@ -83,6 +85,7 @@ impl Gamepad {
             (Pad::Confirm, has(XINPUT_GAMEPAD_A)),
             (Pad::Back, has(XINPUT_GAMEPAD_B)),
             (Pad::Start, has(XINPUT_GAMEPAD_START)),
+            (Pad::Select, has(XINPUT_GAMEPAD_BACK)),
             (Pad::Cover, has(XINPUT_GAMEPAD_Y)),
             (Pad::Info, has(XINPUT_GAMEPAD_X)),
             (Pad::Prev, has(XINPUT_GAMEPAD_LEFT_SHOULDER)),

@@ -294,7 +294,7 @@ Theme selection is persisted in `state.json`. CSS overrides are scoped under `ht
 
 ## Data and storage
 
-G-Spot stores everything locally as JSON. There is no database and no cloud sync.
+G-Spot stores everything locally as JSON. There is no database and no hosted service. Optional Save sync (off by default) can keep GOG and custom games' savegames in step between PCs through a folder you choose.
 
 | Run mode | Library | State | Artwork |
 | --- | --- | --- | --- |

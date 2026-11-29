@@ -34,7 +34,7 @@ The current baseline is **0.1.0**: a working fullscreen shelf with linking, laun
 ## Guiding principles
 
 1. **Couch-first.** Every action must work from a controller, then a keyboard, then a mouse — in that order of priority.
-2. **Local-first and private.** No accounts, telemetry, or network dependency for core use. Any online feature must be optional.
+2. **Local-first and private.** No accounts, telemetry, or mandatory network dependency for core use. Any online or sync feature must be optional and off by default.
 3. **Safe by default.** Only allowlisted program types and URL schemes are launched. Native permissions stay minimal.
 4. **Protect the library.** User data is more valuable than any feature. Saves must be durable, migrations reversible, and corruption recoverable.
 5. **Small and legible.** Prefer plain React, CSS, and a small Rust surface over frameworks and broad dependencies.
@@ -370,6 +370,20 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 
 ---
 
+## Savegame Sync (unscheduled)
+
+Opt-in sync of savegames for GOG and custom games between PCs through a user-chosen folder (NAS share, cloud-drive folder, Syncthing). Steam and Epic games are excluded because their stores sync saves. Design: [Savegame Sync](docs/superpowers/specs/2026-11-29-savegame-sync-design.md).
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| M1 | `gspot-savesync` crate, Tauri commands, Settings tab, per-game dialog, manual push, pull and restore | Implemented in the Tauri edition and exercised end to end in the native app on one PC; two-PC smoke test pending |
+| M2 | Automatic pull before launch and push after exit, conflict handling, retry queue | Implemented in the Tauri edition (a real tracked launch pulled before and pushed after exit); two-PC smoke test pending |
+| M3 | GPUI edition parity, glossary and decision record | Implemented. The GPUI build, its tests and a launch smoke pass; its Save sync screens have not been exercised by hand |
+
+Known limits: Windows-to-Windows only, files only (no registry saves), no encryption at rest, folder transport only. Direct p2p, WebDAV and cloud APIs would be new `Transport` backends.
+
+---
+
 ## Cross-cutting workstreams
 
 These continue across releases and should be considered in every change.
@@ -501,7 +515,7 @@ For now, G-Spot is not trying to be:
 - A DRM bypass or a way to launch games you do not own.
 - A storefront client, downloader, or account manager.
 - A mod manager or emulator frontend with bundled cores.
-- A cloud-sync or always-online service.
+- A mandatory cloud service or hosted backend. Opt-in savegame sync through a folder the user chooses is supported (see [the Savegame Sync design](docs/superpowers/specs/2026-11-29-savegame-sync-design.md) and [ADR 0001](docs/adr/0001-opt-in-folder-save-sync.md)).
 - A mobile or web-hosted product.
 - A telemetry or recommendation platform.
 - A general-purpose desktop launcher for documents and apps.

@@ -4,6 +4,7 @@ Notable changes to G-Spot are documented here. Each release tag must have a matc
 
 ## [Unreleased]
 
+- Added opt-in Save sync (both the Tauri and GPUI editions, Windows; both read and write the same `savesync.json`): keeps savegames for GOG and custom games in step between PCs through a shared folder such as a NAS share or a cloud-drive folder. Save locations come from the community Ludusavi manifest, with a manual folder picker for other games. Pushes after a game exits and pulls before it starts, keeps the last five backups per game, asks before overwriting when both PCs changed, and never blocks a launch. Open it with S or the Select button, and configure it under Settings > Save sync.
 - Further platform smoke testing and polish.
 
 ## [0.1.0] - 2026-11-27

@@ -1070,8 +1070,32 @@ kbd {
 .settings-list[data-tab="audio"] > :not(:nth-child(6)):not(:nth-child(7)):not(:nth-child(8)),
 .settings-list[data-tab="controls"] > :not(:nth-child(3)),
 .settings-list[data-tab="library"] > :not(:nth-child(4)):not(:nth-child(9)):not(:nth-child(12)),
-.settings-list[data-tab="general"] > :not(:nth-child(2)) {
+.settings-list[data-tab="general"] > :not(:nth-child(2)),
+.settings-list[data-tab="savesync"] > :not(.savesync-section) {
   display: none;
+}
+
+.savesync-note {
+  margin: 0 0 1rem;
+  padding: 0.9em 1.1em;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: clamp(15px, 1.1vw, 20px);
+}
+
+.savesync-content {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+
+.savesync-value {
+  margin: 0;
+  max-width: 36ch;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: clamp(14px, 1vw, 18px);
 }
 
 .settings .settings-list {
@@ -2742,4 +2766,45 @@ html[data-theme="famicom"] .toast {
   box-shadow:
     0 5px 0 #742522,
     0 14px 22px rgba(47, 28, 24, 0.28);
+}
+
+.card-sync {
+  position: absolute;
+  right: 0.7em;
+  bottom: 0.7em;
+  z-index: 3;
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #f4f1ea;
+  font-size: clamp(11px, 0.8vw, 14px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.card-sync.is-synced {
+  color: #8fe0a8;
+}
+
+.card-sync.is-conflict,
+.card-sync.is-needs-choice,
+.card-sync.is-too-large,
+.card-sync.is-needs-location,
+.card-sync.is-unsupported {
+  color: #ffd166;
+}
+
+.card-sync.is-offline {
+  color: #c4c0b6;
+}
+
+.savesync-dialog .savesync-actions {
+  flex-direction: column;
+}
+
+.savesync-dialog .savesync-message {
+  margin: 0.4em 0 0;
+  color: var(--signal);
+  font-size: clamp(16px, 1.2vw, 21px);
 }

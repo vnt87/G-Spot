@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Monitor, Volume2, Gamepad2, Library, Settings2 } from "lucide-react";
+import { Monitor, Volume2, Gamepad2, Library, RefreshCw, Settings2 } from "lucide-react";
 import { SETTINGS_TABS, type SettingsTab } from "./settingsNavigation";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import ControllerDiagram from "./ControllerDiagram";
 import { translate } from "./i18n";
+import { nextSizeCap, type SaveSyncSettings, type SaveSyncStatus } from "./saveSync";
 import type { ControllerScheme, Language, ThemeName } from "./types";
 
 type SettingsProps = {
@@ -34,6 +35,12 @@ type SettingsProps = {
   onClearKey: () => Promise<boolean>;
   onScan: () => Promise<number>;
   onManageIgnored: () => void;
+  saveSync: SaveSyncStatus | null;
+  saveSyncBusy: boolean;
+  onSaveSyncSettings: (patch: Partial<SaveSyncSettings>) => void;
+  onSaveSyncPickFolder: () => void;
+  onSaveSyncManifest: () => void;
+  onSaveSyncEnableAll: () => void;
 };
 
 const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: "nightDetail" | "physicalDetail" | "famicomDetail" }[] = [
@@ -70,15 +77,32 @@ export default function Settings({
   onClearKey,
   onScan,
   onManageIgnored,
+  saveSync,
+  saveSyncBusy,
+  onSaveSyncSettings,
+  onSaveSyncPickFolder,
+  onSaveSyncManifest,
+  onSaveSyncEnableAll,
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
-  const icons = [Monitor, Volume2, Gamepad2, Library, Settings2];
-  const tabLabels = ["settingsDisplay", "settingsAudio", "settingsControlsTab", "settingsLibrary", "settingsGeneral"] as const;
+  const icons = [Monitor, Volume2, Gamepad2, Library, RefreshCw, Settings2];
+  const tabLabels = ["settingsDisplay", "settingsAudio", "settingsControlsTab", "settingsLibrary", "settingsSaveSync", "settingsGeneral"] as const;
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
+  const [deviceDraft, setDeviceDraft] = useState(saveSync?.deviceName ?? "");
+
+  useEffect(() => {
+    if (saveSync) setDeviceDraft(saveSync.deviceName);
+  }, [saveSync?.deviceName]);
+
+  const commitDeviceName = () => {
+    const name = deviceDraft.trim();
+    if (saveSync && name && name !== saveSync.deviceName) onSaveSyncSettings({ deviceName: name });
+    else if (saveSync) setDeviceDraft(saveSync.deviceName);
+  };
 
   useEffect(() => {
     document.getElementById(`theme-${theme}`)?.focus({ preventScroll: true });
@@ -646,6 +670,219 @@ export default function Settings({
             </button>
           </div>
         </section>
+
+        {tab === "savesync" && (
+          <>
+            {(!saveSync || !saveSync.supported) && (
+              <p className="savesync-note savesync-section" role="status">
+                {t(saveSync ? "saveSyncWindowsOnly" : "saveSyncOnlyDesktop")}
+              </p>
+            )}
+            <section
+              className={row === 13 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-enabled-title"
+              aria-describedby="savesync-enabled-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">14</span>
+                <div>
+                  <h2 id="savesync-enabled-title">{t("saveSyncSettingsTitle")}</h2>
+                  <p id="savesync-enabled-description">{t("saveSyncDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content">
+                <button
+                  id="savesync-enabled"
+                  type="button"
+                  className={saveSync?.enabled ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+                  role="switch"
+                  aria-checked={Boolean(saveSync?.enabled)}
+                  aria-labelledby="savesync-enabled-title"
+                  aria-describedby="savesync-enabled-description"
+                  disabled={!saveSync?.supported || saveSyncBusy}
+                  onFocus={() => onRow(13)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(13);
+                    if (saveSync) onSaveSyncSettings({ enabled: !saveSync.enabled });
+                  }}
+                >
+                  <span className="preference-toggle-indicator" aria-hidden="true" />
+                  <span>{saveSync?.enabled ? t("saveSyncOn") : t("saveSyncOff")}</span>
+                </button>
+              </div>
+            </section>
+
+            <section
+              className={row === 14 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-folder-title"
+              aria-describedby="savesync-folder-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">15</span>
+                <div>
+                  <h2 id="savesync-folder-title">{t("saveSyncFolderTitle")}</h2>
+                  <p id="savesync-folder-description">{t("saveSyncFolderDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content savesync-content">
+                <button
+                  id="savesync-folder"
+                  type="button"
+                  className="key-button"
+                  disabled={!saveSync?.supported || saveSyncBusy}
+                  aria-describedby="savesync-folder-description savesync-folder-value"
+                  onFocus={() => onRow(14)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(14);
+                    onSaveSyncPickFolder();
+                  }}
+                >
+                  {t("saveSyncChooseFolder")}
+                </button>
+                <p id="savesync-folder-value" className="savesync-value">
+                  {saveSync?.folder ?? t("saveSyncFolderNone")}
+                </p>
+              </div>
+            </section>
+
+            <section
+              className={row === 15 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-device-title"
+              aria-describedby="savesync-device-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">16</span>
+                <div>
+                  <h2 id="savesync-device-title">{t("saveSyncDeviceTitle")}</h2>
+                  <p id="savesync-device-description">{t("saveSyncDeviceDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content">
+                <label className="key-field">
+                <input
+                  id="savesync-device"
+                  type="text"
+                  maxLength={40}
+                  value={deviceDraft}
+                  disabled={!saveSync?.supported || saveSyncBusy}
+                  aria-label={t("saveSyncDeviceLabel")}
+                  onFocus={() => onRow(15)}
+                  onChange={(event) => setDeviceDraft(event.target.value)}
+                  onBlur={commitDeviceName}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      commitDeviceName();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+                </label>
+              </div>
+            </section>
+
+            <section
+              className={row === 16 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-cap-title"
+              aria-describedby="savesync-cap-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">17</span>
+                <div>
+                  <h2 id="savesync-cap-title">{t("saveSyncCapTitle")}</h2>
+                  <p id="savesync-cap-description">{t("saveSyncCapDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content">
+                <button
+                  id="savesync-cap"
+                  type="button"
+                  className="key-button"
+                  disabled={!saveSync?.supported || saveSyncBusy}
+                  aria-describedby="savesync-cap-description"
+                  onFocus={() => onRow(16)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(16);
+                    if (saveSync) onSaveSyncSettings({ sizeCapMb: nextSizeCap(saveSync.sizeCapMb) });
+                  }}
+                >
+                  {t("saveSyncCapValue", { count: saveSync?.sizeCapMb ?? 200 })}
+                </button>
+              </div>
+            </section>
+
+            <section
+              className={row === 17 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-manifest-title"
+              aria-describedby="savesync-manifest-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">18</span>
+                <div>
+                  <h2 id="savesync-manifest-title">{t("saveSyncManifestTitle")}</h2>
+                  <p id="savesync-manifest-description">{t("saveSyncManifestDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content savesync-content">
+                <button
+                  id="savesync-manifest"
+                  type="button"
+                  className="key-button"
+                  disabled={!saveSync?.enabled || saveSyncBusy}
+                  aria-describedby="savesync-manifest-description savesync-manifest-status"
+                  onFocus={() => onRow(17)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(17);
+                    onSaveSyncManifest();
+                  }}
+                >
+                  {saveSyncBusy ? t("saveSyncManifestUpdating") : t("saveSyncManifestUpdate")}
+                </button>
+                <p id="savesync-manifest-status" className="savesync-value" role="status" aria-live="polite">
+                  {saveSync && saveSync.manifestGames > 0
+                    ? t("saveSyncManifestStatus", { count: saveSync.manifestGames })
+                    : t("saveSyncManifestNever")}
+                </p>
+              </div>
+            </section>
+
+            <section
+              className={row === 18 ? "setting savesync-section is-focused" : "setting savesync-section"}
+              aria-labelledby="savesync-enable-all-title"
+              aria-describedby="savesync-enable-all-description"
+            >
+              <div className="setting-copy">
+                <span className="setting-index" aria-hidden="true">19</span>
+                <div>
+                  <h2 id="savesync-enable-all-title">{t("saveSyncEnableAllTitle")}</h2>
+                  <p id="savesync-enable-all-description">{t("saveSyncEnableAllDescription")}</p>
+                </div>
+              </div>
+              <div className="setting-content">
+                <button
+                  id="savesync-enable-all"
+                  type="button"
+                  className="key-button"
+                  disabled={!saveSync?.enabled || saveSyncBusy}
+                  aria-describedby="savesync-enable-all-description"
+                  onFocus={() => onRow(18)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRow(18);
+                    onSaveSyncEnableAll();
+                  }}
+                >
+                  {t("saveSyncEnableAll")}
+                </button>
+              </div>
+            </section>
+          </>
+        )}
       </div>
 
       <footer className="settings-footer">

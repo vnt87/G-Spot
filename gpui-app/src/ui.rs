@@ -260,6 +260,16 @@ impl Shelf {
                     };
                     hints.push(self.hint(un, self.t("uninstall"), pal));
                 }
+                if let Some(game) = self.selected()
+                    && self.sync.config.enabled
+                    && gspot_savesync::eligible(&game.id, &game.exe)
+                {
+                    hints.push(self.hint(
+                        self.kbd(pal, if pad { "Select" } else { "S" }),
+                        self.t("saveSyncHint"),
+                        pal,
+                    ));
+                }
                 hints.push(self.hint(
                     self.kbd(pal, if pad { "Start" } else { "," }),
                     self.t("settings"),
@@ -653,6 +663,22 @@ impl Shelf {
                         .opacity(0.85)
                         .child(format!("{number:02}")),
                 )
+                .when_some(self.sync_badge(&game.id), |d, text| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(40.0))
+                            .right(px(10.0))
+                            .px(px(10.0))
+                            .py(px(2.0))
+                            .rounded(px(999.0))
+                            .bg(with_alpha(rgb(0x000000).into(), 0.62))
+                            .text_color(rgb(0xFFFFFF))
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child(text),
+                    )
+                })
                 .when(!game.ready(), |d| {
                     d.child(
                         div()
@@ -810,7 +836,7 @@ impl Shelf {
 
     // ---- dialogs ----
 
-    fn overlay(&self, pal: &Palette, body: AnyElement) -> AnyElement {
+    pub(crate) fn overlay(&self, pal: &Palette, body: AnyElement) -> AnyElement {
         div()
             .absolute()
             .top_0()
@@ -837,7 +863,7 @@ impl Shelf {
             .into_any_element()
     }
 
-    fn dialog_button(
+    pub(crate) fn dialog_button(
         &self,
         pal: &Palette,
         id: String,
@@ -871,7 +897,12 @@ impl Shelf {
             .child(label)
     }
 
-    fn eyebrow_title(&self, pal: &Palette, eyebrow: String, title: String) -> AnyElement {
+    pub(crate) fn eyebrow_title(
+        &self,
+        pal: &Palette,
+        eyebrow: String,
+        title: String,
+    ) -> AnyElement {
         div()
             .flex()
             .flex_col()
@@ -892,7 +923,7 @@ impl Shelf {
             .into_any_element()
     }
 
-    fn confirm_hint(&self) -> String {
+    pub(crate) fn confirm_hint(&self) -> String {
         if self.pad.connected {
             self.tf(
                 "chooseConfirmCancelGamepad",
@@ -906,7 +937,7 @@ impl Shelf {
         }
     }
 
-    fn hint_line(&self, pal: &Palette, text: String) -> AnyElement {
+    pub(crate) fn hint_line(&self, pal: &Palette, text: String) -> AnyElement {
         div()
             .text_size(px(19.0))
             .text_color(rgb(pal.muted))
@@ -1538,7 +1569,7 @@ impl Shelf {
             "ignoreSelectedGames",
             &[("count", r.selected.len().to_string())],
         );
-        let check =|on: bool| if on { "☑" } else { "☐" };
+        let check = |on: bool| if on { "☑" } else { "☐" };
         let row = |id: usize,
                    focused: bool,
                    on: bool,
@@ -1700,7 +1731,12 @@ impl Shelf {
         self.overlay(pal, body)
     }
 
-    fn ignored_dialog(&self, list: &IgnoredList, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn ignored_dialog(
+        &self,
+        list: &IgnoredList,
+        pal: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let n = list.items.len();
         // A window of rows around the focused one.
         let window_size = 6usize;
@@ -1775,11 +1811,7 @@ impl Shelf {
             .flex_col()
             .gap(px(16.0))
             .w(px(900.0))
-            .child(self.eyebrow_title(
-                pal,
-                self.t("settingsLibrary"),
-                self.t("ignoredPrograms"),
-            ))
+            .child(self.eyebrow_title(pal, self.t("settingsLibrary"), self.t("ignoredPrograms")))
             .child(
                 div()
                     .text_size(px(21.0))
@@ -1885,6 +1917,7 @@ impl Render for Shelf {
             Screen::Manage(m) => dialog = Some(self.manage_dialog(m, &pal, cx)),
             Screen::Custom(r) => dialog = Some(self.custom_dialog(r, &pal, cx)),
             Screen::Ignored(list) => dialog = Some(self.ignored_dialog(list, &pal, cx)),
+            Screen::Sync(d) => dialog = Some(self.sync_dialog(d, &pal, cx)),
             _ => {}
         }
 

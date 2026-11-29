@@ -16,6 +16,7 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "da3a2740330a76c4c
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "da3a2740330a76c4c5985a4e34186962b5486db4" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+gspot-savesync = { path = "../crates/savesync" }
 ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 winreg = "0.56"

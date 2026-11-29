@@ -37,11 +37,16 @@ src/
   shelf.ts            Tauri IPC bridge, browser-preview fallback, path/draft helpers
   types.ts            Game, GameDraft, Shelf, ThemeName
   sampleLibrary.ts    preview games + accent palette
+  saveSync.ts         Save sync IPC wrappers, types, and settings-row helpers
+  SaveSyncDialog.tsx  per-game Save sync dialog (S / Select)
   App.css             all styling; Night base + Physical/Famicom overrides under theme selectors
 src-tauri/
   src/main.rs         binary entry
   src/lib.rs          commands, JSON storage, validation, launch/restore, unit tests
   src/platform/       target validation, launching, scanning, and uninstall seams
+  src/savesync.rs     Save sync commands and launch hooks (logic lives in crates/savesync)
+crates/
+  savesync/           gspot-savesync: manifest, snapshots, conflict engine, folder transport (no Tokio, no network)
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
 data/
@@ -91,6 +96,14 @@ Called from `src/shelf.ts` with `invoke`:
 | `auto_artwork` | `{ gameId: string }` | `ShelfView \| null` |
 | `clear_artwork` | `{ gameId: string }` | `ShelfView` |
 | `artwork_image` | `{ id: string }` | base64 image data or `null` |
+| `savesync_status` | — | `SaveSyncStatus` (config summary and per-game state, no folder I/O) |
+| `savesync_configure` | `{ settings }` | `SaveSyncStatus` |
+| `savesync_refresh_manifest` | `{ force }` | `SaveSyncStatus` (the only network call; Ludusavi manifest) |
+| `savesync_enable_game` / `savesync_enable_all` | `{ request }` / — | `SaveSyncStatus` |
+| `savesync_remote_games` | — | `RemoteGame[]` |
+| `savesync_run` / `savesync_resolve` | `{ gameId, action \| choice }` | `SaveSyncResult` |
+| `savesync_backups` / `savesync_restore` | `{ gameId[, backupId] }` | `BackupInfo[]` / `SaveSyncResult` |
+| `savesync_retry_pending` | — | `void` |
 
 Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Result<_, String>` with user-facing messages that are surfaced in a toast. If a command shape/name changes, update both `lib.rs` and `shelf.ts`.
 

@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
 mod platform;
+mod savesync;
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -3223,7 +3224,9 @@ fn clear_artwork(app: AppHandle, game_id: String) -> Result<ShelfView, String> {
     })
 }
 
-#[tauri::command]
+// `async` here only moves the command off the main thread: the pre-launch
+// save sync can wait on a network share.
+#[tauri::command(async)]
 fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
     let game = with_shelf(|| {
         let (library_path, _) = shelf_paths(&app)?;
@@ -3240,7 +3243,15 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         return Err("Link a program first.".into());
     }
 
-    let tracked = platform::start_program(exe)?;
+    // Pull the other PC's saves first. This never blocks the launch on failure.
+    savesync::before_launch(&app, &game);
+    let tracked = match platform::start_program(exe) {
+        Ok(tracked) => tracked,
+        Err(error) => {
+            savesync::launch_untracked(&app, &game);
+            return Err(error);
+        }
+    };
     let _ = app.emit(
         "game-launched",
         GameLaunchEvent {
@@ -3259,11 +3270,14 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
     }
 
     if matches!(tracked, platform::LaunchTracking::Detached) {
+        savesync::launch_untracked(&app, &game);
         return Ok(());
     }
 
     thread::spawn(move || {
         let _ = platform::wait_for_exit(tracked);
+        // Push this session's saves before the window comes back.
+        savesync::after_exit(&app, &game);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
@@ -3511,7 +3525,18 @@ pub fn run() {
             apply_artwork,
             auto_artwork,
             clear_artwork,
-            artwork_image
+            artwork_image,
+            savesync::savesync_status,
+            savesync::savesync_configure,
+            savesync::savesync_refresh_manifest,
+            savesync::savesync_enable_game,
+            savesync::savesync_enable_all,
+            savesync::savesync_remote_games,
+            savesync::savesync_run,
+            savesync::savesync_resolve,
+            savesync::savesync_backups,
+            savesync::savesync_restore,
+            savesync::savesync_retry_pending
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

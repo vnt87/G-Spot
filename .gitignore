@@ -24,3 +24,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Save sync (per-machine: device id, folder, baselines, backups, manifest cache)
+data/savesync.json
+data/savesync/
+crates/*/target/
