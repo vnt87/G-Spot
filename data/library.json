@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "games": [
     {
       "id": "ridge",
@@ -7,7 +7,9 @@
       "developer": "Sample",
       "blurb": "Headlights on a road that does not exist yet.",
       "exe": "",
-      "accent": "#E25B45"
+      "accent": "#E25B45",
+      "artwork": null,
+      "artworkCredit": null
     },
     {
       "id": "low-tide",
@@ -15,7 +17,9 @@
       "developer": "Sample",
       "blurb": "Walk the harbor before the town wakes.",
       "exe": "",
-      "accent": "#2F8F86"
+      "accent": "#2F8F86",
+      "artwork": null,
+      "artworkCredit": null
     },
     {
       "id": "paper-orbit",
@@ -23,7 +27,9 @@
       "developer": "Sample",
       "blurb": "Fold the sky until the moon fits.",
       "exe": "",
-      "accent": "#E0A045"
+      "accent": "#E0A045",
+      "artwork": null,
+      "artworkCredit": null
     },
     {
       "id": "north-switch",
@@ -31,7 +37,9 @@
       "developer": "Sample",
       "blurb": "A storm, a signal, and one working speaker.",
       "exe": "",
-      "accent": "#7B86E6"
+      "accent": "#7B86E6",
+      "artwork": null,
+      "artworkCredit": null
     },
     {
       "id": "kiln",
@@ -39,7 +47,189 @@
       "developer": "Sample",
       "blurb": "Everything useful starts as a glow.",
       "exe": "",
-      "accent": "#D4532C"
+      "accent": "#D4532C",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "epic-71faf6dff992e933100dfedf8e7a7721",
+      "title": "Celeste",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\Users\\Administrator\\Epic Games\\Celeste\\Celeste.exe",
+      "accent": "#E25B45",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "epic-83d071dfd379ec889e724a1b330226e0",
+      "title": "Bad North Jotunn Edition",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\Users\\Administrator\\Epic Games\\BadNorth\\BadNorth.exe",
+      "accent": "#2F8F86",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1118951034",
+      "title": "Brotato",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Brotato\\Brotato.exe",
+      "accent": "#E0A045",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1201648069",
+      "title": "Gravity Circuit",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Gravity Circuit\\GravityCircuit.exe",
+      "accent": "#7B86E6",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1237807960",
+      "title": "Dead Cells",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Dead Cells\\deadcells.exe",
+      "accent": "#D4532C",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1433116924",
+      "title": "The Messenger",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\The Messenger\\TheMessenger.exe",
+      "accent": "#C6B49A",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1433377508",
+      "title": "Little Nightmares",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Little Nightmares\\Atlas\\Binaries\\Win64\\LittleNightmares.exe",
+      "accent": "#E25B45",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1557080015",
+      "title": "Katana ZERO",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Katana ZERO\\Katana ZERO.exe",
+      "accent": "#2F8F86",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1571381382",
+      "title": "Well Dweller",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Well Dweller\\WellDweller.exe",
+      "accent": "#E0A045",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1606234979",
+      "title": "Wonder Boy: The Dragon's Trap",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Wonder Boy The Dragons Trap\\exe64\\wb.exe",
+      "accent": "#7B86E6",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1611835959",
+      "title": "NINJA GAIDEN Ragebound",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\NINJA GAIDEN Ragebound\\NINJA GAIDEN Ragebound.exe",
+      "accent": "#D4532C",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1834314547",
+      "title": "Contra: Operation Galuga",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Contra Operation Galuga\\ContraOG.exe",
+      "accent": "#C6B49A",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1839071992",
+      "title": "The Mummy Demastered",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\The Mummy Demastered\\mummy.exe",
+      "accent": "#E25B45",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1861082507",
+      "title": "SteamWorld Dig 2",
+      "developer": "",
+      "blurb": "",
+      "exe": "c:\\gog games\\steamworld dig 2\\Dig2.exe",
+      "accent": "#2F8F86",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-1882554410",
+      "title": "Bō: Path of the Teal Lotus",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Bō Path of the Teal Lotus\\Bo.exe",
+      "accent": "#E0A045",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-2001710861",
+      "title": "Blazing Beaks",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Blazing Beaks\\BlazingBeaks.exe",
+      "accent": "#7B86E6",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-2094700167",
+      "title": "HUNTDOWN",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\HUNTDOWN\\Huntdown.exe",
+      "accent": "#D4532C",
+      "artwork": null,
+      "artworkCredit": null
+    },
+    {
+      "id": "gog-2100449574",
+      "title": "Heart Abyss",
+      "developer": "",
+      "blurb": "",
+      "exe": "C:\\GOG Games\\Heart Abyss\\ha.exe",
+      "accent": "#C6B49A",
+      "artwork": null,
+      "artworkCredit": null
     }
   ]
 }
