@@ -797,7 +797,10 @@ mod git_tests {
 
     #[test]
     fn the_commit_message_names_the_device() {
-        assert_eq!(git_commit_message(" Den PC "), "G-Spot save sync from Den PC");
+        assert_eq!(
+            git_commit_message(" Den PC "),
+            "G-Spot save sync from Den PC"
+        );
     }
 
     #[test]

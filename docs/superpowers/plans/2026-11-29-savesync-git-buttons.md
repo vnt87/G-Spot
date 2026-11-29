@@ -153,6 +153,16 @@ Expected: all pass, including the existing decision-table and two-device tests.
 - [ ] **Step 2: Full verification:** `cargo test --manifest-path crates/savesync/Cargo.toml`, `cargo test --manifest-path src-tauri/Cargo.toml`, `npm run build`, `node --test tests/`.
 - [ ] **Step 3: Manual smoke in `npm run tauri dev`** (release gate for this feature): two PCs (or two clones) against one private repo. Push from PC A, Pull on PC B, run Sync now on B and confirm saves restore; create a rejected push and confirm the "Pull first" message; force a rebase conflict and confirm Abort recovers; remove git from `PATH` and confirm the disabled state; sign out of Git Credential Manager and confirm a fast, readable failure rather than a hang; confirm no console window flashes; confirm gamepad-only operation of the row and dialog.
 
+## Implementation Notes
+
+Deviations from the plan as written, made during implementation:
+
+- Git actions take their own `GIT_LOCK` (try-lock) instead of `SYNC_LOCK`, so a git command that runs for up to a minute can never delay the automatic sync around a game launch. They still refuse while any watched game runs.
+- Results are shown inline under the buttons (summary plus a scrollable output block) instead of in a separate dialog. This keeps focus handling to the existing Settings row model and stays reachable by keyboard and gamepad.
+- Buttons use `aria-disabled` instead of `disabled`, so a row whose action is unavailable still takes focus and explains why.
+- The two-PC git tests skip themselves when git cannot talk to a local bare repository (on some locked-down Windows sessions git's helper shell cannot start when git is spawned from Rust). They run on normal machines and CI.
+- Fixed a latent bug found on the way: focus for Save sync rows 13-18 fell through to the Done button, whose focus handler reset the row.
+
 ## Out of Scope
 
 - Automatic pull before launch or push after exit (a later decision; it would need the launch-never-blocks guarantee and background retry).

@@ -104,6 +104,8 @@ Called from `src/shelf.ts` with `invoke`:
 | `savesync_run` / `savesync_resolve` | `{ gameId, action \| choice }` | `SaveSyncResult` |
 | `savesync_backups` / `savesync_restore` | `{ gameId[, backupId] }` | `BackupInfo[]` / `SaveSyncResult` |
 | `savesync_retry_pending` | — | `void` |
+| `savesync_git_status` | — | `GitStatus` (local only, never fetches; why Pull/Push are unavailable) |
+| `savesync_git_pull` / `savesync_git_push` / `savesync_git_abort_rebase` | — | `GitOutcome` (summary plus each step's redacted output). Runs the user's own `git` in the sync folder with fixed arguments, no shell, no prompts, a 60 s timeout, never force; refused while a game is running. See ADR 0002. |
 
 Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Result<_, String>` with user-facing messages that are surfaced in a toast. If a command shape/name changes, update both `lib.rs` and `shelf.ts`.
 
