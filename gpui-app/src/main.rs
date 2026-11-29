@@ -7,6 +7,7 @@ mod controller;
 mod extras;
 mod flows;
 mod gamepad;
+mod home;
 mod i18n;
 mod launch;
 mod library;
@@ -16,6 +17,7 @@ mod scan;
 mod settings;
 mod state;
 mod theme;
+mod tray;
 mod ui;
 mod uninstall;
 
@@ -28,6 +30,7 @@ use gpui::{
 };
 use i18n::Lang;
 use library::Game;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
@@ -144,11 +147,28 @@ pub struct IgnoredList {
     pub focus: usize,
 }
 
+/// Choices on the exit dialog, in display order. Cancel is the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitChoice {
+    Cancel,
+    Tray,
+    Quit,
+}
+
+impl ExitChoice {
+    const ALL: [ExitChoice; 3] = [ExitChoice::Cancel, ExitChoice::Tray, ExitChoice::Quit];
+
+    /// Moves left or right without wrapping.
+    pub fn step(self, delta: isize) -> ExitChoice {
+        let index = Self::ALL.iter().position(|c| *c == self).unwrap_or(0) as isize;
+        Self::ALL[(index + delta).clamp(0, Self::ALL.len() as isize - 1) as usize]
+    }
+}
+
 pub enum Screen {
     Shelf,
     Settings,
-    /// `true` when "Exit" is highlighted. Defaults to Cancel.
-    Exit(bool),
+    Exit(ExitChoice),
     Controller,
     Reorder(Reorder),
     Cover(Box<Picker>),
@@ -337,6 +357,8 @@ impl Shelf {
         this.sync_awake();
         this.audio.sync_bgm(this.theme.key(), &this.audio_prefs);
 
+        tray::spawn_home_watch();
+
         // Steam games still missing a cover get one from the Steam CDN (no key needed).
         let missing: Vec<String> = this
             .games
@@ -449,6 +471,12 @@ impl Shelf {
                 cx.notify();
             }
             return; // the game owns the controller while it runs
+        }
+
+        // "Quit" from the tray menu ends the app here, on the UI thread.
+        if tray::take_quit() {
+            tray::quit(cx);
+            return;
         }
 
         // Remember the selection once it has been still for 350 ms.
@@ -621,7 +649,7 @@ impl Shelf {
         match self.screen {
             Screen::Shelf => self.shelf_cmd(cmd, window, cx),
             Screen::Settings => self.settings_cmd(cmd, window, cx),
-            Screen::Exit(_) => self.exit_cmd(cmd, cx),
+            Screen::Exit(_) => self.exit_cmd(cmd, window, cx),
             Screen::Controller => {
                 if matches!(cmd, Cmd::Confirm | Cmd::Back | Cmd::Info) {
                     self.set_screen(Screen::Shelf, cx);
@@ -666,27 +694,57 @@ impl Shelf {
             Cmd::SaveSync => self.open_sync(cx),
             Cmd::Remove => self.open_manage(cx),
             Cmd::Info if self.pad.connected => self.open_controller(cx),
-            Cmd::Back => self.set_screen(Screen::Exit(false), cx),
+            Cmd::Back => self.set_screen(Screen::Exit(ExitChoice::Cancel), cx),
             _ => {}
         }
     }
 
-    fn exit_cmd(&mut self, cmd: Cmd, cx: &mut Context<Self>) {
-        let Screen::Exit(exit) = self.screen else {
+    fn exit_cmd(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        let Screen::Exit(choice) = self.screen else {
             return;
         };
         match cmd {
-            Cmd::Left => self.set_screen(Screen::Exit(false), cx),
-            Cmd::Right => self.set_screen(Screen::Exit(true), cx),
-            Cmd::Confirm => {
-                if exit {
-                    cx.quit();
-                } else {
-                    self.set_screen(Screen::Shelf, cx);
-                }
-            }
+            Cmd::Left => self.set_screen(Screen::Exit(choice.step(-1)), cx),
+            Cmd::Right => self.set_screen(Screen::Exit(choice.step(1)), cx),
+            Cmd::Confirm => self.confirm_exit(choice, window, cx),
             Cmd::Back => self.set_screen(Screen::Shelf, cx),
             _ => {}
+        }
+    }
+
+    /// Acts on an exit choice: keep going, hide to the tray, or quit.
+    pub fn confirm_exit(
+        &mut self,
+        choice: ExitChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match choice {
+            ExitChoice::Cancel => self.set_screen(Screen::Shelf, cx),
+            ExitChoice::Tray => self.minimize_to_tray(window, cx),
+            ExitChoice::Quit => tray::quit(cx),
+        }
+    }
+
+    /// Hides the window to the notification area. Home or the tray icon brings it back.
+    pub fn minimize_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hwnd = match window.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
+            // No native handle to hide: a plain minimize still gets the window out of the way.
+            _ => {
+                window.minimize_window();
+                self.set_screen(Screen::Shelf, cx);
+                return;
+            }
+        };
+        let labels = tray::Labels {
+            open: self.t("trayOpen"),
+            quit: self.t("trayQuit"),
+            tip: "G-Spot".into(),
+        };
+        self.set_screen(Screen::Shelf, cx);
+        if !tray::hide(hwnd, labels) {
+            window.minimize_window();
         }
     }
 
@@ -916,6 +974,20 @@ impl gpui::AssetSource for Assets {
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExitChoice;
+
+    #[test]
+    fn exit_choices_step_without_wrapping() {
+        assert_eq!(ExitChoice::Cancel.step(-1), ExitChoice::Cancel);
+        assert_eq!(ExitChoice::Cancel.step(1), ExitChoice::Tray);
+        assert_eq!(ExitChoice::Tray.step(1), ExitChoice::Quit);
+        assert_eq!(ExitChoice::Quit.step(1), ExitChoice::Quit);
+        assert_eq!(ExitChoice::Quit.step(-1), ExitChoice::Tray);
     }
 }
 

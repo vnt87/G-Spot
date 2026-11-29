@@ -22,6 +22,15 @@ export type PlatformInfo = {
   keepDisplayAwake: boolean;
 };
 
+/// Who owns the controller Home button (Windows). `available` decides whether
+/// the Settings row is shown.
+export type HomeButtonStatus = {
+  available: boolean;
+  takeover: boolean;
+  gameBarOwns: boolean;
+  steamRunning: boolean;
+};
+
 export type Shelf = {
   games: Game[];
   lastId: string | null;

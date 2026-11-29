@@ -52,6 +52,8 @@ gpui-app/
     audio.rs      embedded BGM/SFX, preferences, long-press helpers
     i18n.rs       English / Vietnamese string tables
     platform.rs   animations setting, display wake lock, clock
+    tray.rs       minimize to tray: hidden window, notification icon, Home watcher (XInputGetStateEx ordinal 100)
+    home.rs       Home button owner (Game Bar / Steam) and the Game Bar takeover in HKCU
 ../scripts/build-gpui.ps1        build + deploy + desktop shortcut
 ../data/                         shared dev library and state
 ```
@@ -86,6 +88,8 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 - Settings has five tabs (General, Audio, Controls, Library, Save sync) over rows 0–10 and 13–19, plus Done. Row 19 is Git sync (Pull, Push, Abort rebase while a rebase is stuck), which calls the shared crate's `git` module (ADR 0002) (`settings::TABS` mirrors the Tauri app's `settingsNavigation.ts`). The API key field takes typed text, Ctrl+V paste, Backspace and Enter.
 - The custom-games review has an "Ignore selected" button that stores the selected programs (`id`, `title`, `exe`) in the shared `ignored_programs` list in `state.json`, so they are never offered again. Settings > Library > Ignored programs (row 11, `Screen::Ignored`) lists them and restores one on Enter/A.
 - Startup order: reconcile pending Epic uninstalls, load library/state, queue Steam covers, launcher autoscan, then the custom-games review (`<drive>:\Games`).
+- Exit (Esc / B) offers Cancel, Minimize to tray and Quit. Minimize to tray hides the window (`ShowWindow SW_HIDE`) and adds a notification icon; `Shelf::tick` pauses while hidden. Tray click, its menu, or a Home press restores it. `tray::quit` removes the icon before `cx.quit()`.
+- Settings > General shows a Home button row only while Steam or Game Bar owns Home (or the takeover is on). The takeover writes `HKCU\Software\Microsoft\GameBar\UseNexusForGameBarEnabled` = 0 and stores the old value (-1 when absent) in `state.json` as `gamebar_home_original`, which the Tauri edition also reads.
 - Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
 
 ### Input map
@@ -98,7 +102,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 | Cover picker | Arrows browse, Enter apply, S search by name, Delete remove, Esc/C back | D-pad/stick browse, A apply, RB search by name, X remove, B/Y back |
 | Cover search (on-screen keyboard) | Type, Enter search, Backspace delete, Ctrl+V paste, Esc close | D-pad move, A type key, X delete, RB search, B/Y close |
 | Manage (uninstall/remove) | ←/→ choose, Enter confirm, Esc cancel | D-pad left/right, A confirm, B cancel |
-| Exit, controller info, custom review | arrows, Enter/Space, Esc | D-pad, A, B |
+| Exit (Cancel / Minimize to tray / Quit), controller info, custom review | arrows, Enter/Space, Esc | D-pad, A, B |
 
 Movement keys support hold-to-repeat (380 ms initial delay, then 160 ms). Button labels follow the controller scheme setting (PlayStation default). There is one poll loop (`Shelf::tick`, 16 ms); do not add a second.
 

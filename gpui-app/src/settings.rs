@@ -3,7 +3,7 @@
 use crate::{
     Cmd, Screen, Shelf, audio,
     controller::{self, SCHEMES},
-    i18n, savesync,
+    home, i18n, savesync,
     theme::THEMES,
     ui::with_alpha,
 };
@@ -18,9 +18,13 @@ pub enum Tab {
     SaveSync,
 }
 
+/// Home button takeover. Listed in General, but only shown while Home is owned
+/// by Steam or Game Bar, or while the takeover is on (see `rows_of`).
+pub const ROW_HOME: usize = 20;
+
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
 pub const TABS: [(Tab, &str, &[usize]); 5] = [
-    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10]),
+    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10, ROW_HOME]),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8, 11]),
@@ -33,11 +37,17 @@ pub const TABS: [(Tab, &str, &[usize]); 5] = [
 
 const ROW_DONE: usize = 12;
 
-pub fn rows_of(tab: Tab) -> &'static [usize] {
+/// The rows a tab shows right now. The Home row only appears when `home_shown` is set.
+pub fn rows_of(tab: Tab, home_shown: bool) -> Vec<usize> {
     TABS.iter()
         .find(|(t, ..)| *t == tab)
-        .map(|(.., rows)| *rows)
-        .unwrap_or(&[])
+        .map(|(.., rows)| {
+            rows.iter()
+                .copied()
+                .filter(|row| *row != ROW_HOME || home_shown)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn move_tab(tab: Tab, delta: isize) -> Tab {
@@ -45,8 +55,8 @@ pub fn move_tab(tab: Tab, delta: isize) -> Tab {
     TABS[(i + delta).rem_euclid(TABS.len() as isize) as usize].0
 }
 
-pub fn move_row(tab: Tab, row: usize, delta: isize) -> usize {
-    let rows = rows_of(tab);
+pub fn move_row(tab: Tab, row: usize, delta: isize, home_shown: bool) -> usize {
+    let rows = rows_of(tab, home_shown);
     let i = rows.iter().position(|r| *r == row).unwrap_or(0) as isize;
     rows[(i + delta).clamp(0, rows.len() as isize - 1) as usize]
 }
@@ -64,6 +74,10 @@ pub struct Settings {
     pub device_draft: String,
     /// Button inside the Git sync row: 0 pull, 1 push, 2 abort rebase.
     pub git_control: usize,
+    /// Who owned the Home button when Settings opened.
+    pub home_owner: home::Owner,
+    /// Whether the Home button row is listed (see `rows_of`).
+    pub home_shown: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +91,8 @@ impl Default for Settings {
             scan_message: None,
             device_draft: String::new(),
             git_control: 0,
+            home_owner: home::Owner::default(),
+            home_shown: false,
         }
     }
 }
@@ -98,10 +114,18 @@ fn valid_key(key: &str) -> bool {
 
 impl Shelf {
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.refresh_home();
         self.settings.tab = Tab::General;
-        self.settings.row = rows_of(Tab::General)[0];
+        self.settings.row = rows_of(Tab::General, self.settings.home_shown)[0];
         self.settings.key_control = 0;
         self.set_screen(Screen::Settings, cx);
+    }
+
+    /// Re-reads who owns Home. The row stays listed while the takeover is on,
+    /// even after Game Bar's value has been changed.
+    fn refresh_home(&mut self) {
+        self.settings.home_owner = home::owner();
+        self.settings.home_shown = self.settings.home_owner.any() || self.flag(home::TAKEOVER_KEY);
     }
 
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
@@ -111,7 +135,7 @@ impl Shelf {
 
     fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.settings.tab = tab;
-        self.settings.row = rows_of(tab)[0];
+        self.settings.row = rows_of(tab, self.settings.home_shown)[0];
         self.settings.key_control = 0;
         self.settings.track_control = 0;
         self.settings.git_control = 0;
@@ -140,7 +164,8 @@ impl Shelf {
             Cmd::Mute => self.toggle_bgm(cx),
             Cmd::Up | Cmd::Down => {
                 let delta = if cmd == Cmd::Up { -1 } else { 1 };
-                self.settings.row = move_row(self.settings.tab, row, delta);
+                self.settings.row =
+                    move_row(self.settings.tab, row, delta, self.settings.home_shown);
                 self.settings.key_control = 0;
                 self.settings.track_control = 0;
                 self.settings.git_control = 0;
@@ -265,8 +290,38 @@ impl Shelf {
             }
             11 => self.open_ignored(cx),
             savesync::ROW_ENABLED..=savesync::ROW_GIT => self.sync_activate_row(row, cx),
+            ROW_HOME => self.toggle_home_takeover(cx),
             _ => self.close_settings(cx),
         }
+    }
+
+    /// Turns the Home takeover on or off. Game Bar's value is changed in the
+    /// registry, so a failure is reported and the switch stays where it was.
+    pub fn toggle_home_takeover(&mut self, cx: &mut Context<Self>) {
+        let result = if self.flag(home::TAKEOVER_KEY) {
+            home::release(&mut self.state.extra)
+        } else {
+            home::take_over(&mut self.state.extra)
+        };
+        match result {
+            Ok(()) => self.save_state(),
+            Err(error) => {
+                let message = self.tf("homeButtonFailed", &[("error", error)]);
+                self.say(message);
+            }
+        }
+        self.refresh_home();
+        cx.notify();
+    }
+
+    fn home_description(&self) -> String {
+        let owner = self.settings.home_owner;
+        let key = match (owner.game_bar, owner.steam) {
+            (true, true) => "homeButtonBoth",
+            (false, true) => "homeButtonSteam",
+            _ => "homeButtonGameBar",
+        };
+        self.t(key)
     }
 
     /// Applies the theme immediately, then persists it.
@@ -398,9 +453,9 @@ impl Shelf {
                 .child(label)
         };
 
-        let rows: Vec<AnyElement> = rows_of(self.settings.tab)
-            .iter()
-            .map(|&row| self.render_row(row, pal, cx))
+        let rows: Vec<AnyElement> = rows_of(self.settings.tab, self.settings.home_shown)
+            .into_iter()
+            .map(|row| self.render_row(row, pal, cx))
             .collect();
 
         div()
@@ -1234,6 +1289,19 @@ impl Shelf {
                     cx,
                 )
             }
+            ROW_HOME => {
+                let on = self.flag(home::TAKEOVER_KEY);
+                let control =
+                    self.toggle_pill(pal, ROW_HOME, on, self.t("audioOn"), self.t("audioOff"), cx);
+                self.row_shell(
+                    ROW_HOME,
+                    pal,
+                    self.t("homeButton"),
+                    self.home_description(),
+                    control,
+                    cx,
+                )
+            }
             _ => {
                 let on = self.keep_awake();
                 let control =
@@ -1273,11 +1341,20 @@ mod tests {
 
     #[test]
     fn rows_stay_inside_their_tab() {
-        assert_eq!(move_row(Tab::General, 0, 1), 1);
-        assert_eq!(move_row(Tab::General, 1, 1), 4);
-        assert_eq!(move_row(Tab::General, 10, 1), 10);
-        assert_eq!(move_row(Tab::General, 0, -1), 0);
-        assert_eq!(move_row(Tab::Controls, 2, 1), 2);
+        assert_eq!(move_row(Tab::General, 0, 1, false), 1);
+        assert_eq!(move_row(Tab::General, 1, 1, false), 4);
+        assert_eq!(move_row(Tab::General, 10, 1, false), 10);
+        assert_eq!(move_row(Tab::General, 0, -1, false), 0);
+        assert_eq!(move_row(Tab::Controls, 2, 1, false), 2);
+    }
+
+    #[test]
+    fn home_row_is_listed_only_when_shown() {
+        assert!(!rows_of(Tab::General, false).contains(&ROW_HOME));
+        assert_eq!(rows_of(Tab::General, true).last(), Some(&ROW_HOME));
+        // Hidden: Down from the last visible row stays put instead of landing on it.
+        assert_eq!(move_row(Tab::General, 10, 1, false), 10);
+        assert_eq!(move_row(Tab::General, 10, 1, true), ROW_HOME);
     }
 
     #[test]
@@ -1295,12 +1372,15 @@ mod tests {
             .collect();
         seen.sort();
         let mut expected: Vec<usize> = (0..=11).collect();
-        expected.extend(13..=19);
+        expected.extend(13..=20);
         assert_eq!(seen, expected);
-        assert_eq!(rows_of(Tab::SaveSync), &[13, 14, 15, 16, 17, 18, 19]);
-        assert_eq!(move_row(Tab::SaveSync, 18, 1), 19);
-        assert_eq!(move_row(Tab::SaveSync, 19, 1), 19);
-        assert_eq!(move_row(Tab::SaveSync, 13, -1), 13);
+        assert_eq!(
+            rows_of(Tab::SaveSync, false),
+            vec![13, 14, 15, 16, 17, 18, 19]
+        );
+        assert_eq!(move_row(Tab::SaveSync, 18, 1, false), 19);
+        assert_eq!(move_row(Tab::SaveSync, 19, 1, false), 19);
+        assert_eq!(move_row(Tab::SaveSync, 13, -1, false), 13);
     }
 
     #[test]

@@ -136,6 +136,26 @@ static EN: &[(&str, &str)] = &[
     ("cover", "Cover"),
     ("uninstall", "Uninstall"),
     ("exit", "Exit"),
+    ("exitToTray", "Minimize to tray"),
+    ("trayOpen", "Open G-Spot"),
+    ("trayQuit", "Quit G-Spot"),
+    ("homeButton", "Home button"),
+    (
+        "homeButtonGameBar",
+        "Xbox Game Bar opens on the Home button. Turn this on to let G-Spot take it over, so Home brings G-Spot back from the tray.",
+    ),
+    (
+        "homeButtonSteam",
+        "Steam uses the Home button for its overlay. G-Spot can still bring itself back with Home from the tray; Steam's overlay is changed only in Steam.",
+    ),
+    (
+        "homeButtonBoth",
+        "Xbox Game Bar and Steam both use the Home button. Turn this on to take over Game Bar's shortcut; Steam's overlay is changed only in Steam.",
+    ),
+    (
+        "homeButtonFailed",
+        "Couldn't change the Home button setting. {error}",
+    ),
     ("controllerInfo", "Controller info"),
     ("fullScreen", "Full screen"),
     ("settingsControls", "Settings controls"),
@@ -698,6 +718,26 @@ static VI: &[(&str, &str)] = &[
     ("cover", "Bìa"),
     ("uninstall", "Gỡ cài đặt"),
     ("exit", "Thoát"),
+    ("exitToTray", "Thu nhỏ xuống khay"),
+    ("trayOpen", "Mở G-Spot"),
+    ("trayQuit", "Thoát G-Spot"),
+    ("homeButton", "Nút Home"),
+    (
+        "homeButtonGameBar",
+        "Xbox Game Bar đang mở khi nhấn nút Home. Bật để G-Spot nhận nút này, giúp Home đưa G-Spot trở lại từ khay.",
+    ),
+    (
+        "homeButtonSteam",
+        "Steam dùng nút Home cho lớp phủ của Steam. G-Spot vẫn có thể đưa mình trở lại bằng Home từ khay; lớp phủ của Steam chỉ đổi trong Steam.",
+    ),
+    (
+        "homeButtonBoth",
+        "Cả Xbox Game Bar và Steam đều dùng nút Home. Bật để G-Spot nhận phím tắt của Game Bar; lớp phủ của Steam chỉ đổi trong Steam.",
+    ),
+    (
+        "homeButtonFailed",
+        "Không thể đổi cài đặt nút Home. {error}",
+    ),
     ("controllerInfo", "Thông tin tay cầm"),
     ("fullScreen", "Toàn màn hình"),
     ("settingsControls", "Điều khiển cài đặt"),
@@ -1409,7 +1449,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 319);
+        assert_eq!(en.len(), 327);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",
