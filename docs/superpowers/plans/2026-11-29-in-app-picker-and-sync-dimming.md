@@ -11,7 +11,7 @@
 - **Backend lists, frontend renders.** Two Tauri commands (`browse_places`, `browse_directory`) list drives, known folders and directory contents. They only read directory listings: absolute paths only, no `..`, hidden and system entries skipped, capped at 3000 entries. No capability change is needed (the commands are Rust, not a plugin), and `dialog:allow-open` stays for the fallback.
 - **Wiring through a registry.** `fileBrowser.ts` keeps one registered opener. Call sites ask `browseForPath(request, native)`; if the in-app browser is registered it opens, otherwise the native dialog runs (browser preview, tests). No call site needs a prop. The picker has a "System dialog" button that falls back to the native dialog for pointer users.
 - **Input.** Keyboard: ↑/↓ move, Enter or → open, ← or Backspace up one level, Space choose this folder, P places (drives), Esc cancel. Gamepad: D-pad/stick move with hold-to-repeat, A open or select, B up one level (cancels at the places list), Y choose this folder, X places, LB/RB page. Button names follow the controller label scheme. While open it owns all input.
-- **Scope.** The Tauri edition gets the full change. The GPUI edition gets the dimming; its three `prompt_for_paths` call sites are a follow-up (a GPUI browser screen is a separate piece of work).
+- **Scope.** Both editions. The Tauri edition got the picker and the dimming first; the GPUI edition then got the same dimming and a `Screen::Browse` picker. The listing logic and the pure row logic (what a row is, what opening it does, how the highlight moves) live in the shared `crates/browse` crate, so the two editions agree and the logic is tested once.
 
 ## Tasks
 
@@ -42,6 +42,5 @@
 - [ ] Manual: open the picker from Settings > Save sync > Sync folder and from Add game; operate it with keyboard only and, when a controller is available, with the gamepad; confirm the dimmed rows are skipped with sync off.
 
 ## Out of Scope
-- A GPUI in-app browser (the three `prompt_for_paths` sites stay native for now).
 - Creating folders, renaming or deleting files, and network shares beyond what the OS exposes as drives.
 - Thumbnails, search, or a type-to-filter box.

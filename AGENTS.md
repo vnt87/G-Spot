@@ -47,6 +47,7 @@ src-tauri/
   src/savesync.rs     Save sync commands and launch hooks (logic lives in crates/savesync)
 crates/
   savesync/           gspot-savesync: manifest, snapshots, conflict engine, folder transport (no Tokio, no network)
+  browse/             gspot-browse: directory listing, places and row logic for the in-app file browser (shared with the GPUI edition)
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
 data/
@@ -104,6 +105,8 @@ Called from `src/shelf.ts` with `invoke`:
 | `savesync_run` / `savesync_resolve` | `{ gameId, action \| choice }` | `SaveSyncResult` |
 | `savesync_backups` / `savesync_restore` | `{ gameId[, backupId] }` | `BackupInfo[]` / `SaveSyncResult` |
 | `savesync_retry_pending` | — | `void` |
+| `browse_places` | — | `Place[]` (drives, home folders, `<drive>:\Games`) for the in-app file browser |
+| `browse_directory` | `{ path, files, extensions }` | `Listing` (absolute paths only, no `..`, hidden entries skipped, capped; folder mode lists directories, file mode adds files matching `extensions`) |
 | `savesync_git_status` | — | `GitStatus` (local only, never fetches; why Pull/Push are unavailable) |
 | `savesync_git_pull` / `savesync_git_push` / `savesync_git_abort_rebase` | — | `GitOutcome` (summary plus each step's redacted output). Runs the user's own `git` in the sync folder with fixed arguments, no shell, no prompts, a 60 s timeout, never force; refused while a game is running. See ADR 0002. |
 
