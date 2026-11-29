@@ -173,3 +173,17 @@ Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 
 - The window starts fullscreen at 1920×1080 (minimum 960×540). Launcher restore behavior depends on the saved fullscreen flag at launch time.
 - Native picker and launch behavior varies by OS. Keep target validation and launching inside `src-tauri/src/platform/`; validate each native build and dialog on its own runner before claiming support.
 - If a new `invoke` fails with a permission error, check `src-tauri/capabilities/default.json` before changing the command.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues in `vnt87/G-Spot`, accessed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
