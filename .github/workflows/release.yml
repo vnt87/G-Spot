@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   preflight:
-    name: Validate tag and changelog
+    name: Validate tag, changelog, and updater setup
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +22,12 @@ jobs:
         run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
       - name: Validate release notes
         run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > /dev/null
+      - name: Check updater signing setup
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "The TAURI_SIGNING_PRIVATE_KEY secret is not set." >&2; exit 1; }
+          node -e 'const { plugins } = require("./src-tauri/tauri.conf.json"); if (!plugins?.updater?.pubkey) { console.error("plugins.updater.pubkey in src-tauri/tauri.conf.json is empty."); process.exit(1); }'
       - name: Test release scripts
         run: node --test scripts/*.test.mjs
 
@@ -39,25 +45,34 @@ jobs:
             bundle-path: |
               src-tauri/target/release/bundle/msi/*.msi
               src-tauri/target/release/bundle/nsis/*.exe
+              src-tauri/target/release/bundle/nsis/*.exe.sig
           - name: Linux x64
             runner: ubuntu-22.04
             target: linux-x86_64
             bundles: appimage,deb
             bundle-path: |
               src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
+              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
               src-tauri/target/release/bundle/deb/*.deb
           - name: macOS Intel
             runner: macos-15-intel
             target: macos-x86_64
             arch: x86_64
-            bundles: dmg
-            bundle-path: src-tauri/target/release/bundle/dmg/*.dmg
+            bundles: app,dmg
+            bundle-path: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+              src-tauri/target/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
           - name: macOS Apple Silicon
             runner: macos-15
             target: macos-aarch64
             arch: arm64
-            bundles: dmg
-            bundle-path: src-tauri/target/release/bundle/dmg/*.dmg
+            bundles: app,dmg
+            bundle-path: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+              src-tauri/target/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -103,8 +118,12 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Build bundles
-        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+      - name: Build bundles and updater artifacts
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Verify macOS binary architecture
         if: runner.os == 'macOS'
@@ -136,7 +155,7 @@ jobs:
           pattern: ${{ github.ref_name }}-*
           path: release-artifacts
 
-      - name: Stage packages and checksums
+      - name: Stage packages and verify required files
         shell: bash
         run: |
           set -euo pipefail
@@ -149,10 +168,30 @@ jobs:
           done
           test "$(find release-files -maxdepth 1 -name '*.msi' | wc -l)" -eq 1
           test "$(find release-files -maxdepth 1 -name '*-setup.exe' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*-setup.exe.sig' | wc -l)" -eq 1
           test "$(find release-files -maxdepth 1 -name '*.AppImage' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*.AppImage.tar.gz' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*.AppImage.tar.gz.sig' | wc -l)" -eq 1
           test "$(find release-files -maxdepth 1 -name '*.deb' | wc -l)" -eq 1
           test "$(find release-files -maxdepth 1 -name '*-macos-x86_64-*.dmg' | wc -l)" -eq 1
           test "$(find release-files -maxdepth 1 -name '*-macos-aarch64-*.dmg' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*-macos-x86_64-*.app.tar.gz' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*-macos-x86_64-*.app.tar.gz.sig' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*-macos-aarch64-*.app.tar.gz' | wc -l)" -eq 1
+          test "$(find release-files -maxdepth 1 -name '*-macos-aarch64-*.app.tar.gz.sig' | wc -l)" -eq 1
+
+      - name: Write release notes and update manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          node scripts/release-notes.mjs "$TAG" > release-notes.md
+          node scripts/make-update-manifest.mjs "$TAG" release-files "$REPO" release-notes.md release-files/latest.json
+
+      - name: Write checksums
+        shell: bash
+        run: |
+          set -euo pipefail
           cd release-files
           sha256sum * > SHA256SUMS
 
@@ -161,7 +200,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          node scripts/release-notes.mjs "$TAG" > release-notes.md
           gh release create "$TAG" release-files/* \
             --title "G-Spot $TAG" \
             --notes-file release-notes.md \
