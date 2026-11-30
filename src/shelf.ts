@@ -16,6 +16,7 @@ import type {
   ThemeName,
   UninstallOutcome,
   UninstallPlan,
+  UpdateStatus,
 } from "./types";
 
 let previewGames: Game[] = sampleGames.map((game) => ({ ...game }));
@@ -185,6 +186,33 @@ export async function setHomeTakeover(enabled: boolean): Promise<HomeButtonStatu
 /// tray icon, its menu, or the controller Home button.
 export async function minimizeToTray(): Promise<void> {
   await invoke("minimize_to_tray");
+}
+
+/// In-app updates. Only called from the desktop app; the Settings row is hidden in preview.
+export async function getUpdateStatus(): Promise<UpdateStatus> {
+  return invoke<UpdateStatus>("update_status");
+}
+
+export async function checkForUpdates(): Promise<UpdateStatus> {
+  return invoke<UpdateStatus>("update_check");
+}
+
+/// Starts the download and install in the background. Errors are `update:*` codes.
+export async function startUpdateInstall(): Promise<void> {
+  await invoke("update_install");
+}
+
+export async function cancelUpdateDownload(): Promise<void> {
+  await invoke("update_cancel");
+}
+
+export async function saveUpdateCheckOnLaunch(enabled: boolean): Promise<void> {
+  await invoke("set_update_check_on_launch", { enabled });
+}
+
+export async function onUpdateState(handler: (status: UpdateStatus) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  return listen<UpdateStatus>("update://state", (event) => handler(event.payload));
 }
 
 export async function saveAlwaysAnimate(alwaysAnimate: boolean): Promise<void> {

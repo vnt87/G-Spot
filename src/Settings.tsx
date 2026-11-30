@@ -4,9 +4,9 @@ import { SETTINGS_TABS, type SettingsTab } from "./settingsNavigation";
 import { BGM_TRACKS, type AudioPreferences } from "./audio";
 import ControllerDiagram from "./ControllerDiagram";
 import GitSyncSection from "./GitSyncSection";
-import { translate } from "./i18n";
+import { translate, type TranslationKey } from "./i18n";
 import { nextSizeCap, type SaveSyncSettings, type SaveSyncStatus } from "./saveSync";
-import type { ControllerScheme, HomeButtonStatus, Language, ThemeName } from "./types";
+import type { ControllerScheme, HomeButtonStatus, Language, ThemeName, UpdatePhase, UpdateStatus } from "./types";
 
 type SettingsProps = {
   theme: ThemeName;
@@ -44,6 +44,11 @@ type SettingsProps = {
   onSaveSyncPickFolder: () => void;
   onSaveSyncManifest: () => void;
   onSaveSyncEnableAll: () => void;
+  update: UpdateStatus | null;
+  updateConfirming: boolean;
+  onUpdateAction: () => void;
+  onUpdateCancel: () => void;
+  onUpdateCheckOnLaunch: (enabled: boolean) => void;
 };
 
 const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: "nightDetail" | "physicalDetail" | "famicomDetail" }[] = [
@@ -51,6 +56,43 @@ const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: 
   { id: "skeu", label: "physical", detail: "physicalDetail" },
   { id: "famicom", label: "famicom", detail: "famicomDetail" },
 ];
+
+/** Status line for the Updates row. Failure and blocked states have their own keys. */
+function updateMessage(
+  phase: UpdatePhase,
+  version: string,
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string,
+): string {
+  switch (phase.kind) {
+    case "unsupported":
+      return t(
+        phase.reason === "debugBuild"
+          ? "updateUnsupportedDebug"
+          : phase.reason === "notConfigured"
+            ? "updateUnsupportedNotConfigured"
+            : "updateUnsupportedPackage",
+      );
+    case "idle":
+      return t("updateIdle", { version });
+    case "checking":
+      return t("updateChecking");
+    case "upToDate":
+      return t("updateUpToDate", { version });
+    case "available":
+      return t("updateAvailable", { version: phase.version });
+    case "downloading":
+      return phase.percent === null
+        ? t("updateDownloading")
+        : t("updateDownloadingPercent", { percent: phase.percent });
+    case "installing":
+      return t("updateInstalling");
+    case "failed":
+      if (phase.reason === "check") return t("updateCheckFailed");
+      if (phase.reason === "download") return t("updateDownloadFailed");
+      if (phase.reason === "blocked") return t("updateBlockedByGame");
+      return t("updateInstallFailed");
+  }
+}
 
 export default function Settings({
   theme,
@@ -88,6 +130,11 @@ export default function Settings({
   onSaveSyncPickFolder,
   onSaveSyncManifest,
   onSaveSyncEnableAll,
+  update,
+  updateConfirming,
+  onUpdateAction,
+  onUpdateCancel,
+  onUpdateCheckOnLaunch,
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
@@ -98,6 +145,24 @@ export default function Settings({
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
   const [deviceDraft, setDeviceDraft] = useState(saveSync?.deviceName ?? "");
+  const updatePhase = update?.phase;
+  const updateUnsupported = updatePhase?.kind === "unsupported";
+  const updateBusy =
+    updatePhase?.kind === "checking" || updatePhase?.kind === "downloading" || updatePhase?.kind === "installing";
+  const updateActionDisabled = !update || updateUnsupported || updateBusy;
+  const updateCancelVisible = updateConfirming || updatePhase?.kind === "downloading";
+  const updateActionLabel =
+    updatePhase?.kind === "available"
+      ? updateConfirming
+        ? t("updateConfirmInstall", { version: updatePhase.version })
+        : t("updateInstallVersion", { version: updatePhase.version })
+      : updatePhase?.kind === "checking"
+        ? t("updateChecking")
+        : updatePhase?.kind === "downloading"
+          ? t("updateDownloading")
+          : updatePhase?.kind === "installing"
+            ? t("updateInstalling")
+            : t("updateCheck");
 
   useEffect(() => {
     if (saveSync) setDeviceDraft(saveSync.deviceName);
@@ -711,6 +776,75 @@ export default function Settings({
             >
               <span className="preference-toggle-indicator" aria-hidden="true" />
               <span>{homeButton.takeover ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>}
+
+        {update && <section
+          className={row === 21 ? "setting setting-update is-focused" : "setting setting-update"}
+          data-row="21"
+          aria-labelledby="update-title"
+          aria-describedby="update-description"
+        >
+          <div className="setting-copy">
+            <div>
+              <h2 id="update-title">{t("updatesTitle")}</h2>
+              <p id="update-description">{t("updatesDescription")}</p>
+              <p className="setting-status" role="status" aria-live="polite">
+                {updateMessage(update.phase, update.currentVersion, t)}
+              </p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="update-action"
+              type="button"
+              className="key-button"
+              disabled={updateActionDisabled}
+              aria-describedby="update-description"
+              onFocus={() => onRow(21)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(21);
+                onUpdateAction();
+              }}
+            >
+              {updateActionLabel}
+            </button>
+            {updateCancelVisible && (
+              <button
+                id="update-cancel"
+                type="button"
+                className="key-button"
+                onFocus={() => onRow(21)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRow(21);
+                  onUpdateCancel();
+                }}
+              >
+                {t("cancel")}
+              </button>
+            )}
+            <button
+              id="update-launch-toggle"
+              type="button"
+              className={update.checkOnLaunch ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={update.checkOnLaunch}
+              aria-labelledby="update-launch-label"
+              disabled={updateUnsupported}
+              onFocus={() => onRow(21)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(21);
+                onUpdateCheckOnLaunch(!update.checkOnLaunch);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span id="update-launch-label">
+                {t("updateCheckOnLaunch")}: {update.checkOnLaunch ? t("audioOn") : t("audioOff")}
+              </span>
             </button>
           </div>
         </section>}

@@ -95,8 +95,14 @@ import {
   toDraft,
   uninstallGame,
   uninstallPlan as getUninstallPlan,
+  cancelUpdateDownload,
+  checkForUpdates,
+  getUpdateStatus,
+  onUpdateState,
+  saveUpdateCheckOnLaunch,
+  startUpdateInstall,
 } from "./shelf";
-import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan } from "./types";
+import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
 import "./App.css";
 
 // The three choices on the exit dialog, in left-to-right order.
@@ -239,6 +245,8 @@ export default function App() {
   const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
   const [homeButton, setHomeButton] = useState<HomeButtonStatus | null>(null);
   const [settingsRow, setSettingsRow] = useState(0);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [updateConfirming, setUpdateConfirming] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const settingsTabRef = useRef<SettingsTab>("general");
   const [sgdbConfigured, setSgdbConfigured] = useState(false);
@@ -345,6 +353,7 @@ export default function App() {
   const rowRef = useRef(settingsRow);
   const keepDisplayAwakeSupportedRef = useRef(keepDisplayAwakeSupported);
   const homeButtonAvailableRef = useRef(false);
+  const updateAvailableRef = useRef(false);
   const pickerRef = useRef<Picker | null>(picker);
   const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
   const [ignoredOpen, setIgnoredOpen] = useState(false);
@@ -366,6 +375,7 @@ export default function App() {
   rowRef.current = settingsRow;
   keepDisplayAwakeSupportedRef.current = keepDisplayAwakeSupported;
   homeButtonAvailableRef.current = homeButton?.available ?? false;
+  updateAvailableRef.current = update !== null;
   pickerRef.current = picker;
   customGameCandidatesRef.current = customGameCandidates;
   uninstallPlanRef.current = uninstallPlan;
@@ -1203,6 +1213,7 @@ export default function App() {
   const closeSettings = useCallback(() => {
     screenRef.current = "shelf";
     setScreen("shelf");
+    setUpdateConfirming(false);
   }, []);
 
   const applyTheme = useCallback(
@@ -1398,6 +1409,7 @@ export default function App() {
         keepDisplayAwakeSupportedRef.current,
         homeButtonAvailableRef.current,
         saveSyncRef.current?.enabled ? [] : DEPENDENT_SAVE_SYNC_ROWS,
+        updateAvailableRef.current,
       ),
     );
   }, [focusSettingsRow]);
@@ -1411,6 +1423,71 @@ export default function App() {
     const index = controls.indexOf(active!);
     controls[(Math.max(0, index) + delta + controls.length) % controls.length]?.focus();
   }, []);
+
+  const updateErrorText = (error: unknown): string => {
+    if (error === "update:game-running") return t("updateBlockedByGame");
+    if (error === "update:none") return t("updateNeedsCheck");
+    return messageFor(error);
+  };
+
+  const runUpdateAction = async () => {
+    const phase = update?.phase;
+    if (!phase) return;
+    if (phase.kind === "available") {
+      if (!updateConfirming) {
+        setUpdateConfirming(true);
+        return;
+      }
+      setUpdateConfirming(false);
+      try {
+        await startUpdateInstall();
+      } catch (error: unknown) {
+        showToast(updateErrorText(error));
+      }
+      return;
+    }
+    if (phase.kind === "checking" || phase.kind === "downloading" || phase.kind === "installing") return;
+    try {
+      setUpdate(await checkForUpdates());
+    } catch (error: unknown) {
+      showToast(updateErrorText(error));
+    }
+  };
+
+  const cancelUpdateAction = async () => {
+    setUpdateConfirming(false);
+    if (update?.phase.kind !== "downloading") return;
+    try {
+      await cancelUpdateDownload();
+    } catch (error: unknown) {
+      showToast(updateErrorText(error));
+    }
+  };
+
+  const setUpdateLaunchCheck = async (enabled: boolean) => {
+    setUpdate((current) => (current ? { ...current, checkOnLaunch: enabled } : current));
+    try {
+      await saveUpdateCheckOnLaunch(enabled);
+    } catch (error: unknown) {
+      showToast(messageFor(error));
+      const fresh = await getUpdateStatus().catch(() => null);
+      if (fresh) setUpdate(fresh);
+    }
+  };
+
+  // A and Enter press the focused Updates control, or the main action when none has focus.
+  const activateUpdateRow = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && active.closest(".setting-update") && !active.disabled) active.click();
+    else document.getElementById("update-action")?.click();
+  };
+
+  // B and Escape back out of a pending install or download before they close Settings.
+  const cancelOrCloseSettings = () => {
+    const cancel = document.getElementById("update-cancel");
+    if (rowRef.current === 21 && cancel) cancel.click();
+    else closeSettings();
+  };
 
   const saveKey = useCallback(
     async (key: string): Promise<boolean> => {
@@ -1590,6 +1667,31 @@ export default function App() {
       setStarting(false);
     }
   }, [desktop, persist, queueAutomaticArtwork, showToast]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void getUpdateStatus()
+      .then((status) => {
+        if (active) setUpdate(status);
+      })
+      .catch(() => {});
+    void onUpdateState((status) => {
+      if (!active) return;
+      setUpdate(status);
+      if (status.phase.kind === "available" && screenRef.current === "shelf") {
+        showToast(t("updateAvailableToast", { version: status.phase.version }));
+      }
+    }).then((stop) => {
+      if (active) unlisten = stop;
+      else stop();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [desktop, showToast, t]);
 
   useEffect(() => {
     activateRef.current = () => {
@@ -1855,7 +1957,7 @@ export default function App() {
           if (rowRef.current === 0) nudgeTheme(event.key === "ArrowLeft" ? -1 : 1);
           else if (rowRef.current === 1) nudgeLanguage();
           else if (rowRef.current === 2) nudgeControllerScheme(event.key === "ArrowLeft" ? -1 : 1);
-          else if (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19) moveSettingsControl(event.key === "ArrowLeft" ? -1 : 1);
+          else if (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19 || rowRef.current === 21) moveSettingsControl(event.key === "ArrowLeft" ? -1 : 1);
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           moveSettingsFocus(-1);
@@ -1879,11 +1981,12 @@ export default function App() {
           else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
           else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
           else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
+          else if (rowRef.current === 21) activateUpdateRow();
           else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
           else closeSettings();
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
-          closeSettings();
+          cancelOrCloseSettings();
         }
         return;
       }
@@ -2133,7 +2236,7 @@ export default function App() {
              if ((left && !previousLeft || right && !previousRight) && rowRef.current === 2) {
                nudgeControllerScheme(left && !previousLeft ? -1 : 1);
              }
-          if ((left && !previousLeft || right && !previousRight) && (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19)) {
+          if ((left && !previousLeft || right && !previousRight) && (rowRef.current === 3 || rowRef.current === 7 || rowRef.current === 19 || rowRef.current === 21)) {
             moveSettingsControl(left && !previousLeft ? -1 : 1);
           }
           if (up && !previousUp) {
@@ -2142,7 +2245,7 @@ export default function App() {
           if (down && !previousDown) {
             moveSettingsFocus(1);
           }
-          if (buttonB && !previousB) closeSettings();
+          if (buttonB && !previousB) cancelOrCloseSettings();
           if (start && !previousStart) closeSettings();
           if (buttonA && !previousA) {
             if (rowRef.current === 0) nudgeTheme(1);
@@ -2164,6 +2267,7 @@ export default function App() {
             else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
             else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
             else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
+            else if (rowRef.current === 21) activateUpdateRow();
             else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
             else closeSettings();
           }
@@ -2409,6 +2513,11 @@ export default function App() {
             onSaveSyncPickFolder={() => void pickSyncFolder()}
             onSaveSyncManifest={() => void updateSaveSyncManifest()}
             onSaveSyncEnableAll={() => void enableAllSaveSync()}
+            update={desktop ? update : null}
+            updateConfirming={updateConfirming}
+            onUpdateAction={() => void runUpdateAction()}
+            onUpdateCancel={() => void cancelUpdateAction()}
+            onUpdateCheckOnLaunch={(enabled) => void setUpdateLaunchCheck(enabled)}
             onManageIgnored={() => {
               ignoredOpenRef.current = true;
               setIgnoredOpen(true);

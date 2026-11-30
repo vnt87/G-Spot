@@ -17,6 +17,7 @@ mod home_button;
 mod platform;
 mod savesync;
 mod tray;
+mod update;
 
 static SHELF_LOCK: Mutex<()> = Mutex::new(());
 static ART_REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -79,6 +80,9 @@ struct StateFile {
     /// value was absent, otherwise the DWORD. Shared with the GPUI edition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gamebar_home_original: Option<i64>,
+    /// Check GitHub Releases for a newer G-Spot shortly after launch (opt-in).
+    #[serde(default)]
+    update_check_on_launch: bool,
 }
 
 /// A program the user hid from the custom-games scan. Shared with the GPUI
@@ -211,6 +215,7 @@ impl Default for StateFile {
             ignored_programs: Vec::new(),
             home_takeover: false,
             gamebar_home_original: None,
+            update_check_on_launch: false,
         }
     }
 }
@@ -3286,8 +3291,14 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         return Ok(());
     }
 
+    if let Some(controller) = app.try_state::<update::UpdateController>() {
+        controller.launch_started();
+    }
     thread::spawn(move || {
         let _ = platform::wait_for_exit(tracked);
+        if let Some(controller) = app.try_state::<update::UpdateController>() {
+            controller.launch_ended();
+        }
         // Push this session's saves before the window comes back.
         savesync::after_exit(&app, &game);
         if let Some(window) = app.get_webview_window("main") {
@@ -3489,6 +3500,7 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let (_, state_path) = shelf_paths(app.handle()).map_err(std::io::Error::other)?;
             let keep_display_awake = read_state_file(&state_path).keep_display_awake;
@@ -3500,6 +3512,8 @@ pub fn run() {
             }
             let vietnamese = read_state_file(&state_path).language == "vi";
             tray::setup(app.handle(), vietnamese)?;
+            app.manage(update::UpdateController::new(app.handle()));
+            update::schedule_launch_check(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -3530,6 +3544,11 @@ pub fn run() {
             set_theme,
             set_hide_cover_labels,
             set_keep_display_awake,
+            update::update_status,
+            update::update_check,
+            update::update_install,
+            update::update_cancel,
+            update::set_update_check_on_launch,
             tray::minimize_to_tray,
             home_button::home_button_status,
             home_button::set_home_takeover,

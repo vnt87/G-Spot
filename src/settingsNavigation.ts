@@ -1,8 +1,9 @@
 const KEEP_DISPLAY_AWAKE_ROW = 10;
 const HOME_BUTTON_ROW = 20;
+const UPDATE_ROW = 21;
 
 export const SETTINGS_TABS = [
-  { id: "general", rows: [0, 1, 4, 9, 10, 20] },
+  { id: "general", rows: [0, 1, 4, 9, 10, 20, 21] },
   { id: "audio", rows: [5, 6, 7] },
   { id: "controls", rows: [2] },
   { id: "library", rows: [3, 8, 12] },
@@ -30,12 +31,14 @@ export function moveSettingsRow(
   keepDisplayAwakeSupported = true,
   homeButtonAvailable = true,
   skipRows: readonly number[] = [],
+  updateAvailable = true,
 ): number {
   const rows: readonly number[] = SETTINGS_TABS.find((item) => item.id === tab)!
     .rows.filter(
       (item) =>
         (item !== KEEP_DISPLAY_AWAKE_ROW || keepDisplayAwakeSupported) &&
-        (item !== HOME_BUTTON_ROW || homeButtonAvailable),
+        (item !== HOME_BUTTON_ROW || homeButtonAvailable) &&
+        (item !== UPDATE_ROW || updateAvailable),
     );
   let index = Math.max(0, rows.indexOf(row));
   const direction = Math.sign(delta);

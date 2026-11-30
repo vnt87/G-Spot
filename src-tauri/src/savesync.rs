@@ -50,7 +50,7 @@ fn is_running(id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn any_running() -> bool {
+pub(crate) fn any_running() -> bool {
     RUNNING
         .lock()
         .ok()

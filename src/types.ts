@@ -31,6 +31,23 @@ export type HomeButtonStatus = {
   steamRunning: boolean;
 };
 
+/// In-app update phase from `update.rs`. Tagged by `kind`.
+export type UpdatePhase =
+  | { kind: "unsupported"; reason: "debugBuild" | "notConfigured" | "packageManaged" }
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "upToDate" }
+  | { kind: "available"; version: string; notes: string | null }
+  | { kind: "downloading"; percent: number | null }
+  | { kind: "installing" }
+  | { kind: "failed"; reason: "check" | "download" | "blocked" | "install" };
+
+export type UpdateStatus = {
+  phase: UpdatePhase;
+  currentVersion: string;
+  checkOnLaunch: boolean;
+};
+
 export type Shelf = {
   games: Game[];
   lastId: string | null;
