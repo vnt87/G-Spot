@@ -139,6 +139,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 - Uninstall support is platform-specific: Windows resolves GOG, Steam, Epic, and registered uninstallers; Linux currently offers verified Steam uninstall only; macOS does not advertise uninstall. The dialog defaults to Cancel, Steam is polled where supported, and shelf data is removed only after removal is verified.
 - Theme changes apply immediately via `document.documentElement.dataset.theme`, then persist through `set_theme`. Settings and directional input expose Night, Physical, and Famicom. Cover-label visibility persists through `set_hide_cover_labels`. English/Vietnamese localization covers the interface and accessible labels, and the language preference persists through `set_language`. Accent colors drive the hero glow and card color; `inkFor()` picks light/dark text by luminance.
 - Theme audio and switch-effect preferences are stored locally by `src/audio.ts`; display-awake controls are shown only on platforms that report support.
+- The pointer hides itself while a gamepad or the keyboard is driving the interface and returns on the next real mouse move, press, or wheel. Only actual input triggers it (a connected pad alone does not), the pointer keeps working while hidden, nothing persists, and no Settings option is added. Tauri toggles `data-input` on `<html>` (`src/pointerMode.ts`, rule in `App.css`); the GPUI edition calls Win32 `SetCursor(None)` from its tick while hands-off (`gpui-app/src/cursor.rs`), re-applying it because dialogs reset the cursor.
 - Errors from any `invoke` become a 4.2 s toast. There is no console-error UI.
 
 ### Input map
@@ -152,7 +153,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
 | Settings | ←/→ choose theme (row 0) or language (row 1), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/toggle/scan, B (1)/Start close |
 
-Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden` and updates the header input-status indicator and on-screen hints based on connected controllers; do not add a second polling loop. Keyboard controls remain available in either hint mode. Exit defaults to Cancel and uses the window close permission only after confirmation. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional.
+Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden` and updates the header input-status indicator and on-screen hints based on connected controllers; do not add a second polling loop. Keyboard controls remain available in either hint mode. Exit defaults to Cancel and uses the window close permission only after confirmation. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional. Pointer input that reaches the window also restores a hidden pointer.
 
 ## Design and code conventions
 
