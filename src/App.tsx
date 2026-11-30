@@ -55,6 +55,7 @@ import {
   stepGameManagementChoice,
   type GameManagementChoice,
 } from "./gameManagement";
+import { clearHandsOff, markHandsOff, padInputActive } from "./pointerMode";
 import executableSourceIcon from "./assets/source-icons/executable.svg";
 import epicGamesSourceIcon from "./assets/source-icons/epic-games.svg";
 import gogSourceIcon from "./assets/source-icons/gog.svg";
@@ -1992,8 +1993,9 @@ export default function App() {
         let buttonSelect = false;
         let connected = false;
         const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
+        const pads = navigator.getGamepads();
         const availableControllers: ControllerInfo[] = [];
-        for (const pad of navigator.getGamepads()) {
+        for (const pad of pads) {
           if (!pad) continue;
           if (!pad.connected) continue;
           connected = true;
@@ -2012,6 +2014,7 @@ export default function App() {
           start = start || Boolean(pad.buttons[9]?.pressed);
           buttonSelect = buttonSelect || Boolean(pad.buttons[8]?.pressed);
         }
+        if (padInputActive(pads)) markHandsOff("pad");
         if (connected !== wasConnected) {
           wasConnected = connected;
           setControllerConnected(connected);
@@ -2219,6 +2222,21 @@ export default function App() {
       window.cancelAnimationFrame(frame);
     };
   }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+
+  useEffect(() => {
+    const onKeyDown = () => markHandsOff("keys");
+    const onPointerInput = () => clearHandsOff();
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousemove", onPointerInput);
+    window.addEventListener("pointerdown", onPointerInput);
+    window.addEventListener("wheel", onPointerInput, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("mousemove", onPointerInput);
+      window.removeEventListener("pointerdown", onPointerInput);
+      window.removeEventListener("wheel", onPointerInput);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const shelf = shelfRef.current;

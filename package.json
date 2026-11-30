@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test:reorder": "node --test --experimental-strip-types tests/gameReorder.test.ts tests/rearrangeIntegration.test.ts",
     "test:shortcuts": "node --test --experimental-strip-types tests/audioShortcuts.test.ts tests/sourceBadgeLayout.test.ts",
+    "test:pointer": "node --test --experimental-strip-types tests/pointerMode.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

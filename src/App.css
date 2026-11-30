@@ -30,6 +30,12 @@ body {
   font-family: var(--text);
 }
 
+/* A pad or the keyboard is driving: the pointer leaves the screen. */
+html[data-input],
+html[data-input] * {
+  cursor: none !important;
+}
+
 button,
 a {
   font: inherit;
