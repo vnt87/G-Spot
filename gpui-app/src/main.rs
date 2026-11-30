@@ -5,6 +5,7 @@ mod art;
 mod audio;
 mod browse;
 mod controller;
+mod cursor;
 mod extras;
 mod flows;
 mod gamepad;
@@ -24,6 +25,7 @@ mod uninstall;
 
 use audio::{Audio, AudioPrefs};
 use controller::Scheme;
+use cursor::PointerMode;
 use gamepad::{Gamepad, Pad};
 use gpui::{
     App, Bounds, Context, FocusHandle, Image, KeyDownEvent, Window, WindowBounds, WindowOptions,
@@ -42,6 +44,8 @@ use std::{
     time::{Duration, Instant},
 };
 use theme::Theme;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursor};
 
 const TOAST_FOR: Duration = Duration::from_millis(4200);
 const REPEAT_FIRST: Duration = Duration::from_millis(380);
@@ -234,6 +238,17 @@ pub struct Shelf {
     was_active: bool,
     /// When the selection last changed; the game id is saved after 350 ms.
     remember_at: Option<Instant>,
+    /// A pad or the keyboard drove the UI since the last tick.
+    hands_off: bool,
+    /// Whether the app is hiding the pointer, and where it last was.
+    pointer: PointerMode,
+}
+
+/// The OS pointer in physical screen pixels.
+fn cursor_position() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    Some((point.x, point.y))
 }
 
 impl Shelf {
@@ -353,6 +368,8 @@ impl Shelf {
             last_audio_tick: Instant::now(),
             was_active: true,
             remember_at: None,
+            hands_off: false,
+            pointer: PointerMode::default(),
         };
         this.refresh_motion();
         this.load_covers();
@@ -472,6 +489,8 @@ impl Shelf {
                 self.sync_after_exit(finished, cx);
                 cx.notify();
             }
+            self.pointer.reset();
+            self.hands_off = false;
             return; // the game owns the controller while it runs
         }
 
@@ -510,6 +529,8 @@ impl Shelf {
         }
         if !active {
             self.pad.reset();
+            self.pointer.reset();
+            self.hands_off = false;
             return; // don't steer the shelf from behind another window
         }
 
@@ -526,6 +547,13 @@ impl Shelf {
             if !self.pad.connected && matches!(self.screen, Screen::Controller) {
                 self.screen = Screen::Shelf;
             }
+        }
+        let hands_off =
+            std::mem::take(&mut self.hands_off) || self.pad.touched || !events.is_empty();
+        if self.pointer.observe(hands_off, cursor_position()) {
+            // Re-applied every tick: opening a dialog under a still pointer makes
+            // GPUI set the arrow again, which is exactly the stranded-pointer case.
+            unsafe { SetCursor(None) };
         }
         for event in events {
             self.handle_pad(event, window, cx);
@@ -565,6 +593,7 @@ impl Shelf {
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.hands_off = true;
         let key = event.keystroke.key.as_str();
         // Hold-to-repeat for movement: 380 ms first delay, then 160 ms.
         let movement = matches!(key, "left" | "right" | "up" | "down");

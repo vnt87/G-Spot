@@ -34,6 +34,7 @@ pub enum Pad {
 }
 
 const DEAD_ZONE: i16 = 16_000;
+const TOUCH_ZONE: i16 = 16_384;
 const FIRST_REPEAT: Duration = Duration::from_millis(380);
 const REPEAT: Duration = Duration::from_millis(160);
 const LONG_PRESS: Duration = Duration::from_millis(1000);
@@ -45,6 +46,8 @@ pub struct Gamepad {
     lb_since: Option<Instant>,
     lb_fired: bool,
     pub connected: bool,
+    /// True when the last poll saw a pressed button or a moved stick on any pad.
+    pub touched: bool,
 }
 
 impl Gamepad {
@@ -54,11 +57,20 @@ impl Gamepad {
         let mut stick_x: i16 = 0;
         let mut stick_y: i16 = 0;
         self.connected = false;
+        self.touched = false;
         for slot in 0..4u32 {
             let mut state = XINPUT_STATE::default();
             if unsafe { XInputGetState(slot, &mut state) } == 0 {
                 self.connected = true;
                 buttons |= state.Gamepad.wButtons.0;
+                if state.Gamepad.wButtons.0 != 0
+                    || state.Gamepad.sThumbLX.saturating_abs() > TOUCH_ZONE
+                    || state.Gamepad.sThumbLY.saturating_abs() > TOUCH_ZONE
+                    || state.Gamepad.sThumbRX.saturating_abs() > TOUCH_ZONE
+                    || state.Gamepad.sThumbRY.saturating_abs() > TOUCH_ZONE
+                {
+                    self.touched = true;
+                }
                 if state.Gamepad.sThumbLY.saturating_abs() > stick_y.saturating_abs() {
                     stick_y = state.Gamepad.sThumbLY;
                 }
