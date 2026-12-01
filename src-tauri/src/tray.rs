@@ -55,10 +55,16 @@ pub fn setup(app: &AppHandle, vietnamese: bool) -> tauri::Result<()> {
     let armed = app.clone();
     let restore = app.clone();
     crate::home_button::watch_guide(
-        move || armed.state::<TrayState>().hidden.load(Ordering::SeqCst),
+        move || crate::padmouse::home_restore_armed(&armed),
         move || restore_window(&restore),
     );
     Ok(())
+}
+
+/// True while the main window is hidden to the tray.
+pub fn is_hidden(app: &AppHandle) -> bool {
+    app.try_state::<TrayState>()
+        .is_some_and(|state| state.hidden.load(Ordering::SeqCst))
 }
 
 /// Hides the main window to the tray. The window is hidden rather than minimized,
@@ -77,6 +83,7 @@ pub fn minimize_to_tray(app: AppHandle) -> Result<(), String> {
         return Err(error.to_string());
     }
     crate::sync_display_execution_state_from_app(&app, &window);
+    crate::padmouse::refresh(&app);
     Ok(())
 }
 
@@ -101,6 +108,7 @@ pub fn restore_window(app: &AppHandle) {
         force_foreground(hwnd.0 as isize);
     }
     crate::sync_display_execution_state_from_app(app, &window);
+    crate::padmouse::refresh(app);
 }
 
 /// Windows only lets a background process take focus if it was the last to

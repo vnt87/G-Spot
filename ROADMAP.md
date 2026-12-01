@@ -243,6 +243,7 @@ Known baseline gaps are tracked in [Technical debt](#technical-debt-register) an
 | Work item | Type | Priority | Size |
 | --- | --- | --- | --- |
 | Input remapping for controller buttons and keyboard keys | Feature | P1 | L |
+| Controller cursor and Alt+Tab while minimized (Windows; implemented, manual smoke test pending) | Feature | P2 | M |
 | Controller hot-plug and disconnect notices | UX | P1 | M |
 | Accessibility audit and fixes: screen reader, focus, dialogs, contrast | Accessibility | P0 | L |
 | 150%/200% scaling and 4K layout pass | Accessibility | P0 | M |

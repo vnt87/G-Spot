@@ -28,6 +28,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 base64 = "0.22"
 gspot-savesync = { path = "../crates/savesync" }
 gspot-browse = { path = "../crates/browse" }
+gspot-padmouse = { path = "../crates/padmouse" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Devices_Power", "Foundation_Collections", "Gaming_Input", "System_Power", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

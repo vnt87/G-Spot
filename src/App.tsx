@@ -82,6 +82,7 @@ import {
   saveHideCoverLabels,
   ignoreCustomGames,
   saveKeepDisplayAwake,
+  savePadMouse,
   setHomeTakeover,
   saveAlwaysAnimate,
   saveControllerScheme,
@@ -243,6 +244,8 @@ export default function App() {
   const [hideCoverLabels, setHideCoverLabels] = useState(false);
   const [keepDisplayAwake, setKeepDisplayAwake] = useState(false);
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
+  const [padMouse, setPadMouse] = useState(false);
+  const [padMouseSupported, setPadMouseSupported] = useState(false);
   const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
   const [homeButton, setHomeButton] = useState<HomeButtonStatus | null>(null);
   const [settingsRow, setSettingsRow] = useState(0);
@@ -355,6 +358,7 @@ export default function App() {
   const keepDisplayAwakeSupportedRef = useRef(keepDisplayAwakeSupported);
   const homeButtonAvailableRef = useRef(false);
   const updateAvailableRef = useRef(false);
+  const padMouseSupportedRef = useRef(false);
   const pickerRef = useRef<Picker | null>(picker);
   const customGameCandidatesRef = useRef<GameDraft[] | null>(customGameCandidates);
   const [ignoredOpen, setIgnoredOpen] = useState(false);
@@ -377,6 +381,7 @@ export default function App() {
   keepDisplayAwakeSupportedRef.current = keepDisplayAwakeSupported;
   homeButtonAvailableRef.current = homeButton?.available ?? false;
   updateAvailableRef.current = update !== null;
+  padMouseSupportedRef.current = padMouseSupported;
   pickerRef.current = picker;
   customGameCandidatesRef.current = customGameCandidates;
   uninstallPlanRef.current = uninstallPlan;
@@ -991,9 +996,11 @@ export default function App() {
     getPlatformInfo()
       .then((info) => {
         if (!cancelled) setKeepDisplayAwakeSupported(info.keepDisplayAwake);
+        if (!cancelled) setPadMouseSupported(info.padMouse);
       })
       .catch(() => {
         if (!cancelled) setKeepDisplayAwakeSupported(false);
+        if (!cancelled) setPadMouseSupported(false);
       });
     return () => {
       cancelled = true;
@@ -1011,6 +1018,7 @@ export default function App() {
         setHideCoverLabels(shelf.hideCoverLabels);
         setKeepDisplayAwake(shelf.keepDisplayAwake);
         setAlwaysAnimate(shelf.alwaysAnimate);
+        setPadMouse(shelf.padMouse);
         if (shelf.alwaysAnimate) document.documentElement.dataset.motion = "always";
         else delete document.documentElement.dataset.motion;
         setControllerScheme(shelf.controllerScheme);
@@ -1250,6 +1258,17 @@ export default function App() {
     [showToast],
   );
 
+  const applyPadMouse = useCallback(
+    (enabled: boolean) => {
+      setPadMouse(enabled);
+      void savePadMouse(enabled).catch((error: unknown) => {
+        setPadMouse(!enabled);
+        showToast(messageFor(error));
+      });
+    },
+    [showToast],
+  );
+
   const applyAlwaysAnimate = useCallback(
     (always: boolean) => {
       const previous = alwaysAnimate;
@@ -1367,7 +1386,9 @@ export default function App() {
                             ? "keep-display-awake"
                             : row === 12
                               ? "manage-ignored"
-                              : SAVE_SYNC_ROW_IDS[row] ?? "settings-done";
+                              : row === 22
+                                ? "pad-mouse"
+                                : SAVE_SYNC_ROW_IDS[row] ?? "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1411,6 +1432,7 @@ export default function App() {
         homeButtonAvailableRef.current,
         saveSyncRef.current?.enabled ? [] : DEPENDENT_SAVE_SYNC_ROWS,
         updateAvailableRef.current,
+        padMouseSupportedRef.current,
       ),
     );
   }, [focusSettingsRow]);
@@ -1981,6 +2003,7 @@ export default function App() {
           } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
           else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
           else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
+          else if (rowRef.current === 22) document.getElementById("pad-mouse")?.click();
           else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
           else if (rowRef.current === 21) activateUpdateRow();
           else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
@@ -2267,6 +2290,7 @@ export default function App() {
             } else if (rowRef.current === 8) document.getElementById("scan-launchers")?.click();
             else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
             else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
+            else if (rowRef.current === 22) document.getElementById("pad-mouse")?.click();
             else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
             else if (rowRef.current === 21) activateUpdateRow();
             else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
@@ -2465,6 +2489,8 @@ export default function App() {
             hideCoverLabels={hideCoverLabels}
             keepDisplayAwake={keepDisplayAwake}
             alwaysAnimate={alwaysAnimate}
+            padMouse={padMouse}
+            padMouseSupported={padMouseSupported}
             keepDisplayAwakeSupported={keepDisplayAwakeSupported}
             homeButton={homeButton}
             onHomeTakeover={applyHomeTakeover}
@@ -2478,6 +2504,7 @@ export default function App() {
             onControllerScheme={applyControllerScheme}
             onHideCoverLabels={applyHideCoverLabels}
             onKeepDisplayAwake={applyKeepDisplayAwake}
+            onPadMouse={applyPadMouse}
             onAlwaysAnimate={applyAlwaysAnimate}
             onBgmEnabled={(enabled) =>
               applyAudioPreferences((current) => ({ ...current, bgmEnabled: enabled }))

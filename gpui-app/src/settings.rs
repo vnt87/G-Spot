@@ -22,9 +22,12 @@ pub enum Tab {
 /// by Steam or Game Bar, or while the takeover is on (see `rows_of`).
 pub const ROW_HOME: usize = 20;
 
+/// Controller cursor while the launcher is minimized (same row id as the Tauri edition).
+pub const ROW_PAD_MOUSE: usize = 22;
+
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
 pub const TABS: [(Tab, &str, &[usize]); 5] = [
-    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10, ROW_HOME]),
+    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10, ROW_HOME, ROW_PAD_MOUSE]),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8, 11]),
@@ -322,6 +325,12 @@ impl Shelf {
             11 => self.open_ignored(cx),
             savesync::ROW_ENABLED..=savesync::ROW_GIT => self.sync_activate_row(row, cx),
             ROW_HOME => self.toggle_home_takeover(cx),
+            ROW_PAD_MOUSE => {
+                let next = !self.flag("pad_mouse");
+                self.set_flag("pad_mouse", next);
+                crate::padmouse::set_enabled(next);
+                cx.notify();
+            }
             _ => self.close_settings(cx),
         }
     }
@@ -371,6 +380,7 @@ impl Shelf {
             serde_json::Value::String(self.lang.key().into()),
         );
         self.save_state();
+        crate::padmouse::set_vietnamese(self.lang.key() == "vi");
         cx.notify();
     }
 
@@ -1342,6 +1352,25 @@ impl Shelf {
                     cx,
                 )
             }
+            ROW_PAD_MOUSE => {
+                let on = self.flag("pad_mouse");
+                let control = self.toggle_pill(
+                    pal,
+                    ROW_PAD_MOUSE,
+                    on,
+                    self.t("audioOn"),
+                    self.t("audioOff"),
+                    cx,
+                );
+                self.row_shell(
+                    ROW_PAD_MOUSE,
+                    pal,
+                    self.t("padMouse"),
+                    self.t("padMouseDescription"),
+                    control,
+                    cx,
+                )
+            }
             _ => {
                 let on = self.keep_awake();
                 let control =
@@ -1383,7 +1412,8 @@ mod tests {
     fn rows_stay_inside_their_tab() {
         assert_eq!(move_row(Tab::General, 0, 1, false), 1);
         assert_eq!(move_row(Tab::General, 1, 1, false), 4);
-        assert_eq!(move_row(Tab::General, 10, 1, false), 10);
+        assert_eq!(move_row(Tab::General, 10, 1, false), ROW_PAD_MOUSE);
+        assert_eq!(move_row(Tab::General, ROW_PAD_MOUSE, 1, false), ROW_PAD_MOUSE);
         assert_eq!(move_row(Tab::General, 0, -1, false), 0);
         assert_eq!(move_row(Tab::Controls, 2, 1, false), 2);
     }
@@ -1391,9 +1421,9 @@ mod tests {
     #[test]
     fn home_row_is_listed_only_when_shown() {
         assert!(!rows_of(Tab::General, false).contains(&ROW_HOME));
-        assert_eq!(rows_of(Tab::General, true).last(), Some(&ROW_HOME));
-        // Hidden: Down from the last visible row stays put instead of landing on it.
-        assert_eq!(move_row(Tab::General, 10, 1, false), 10);
+        assert_eq!(rows_of(Tab::General, true).last(), Some(&ROW_PAD_MOUSE));
+        // Hidden: Down from the row before it skips straight to the pad mouse row.
+        assert_eq!(move_row(Tab::General, 10, 1, false), ROW_PAD_MOUSE);
         assert_eq!(move_row(Tab::General, 10, 1, true), ROW_HOME);
     }
 
@@ -1413,6 +1443,7 @@ mod tests {
         seen.sort();
         let mut expected: Vec<usize> = (0..=11).collect();
         expected.extend(13..=20);
+        expected.push(ROW_PAD_MOUSE);
         assert_eq!(seen, expected);
         assert_eq!(
             rows_of(Tab::SaveSync, false),

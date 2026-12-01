@@ -25,6 +25,7 @@ let previewTheme: ThemeName = "night";
 let previewHideCoverLabels = false;
 let previewKeepDisplayAwake = false;
 let previewAlwaysAnimate = false;
+let previewPadMouse = false;
 let previewControllerScheme: ControllerScheme = "playstation";
 let previewLanguage: Language = "en";
 
@@ -36,6 +37,7 @@ function previewShelf(): Shelf {
     hideCoverLabels: previewHideCoverLabels,
     keepDisplayAwake: previewKeepDisplayAwake,
     alwaysAnimate: previewAlwaysAnimate,
+    padMouse: previewPadMouse,
     controllerScheme: previewControllerScheme,
     language: previewLanguage,
   };
@@ -101,6 +103,7 @@ export async function saveShelf(games: GameDraft[]): Promise<Shelf> {
       hideCoverLabels: previewHideCoverLabels,
       keepDisplayAwake: previewKeepDisplayAwake,
       alwaysAnimate: previewAlwaysAnimate,
+      padMouse: previewPadMouse,
       controllerScheme: previewControllerScheme,
       language: previewLanguage,
     };
@@ -156,6 +159,14 @@ export async function saveHideCoverLabels(hide: boolean): Promise<void> {
     return;
   }
   await invoke("set_hide_cover_labels", { hide });
+}
+
+export async function savePadMouse(enabled: boolean): Promise<void> {
+  if (!isDesktop()) {
+    previewPadMouse = enabled;
+    return;
+  }
+  await invoke("set_pad_mouse", { enabled });
 }
 
 export async function saveKeepDisplayAwake(keep: boolean): Promise<void> {
@@ -324,7 +335,7 @@ export async function pickProgram(): Promise<string | null> {
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isDesktop()) {
-    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false };
+    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false, padMouse: false };
   }
   return invoke<PlatformInfo>("platform_info");
 }
