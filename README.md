@@ -5,10 +5,10 @@
 G-Spot turns a PC into a living-room console: browse a fullscreen game shelf, launch with a controller, and return to the shelf when you’re done.
 
 <p align="center">
-  <img src="docs/images/g-spot-famicom.png" alt="G-Spot game shelf in its Famicom-inspired theme" width="100%">
+  <img src="docs/images/g-spot-shelf.webp" alt="G-Spot game shelf with the selected game's cover art as the backdrop and controller button hints along the bottom" width="100%">
 </p>
 
-<p align="center"><em>The Famicom-inspired theme, shown in the browser preview.</em></p>
+<p align="center"><em>The game shelf in the desktop app, with controller hints along the bottom.</em></p>
 
 Built with **Tauri 2**, **React 19**, and **TypeScript**.
 
