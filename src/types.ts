@@ -20,6 +20,7 @@ export type PlatformInfo = {
   os: "windows" | "linux" | "macos";
   targetTypes: string[];
   keepDisplayAwake: boolean;
+  padMouse: boolean;
 };
 
 /// Who owns the controller Home button (Windows). `available` decides whether
@@ -55,6 +56,7 @@ export type Shelf = {
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
   alwaysAnimate: boolean;
+  padMouse: boolean;
   controllerScheme: ControllerScheme;
   language: Language;
 };

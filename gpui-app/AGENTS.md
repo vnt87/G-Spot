@@ -55,6 +55,7 @@ gpui-app/
     platform.rs   animations setting, display wake lock, clock
     tray.rs       minimize to tray: hidden window, notification icon, Home watcher (XInputGetStateEx ordinal 100)
     home.rs       Home button owner (Game Bar / Steam) and the Game Bar takeover in HKCU
+    padmouse.rs   glue for the shared crates/padmouse (controller cursor and Alt+Tab while minimized): own 100 ms watcher thread, setting, toast language
 ../scripts/build-gpui.ps1        build + deploy + desktop shortcut
 ../data/                         shared dev library and state
 ```
@@ -64,7 +65,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 ## Data model and persistence
 
 - `library.json`: schema v2 `{ "version": 2, "games": [...] }` (v1 loads and is rewritten as v2). `Game` models id/title/developer/blurb/exe/accent and carries every other field in `extra`, so artwork (`artwork`, `artworkCredit`) and any future fields round-trip untouched, including fields only the Tauri app writes.
-- `state.json`: `last_id`, `theme` (`night`/`skeu`/`famicom`) plus everything else in `extra`: `language`, `controller_scheme`, `hide_cover_labels`, `keep_display_awake`, `always_animate`, `steamgriddb_key` (never shown), `audio` (preferences; GPUI-only), `pending_epic_uninstalls`, `manually_removed_game_ids`. Unknown keys must survive a save.
+- `state.json`: `last_id`, `theme` (`night`/`skeu`/`famicom`) plus everything else in `extra`: `language`, `controller_scheme`, `hide_cover_labels`, `keep_display_awake`, `always_animate`, `pad_mouse`, `steamgriddb_key` (never shown), `audio` (preferences; GPUI-only), `pending_epic_uninstalls`, `manually_removed_game_ids`. Unknown keys must survive a save.
 - Debug builds use the repo's `data/` folder. Release builds use `%APPDATA%\com.dmote.launcher\`, the same folder as the Tauri app.
 - `artwork/<game-id>.jpg`: managed covers normalized to 600×900. Downloads come only from allow-listed HTTPS hosts (`*.steamgriddb.com`, `*.steamstatic.com`), including across redirects, capped at 12 MiB before decoding.
 - Saving is whole-library: `Shelf::persist` merges hidden GOG DLC records from the file back in, validates, then writes pretty JSON with a trailing newline. Writes are not atomic.
@@ -91,6 +92,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 - Startup order: reconcile pending Epic uninstalls, load library/state, queue Steam covers, launcher autoscan, then the custom-games review (`<drive>:\Games`).
 - Exit (Esc / B) offers Cancel, Minimize to tray and Quit. Minimize to tray hides the window (`ShowWindow SW_HIDE`) and adds a notification icon; `Shelf::tick` pauses while hidden. Tray click, its menu, or a Home press restores it. `tray::quit` removes the icon before `cx.quit()`.
 - Settings > General shows a Home button row only while Steam or Game Bar owns Home (or the takeover is on). The takeover writes `HKCU\Software\Microsoft\GameBar\UseNexusForGameBarEnabled` = 0 and stores the old value (-1 when absent) in `state.json` as `gamebar_home_original`, which the Tauri edition also reads.
+- Settings > General > Controller cursor (row 22, `pad_mouse` in `state.json`, shared with the Tauri edition) turns on the shared `crates/padmouse` mode: while the window is minimized or hidden to the tray and no tracked game runs, the right stick moves the cursor, A/B click, the left stick scrolls and holding Select opens Alt+Tab. `padmouse.rs` runs its own thread because the UI tick may not run for a hidden window. Home also restores a plain-minimized window unless a tracked game is running (see ADR 0003).
 - Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
 
 ### Input map

@@ -13,6 +13,7 @@ mod home;
 mod i18n;
 mod launch;
 mod library;
+mod padmouse;
 mod platform;
 mod savesync;
 mod scan;
@@ -381,6 +382,11 @@ impl Shelf {
         this.audio.sync_bgm(this.theme.key(), &this.audio_prefs);
 
         tray::spawn_home_watch();
+        if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) {
+            let hwnd = handle.hwnd.get();
+            tray::remember_window(hwnd);
+            padmouse::start(hwnd, this.flag("pad_mouse"), this.lang.key() == "vi");
+        }
 
         // Steam games still missing a cover get one from the Steam CDN (no key needed).
         let missing: Vec<String> = this
@@ -487,6 +493,7 @@ impl Shelf {
                 if was_fullscreen && !window.is_fullscreen() {
                     window.toggle_fullscreen();
                 }
+                padmouse::set_game_running(false);
                 self.sync_awake();
                 self.audio.resume(self.theme.key(), &self.audio_prefs);
                 // Push this session's saves now that the game has closed.
@@ -876,6 +883,8 @@ impl Shelf {
                 self.audio.pause();
                 match exited {
                     Some(exited) => {
+                        // A tracked game keeps the pad for itself.
+                        padmouse::set_game_running(true);
                         self.running = Some(Running {
                             exited,
                             was_fullscreen,

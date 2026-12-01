@@ -498,6 +498,11 @@ static EN: &[(&str, &str)] = &[
         "alwaysAnimateDescription",
         "Always show card transitions and shelf rearrangement, even when reduced motion is enabled.",
     ),
+    ("padMouse", "Controller cursor while minimized"),
+    (
+        "padMouseDescription",
+        "While G-Spot is minimized and no tracked game is running: right stick moves the cursor, A clicks, B right-clicks, left stick scrolls, and holding Select opens the Alt+Tab switcher.",
+    ),
     ("displayAwake", "Keep display awake"),
     (
         "displayAwakeDescription",
@@ -1119,6 +1124,11 @@ static VI: &[(&str, &str)] = &[
         "alwaysAnimateDescription",
         "Luôn hiển thị chuyển thẻ và sắp xếp lại kệ, kể cả khi bật chế độ giảm chuyển động.",
     ),
+    ("padMouse", "Con trỏ tay cầm khi thu nhỏ"),
+    (
+        "padMouseDescription",
+        "Khi G-Spot đang thu nhỏ và không có trò chơi được theo dõi đang chạy: cần phải di chuyển con trỏ, A nhấp chuột, B nhấp chuột phải, cần trái cuộn, giữ Select để mở bộ chuyển cửa sổ Alt+Tab.",
+    ),
     ("displayAwake", "Giữ màn hình luôn bật"),
     (
         "displayAwakeDescription",
@@ -1515,7 +1525,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 345);
+        assert_eq!(en.len(), 347);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

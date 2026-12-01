@@ -68,6 +68,12 @@ static MAIN: AtomicIsize = AtomicIsize::new(0);
 static MESSAGE_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static LABELS: Mutex<Option<Labels>> = Mutex::new(None);
 
+/// Remembers the main window so `restore` can bring it back from a plain
+/// minimize too, not only from the tray.
+pub fn remember_window(hwnd: isize) {
+    MAIN.store(hwnd, Ordering::SeqCst);
+}
+
 pub fn in_tray() -> bool {
     IN_TRAY.load(Ordering::SeqCst)
 }
@@ -134,8 +140,9 @@ pub fn quit(cx: &mut gpui::App) {
     cx.quit();
 }
 
-/// Starts the thread that restores the window when Home is pressed in the tray.
-/// It sleeps while the window is shown, so it costs nothing in normal use.
+/// Starts the thread that restores the window when Home is pressed in the tray,
+/// or while the window is minimized with no tracked game running. It sleeps
+/// while the window is shown, so it costs nothing in normal use.
 pub fn spawn_home_watch() {
     thread::spawn(|| {
         let Some(get_state) = xinput_get_state_ex() else {
@@ -145,7 +152,7 @@ pub fn spawn_home_watch() {
         // already held when the window was hidden does not restore it at once.
         let mut previous: Option<bool> = None;
         loop {
-            if !in_tray() {
+            if !in_tray() && !crate::padmouse::home_restore_armed() {
                 previous = None;
                 thread::sleep(Duration::from_millis(120));
                 continue;

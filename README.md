@@ -59,6 +59,12 @@ Packages are unsigned. Windows is the locally built baseline; Linux and macOS pa
 - **Rearrange the shelf** — move games between insertion gaps with the keyboard or controller; the Add card stays last.
 - **Three themes** — **Night**, **Physical** (wood, metal, and CRT), and **Famicom**, a warm molded-plastic, red-button, cartridge-inspired skeuomorphic look. Switch themes from **Settings → Appearance**.
 - **Theme audio** — each theme has its own background track and game-switch sound. Toggle BGM and SFX independently, and select one or more BGM tracks in Settings.
+- **Controller cursor while minimized** — on Windows, optionally use the controller as a mouse when G-Spot is minimized after a store handoff: right stick moves the cursor, A and B click, the left stick scrolls, and holding Select opens the Alt+Tab switcher. Off by default; see [ADR 0003](docs/adr/0003-pad-mouse-while-minimized.md).
+- **Save sync (opt-in)** — keep GOG and custom games' savegames in step between PCs through a folder you choose, such as a NAS share or cloud-drive folder. Save locations come from the community Ludusavi manifest, it keeps the last five backups per game, asks before overwriting, and never blocks a launch. If the folder is a clone of a private git repository, Pull, Push and Abort rebase buttons run your own `git` there ([ADR 0001](docs/adr/0001-opt-in-folder-save-sync.md), [ADR 0002](docs/adr/0002-git-assisted-save-sync.md)). Both editions, Windows.
+- **In-app file browser** — pick programs and folders with a gamepad instead of the system dialog, which a controller can't drive. Keyboard, gamepad and pointer all work.
+- **Minimize to tray and Home button** — Exit offers Cancel, Minimize to tray, or Quit. On Windows, the controller's Home button brings G-Spot back from the tray or from a plain minimize, and Settings can take the Home button over from Xbox Game Bar.
+- **Pointer that gets out of the way** — the mouse pointer hides while the keyboard or a gamepad is driving and returns on the next real mouse move, click or scroll. Clicking a game card selects it without launching it.
+- **In-app updates (opt-in)** — the Tauri edition can check GitHub Releases for a newer version and install it, only when you ask or turn on the launch-time check, and never while a game is running.
 - **Keep the display awake** — optionally prevent display idle while G-Spot is visible without preventing system sleep.
 - **Motion preferences** — respect the system reduced-motion setting by default, with an optional override for card transitions and shelf rearrangement.
 - **English and Vietnamese** — switch the interface language in Settings; the preference is saved on this device.
@@ -210,6 +216,10 @@ Open Settings with the header button, **,** on the shelf, or gamepad **Start**.
 - Toggle **Cover labels** to hide game names and developers on cards with cover art. The selected game's title remains visible in the hero.
 - Toggle **Background music** and **Game switching sound** independently. **Music tracks** is a per-theme multi-select playlist; selected songs play in order and repeat.
 - Toggle **Keep display awake** to prevent the display from turning off while G-Spot is visible. It releases the request when minimized or closed and does not prevent system sleep.
+- Toggle **Controller cursor while minimized** (Windows) to drive the mouse and Alt+Tab from the controller while G-Spot is minimized and no tracked game is running. It is off by default.
+- On Windows, **Home button** (shown only while Steam or Game Bar owns it) can take the button over from Game Bar and restores the original setting when turned off.
+- Configure **Save sync** (and Git sync) in its own tab; open it from the shelf with **S** or gamepad **Select**.
+- Check for updates, or turn on the launch-time check, under **Updates** (Tauri edition; off by default).
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
 - Leave with **Done**, **Esc**, **Backspace**, gamepad **B**, or **Start**.
@@ -346,6 +356,7 @@ The installed path comes from Tauri's app data directory for the legacy identifi
 - `last_id` restores the last selected game. If that game no longer exists, startup falls back to the first item.
 - `theme` is `night`, `skeu`, or `famicom`; unknown values fall back to `night`.
 - `steamgriddb_key` is optional. It is only written when you save a key in Settings, and the backend never returns it to the UI.
+- `pad_mouse` is optional and `false` by default; it turns on the controller cursor while G-Spot is minimized (Windows).
 - `data/state.json` is gitignored because it is local user state and may contain a secret.
 
 ### Cover art storage

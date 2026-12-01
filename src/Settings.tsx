@@ -15,6 +15,8 @@ type SettingsProps = {
   hideCoverLabels: boolean;
   keepDisplayAwake: boolean;
   alwaysAnimate: boolean;
+  padMouse: boolean;
+  padMouseSupported: boolean;
   keepDisplayAwakeSupported: boolean;
   homeButton: HomeButtonStatus | null;
   onHomeTakeover: (enabled: boolean) => void;
@@ -29,6 +31,7 @@ type SettingsProps = {
   onHideCoverLabels: (hide: boolean) => void;
   onKeepDisplayAwake: (keep: boolean) => void;
   onAlwaysAnimate: (alwaysAnimate: boolean) => void;
+  onPadMouse: (enabled: boolean) => void;
   onBgmEnabled: (enabled: boolean) => void;
   onSfxEnabled: (enabled: boolean) => void;
   onToggleBgmTrack: (trackId: string) => void;
@@ -101,6 +104,8 @@ export default function Settings({
   hideCoverLabels,
   keepDisplayAwake,
   alwaysAnimate,
+  padMouse,
+  padMouseSupported,
   keepDisplayAwakeSupported,
   homeButton,
   onHomeTakeover,
@@ -115,6 +120,7 @@ export default function Settings({
   onHideCoverLabels,
   onKeepDisplayAwake,
   onAlwaysAnimate,
+  onPadMouse,
   onBgmEnabled,
   onSfxEnabled,
   onToggleBgmTrack,
@@ -776,6 +782,40 @@ export default function Settings({
             >
               <span className="preference-toggle-indicator" aria-hidden="true" />
               <span>{homeButton.takeover ? t("audioOn") : t("audioOff")}</span>
+            </button>
+          </div>
+        </section>}
+
+        {padMouseSupported && <section
+          className={row === 22 ? "setting is-focused" : "setting"}
+          data-row="22"
+          aria-labelledby="pad-mouse-title"
+          aria-describedby="pad-mouse-description"
+        >
+          <div className="setting-copy">
+            <div>
+              <h2 id="pad-mouse-title">{t("padMouse")}</h2>
+              <p id="pad-mouse-description">{t("padMouseDescription")}</p>
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="pad-mouse"
+              type="button"
+              className={padMouse ? "key-button preference-toggle is-on" : "key-button preference-toggle"}
+              role="switch"
+              aria-checked={padMouse}
+              aria-labelledby="pad-mouse-title"
+              aria-describedby="pad-mouse-description"
+              onFocus={() => onRow(22)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(22);
+                onPadMouse(!padMouse);
+              }}
+            >
+              <span className="preference-toggle-indicator" aria-hidden="true" />
+              <span>{padMouse ? t("audioOn") : t("audioOff")}</span>
             </button>
           </div>
         </section>}

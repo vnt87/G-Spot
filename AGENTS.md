@@ -45,10 +45,12 @@ src-tauri/
   src/lib.rs          commands, JSON storage, validation, launch/restore, unit tests
   src/platform/       target validation, launching, scanning, and uninstall seams
   src/savesync.rs     Save sync commands and launch hooks (logic lives in crates/savesync)
+  src/padmouse.rs     Controller cursor and Alt+Tab while minimized: window-state glue (logic lives in crates/padmouse)
   src/update.rs       In-app updates from GitHub Releases: opt-in check, install gates, updater plugin
 crates/
   savesync/           gspot-savesync: manifest, snapshots, conflict engine, folder transport (no Tokio, no network)
   browse/             gspot-browse: directory listing, places and row logic for the in-app file browser (shared with the GPUI edition)
+  padmouse/           gspot-padmouse: controller as mouse and Alt+Tab while the launcher is minimized (XInput, SendInput, native toast; Windows only, shared with the GPUI edition)
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
 data/
@@ -62,7 +64,7 @@ data/
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
 - `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
-- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, cover-label visibility, keep-display-awake preference, and `update_check_on_launch` (default off). Display-awake inhibition is currently Windows-only and is advertised via `platform_info`. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, cover-label visibility, keep-display-awake preference, `update_check_on_launch` (default off), and `pad_mouse` (default off; see [ADR 0003](docs/adr/0003-pad-mouse-while-minimized.md)). Display-awake inhibition is currently Windows-only and is advertised via `platform_info`. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
 - `ready` is computed backend-side: safe `steam://` URL, or an existing supported target (Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app` bundle). Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
@@ -91,6 +93,7 @@ Called from `src/shelf.ts` with `invoke`:
 | `set_hide_cover_labels` | `{ hide: boolean }` | `void` |
 | `set_always_animate` | `{ alwaysAnimate: boolean }` | `void` |
 | `set_language` | `{ language: "en" \| "vi" }` | `void` |
+| `set_pad_mouse` | `{ enabled: boolean }` | `void` (stored as `pad_mouse` in `state.json`, default off; `platform_info.padMouse` says whether it is supported) |
 | `update_status` | — | `UpdateStatus` (phase, installed version, check-on-launch); no network |
 | `update_check` | — | `UpdateStatus`; the only update network call, against the configured endpoint |
 | `update_install` | — | `void`; starts download, verify, and install in the background. Progress arrives on `update://state`. Errors are `update:*` codes (`game-running`, `none`, `unsupported`) |
@@ -158,6 +161,8 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 | Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Cover art | Arrows choose, Enter apply, Esc/Backspace close | D-pad / stick choose, A apply, B close |
 | Settings | ←/→ choose theme (row 0) or language (row 1), ↑/↓ move focus, Enter activate focused control or submit key, Esc/Backspace close | Same directions, A cycle/select/toggle/scan, B (1)/Start close |
+
+While the launcher is minimized or hidden to the tray, no tracked game is running and Settings > General > Controller cursor is on (Windows only), the controller drives the desktop instead: right stick moves the cursor, A left-clicks and B right-clicks (both hold, so drag works), the left stick scrolls, and holding Select opens the Alt+Tab switcher (D-pad, left stick or bumpers step, release commits). A native toast, "G-Spot Cursor is Active", shows once on entry. The Home button restores the launcher from the tray or a plain minimize unless a tracked game is running. The logic lives in `crates/padmouse`; each edition only reports window and game state to it.
 
 Left/right on the shelf supports hold-to-repeat (380 ms initial delay, then 160 ms). The gamepad loop pauses when `document.hidden` and updates the header input-status indicator and on-screen hints based on connected controllers; do not add a second polling loop. Keyboard controls remain available in either hint mode. Exit defaults to Cancel and uses the window close permission only after confirmation. Keep every action reachable by both keyboard and gamepad; pointer input must remain optional. Pointer input that reaches the window also restores a hidden pointer.
 

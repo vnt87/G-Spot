@@ -16,6 +16,7 @@ mod browse;
 mod home_button;
 mod platform;
 mod savesync;
+mod padmouse;
 mod tray;
 mod update;
 
@@ -83,6 +84,10 @@ struct StateFile {
     /// Check GitHub Releases for a newer G-Spot shortly after launch (opt-in).
     #[serde(default)]
     update_check_on_launch: bool,
+    /// While the launcher is minimized, the controller drives the mouse and
+    /// Alt+Tab (see `padmouse`). Off by default.
+    #[serde(default)]
+    pad_mouse: bool,
 }
 
 /// A program the user hid from the custom-games scan. Shared with the GPUI
@@ -216,6 +221,7 @@ impl Default for StateFile {
             home_takeover: false,
             gamebar_home_original: None,
             update_check_on_launch: false,
+            pad_mouse: false,
         }
     }
 }
@@ -1336,6 +1342,7 @@ struct ShelfView {
     hide_cover_labels: bool,
     keep_display_awake: bool,
     always_animate: bool,
+    pad_mouse: bool,
     controller_scheme: String,
     language: String,
 }
@@ -1357,6 +1364,7 @@ struct PlatformInfo {
     os: &'static str,
     target_types: Vec<&'static str>,
     keep_display_awake: bool,
+    pad_mouse: bool,
 }
 
 #[cfg(windows)]
@@ -2227,6 +2235,7 @@ fn view_for(app: &AppHandle) -> Result<ShelfView, String> {
         hide_cover_labels: state.hide_cover_labels,
         keep_display_awake: state.keep_display_awake,
         always_animate: state.always_animate,
+        pad_mouse: state.pad_mouse,
         controller_scheme: canonical_controller_scheme(&state.controller_scheme),
         language: state.language,
     })
@@ -2320,6 +2329,18 @@ fn set_always_animate(app: AppHandle, always_animate: bool) -> Result<(), String
 }
 
 #[tauri::command]
+fn set_pad_mouse(app: AppHandle, enabled: bool) -> Result<(), String> {
+    with_shelf(|| {
+        let (_, state_path) = shelf_paths(&app)?;
+        let mut state = read_state_file(&state_path);
+        state.pad_mouse = enabled;
+        write_json(&state_path, &state)
+    })?;
+    padmouse::set_enabled(&app, enabled);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_controller_scheme(app: AppHandle, scheme: String) -> Result<(), String> {
     if !valid_controller_scheme(&scheme) {
         return Err("That controller label scheme is not supported.".into());
@@ -2340,9 +2361,11 @@ fn set_language(app: AppHandle, language: String) -> Result<(), String> {
     with_shelf(|| {
         let (_, state_path) = shelf_paths(&app)?;
         let mut state = read_state_file(&state_path);
-        state.language = language;
+        state.language = language.clone();
         write_json(&state_path, &state)
-    })
+    })?;
+    padmouse::set_vietnamese(&app, language == "vi");
+    Ok(())
 }
 
 #[tauri::command]
@@ -2697,6 +2720,7 @@ fn platform_info() -> PlatformInfo {
             os: "windows",
             target_types: vec!["exe", "lnk"],
             keep_display_awake: true,
+            pad_mouse: padmouse::SUPPORTED,
         }
     }
     #[cfg(target_os = "linux")]
@@ -2705,6 +2729,7 @@ fn platform_info() -> PlatformInfo {
             os: "linux",
             target_types: vec!["executable", "desktop"],
             keep_display_awake: false,
+            pad_mouse: padmouse::SUPPORTED,
         }
     }
     #[cfg(target_os = "macos")]
@@ -2713,6 +2738,7 @@ fn platform_info() -> PlatformInfo {
             os: "macos",
             target_types: vec!["app"],
             keep_display_awake: false,
+            pad_mouse: padmouse::SUPPORTED,
         }
     }
 }
@@ -3282,9 +3308,12 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
         .as_ref()
         .and_then(|window| window.is_fullscreen().ok())
         .unwrap_or(true);
+    // A tracked game keeps the pad for itself; only a handoff leaves the cursor mode on.
+    padmouse::set_game_running(&app, tracked.is_tracked());
     if let Some(window) = &window {
         let _ = window.minimize();
     }
+    padmouse::refresh(&app);
 
     if matches!(tracked, platform::LaunchTracking::Detached) {
         savesync::launch_untracked(&app, &game);
@@ -3309,6 +3338,7 @@ fn launch_game(app: AppHandle, id: String) -> Result<(), String> {
             }
             let _ = window.set_focus();
         }
+        padmouse::set_game_running(&app, false);
         let _ = app.emit("game-exited", ());
     });
 
@@ -3510,7 +3540,12 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 sync_display_execution_state(&window, keep_display_awake);
             }
-            let vietnamese = read_state_file(&state_path).language == "vi";
+            let startup_state = read_state_file(&state_path);
+            let vietnamese = startup_state.language == "vi";
+            app.manage(padmouse::PadMouseController::new(
+                startup_state.pad_mouse,
+                vietnamese,
+            ));
             tray::setup(app.handle(), vietnamese)?;
             app.manage(update::UpdateController::new(app.handle()));
             update::schedule_launch_check(app.handle());
@@ -3522,6 +3557,7 @@ pub fn run() {
                 if let Some(webview_window) = app.get_webview_window(window.label()) {
                     sync_display_execution_state_from_app(app, &webview_window);
                 }
+                padmouse::refresh(app);
             }
             WindowEvent::Destroyed => set_display_execution_state(false),
             _ => {}
@@ -3553,6 +3589,7 @@ pub fn run() {
             home_button::home_button_status,
             home_button::set_home_takeover,
             set_always_animate,
+            set_pad_mouse,
             set_controller_scheme,
             set_language,
             steamgriddb_status,
@@ -4556,6 +4593,18 @@ mod tests {
         )
         .unwrap();
         assert!(state.keep_display_awake);
+    }
+
+    #[test]
+    fn state_file_pad_mouse_defaults_off_and_is_preserved() {
+        let off: StateFile =
+            serde_json::from_str(r#"{"last_id":"ridge","theme":"night"}"#).unwrap();
+        assert!(!off.pad_mouse);
+        let on: StateFile = serde_json::from_str(
+            r#"{"last_id":"ridge","theme":"night","pad_mouse":true}"#,
+        )
+        .unwrap();
+        assert!(serde_json::to_value(on).unwrap()["pad_mouse"].as_bool().unwrap());
     }
 
     #[test]

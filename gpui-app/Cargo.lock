@@ -1596,6 +1596,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gspot-browse",
+ "gspot-padmouse",
  "gspot-savesync",
  "image",
  "raw-window-handle",
@@ -2043,6 +2044,13 @@ name = "gspot-browse"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "gspot-padmouse"
+version = "0.1.0"
+dependencies = [
  "windows 0.61.3",
 ]
 
