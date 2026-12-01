@@ -29,3 +29,4 @@ dist-ssr
 data/savesync.json
 data/savesync/
 crates/*/target/
+iced-app/target/

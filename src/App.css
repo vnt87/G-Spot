@@ -370,8 +370,9 @@ a {
   gap: clamp(16px, 1.5vw, 28px);
   width: max-content;
   height: 100%;
-  perspective: 1050px;
-  transform-style: preserve-3d;
+  /* No track-level perspective: its vanishing point sits at the middle of the
+     whole track, which skews cards more the farther they are from it. Resting
+     cards carry their own perspective() so every angle is identical. */
   will-change: transform;
 }
 
