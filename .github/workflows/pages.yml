@@ -1,9 +1,13 @@
 name: Pages
 
-# Publishes the static site in site/ to GitHub Pages. Pages must be enabled for the
-# repository first (Settings > Pages > Source: GitHub Actions); until then this
-# workflow only runs when started by hand.
+# Publishes the static site in site/ to GitHub Pages (Settings > Pages > Source:
+# GitHub Actions). Runs when site/ or this file changes on main, or by hand.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
