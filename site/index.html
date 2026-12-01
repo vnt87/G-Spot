@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>G-Spot — a couch-first game launcher</title>
+  <meta name="description" content="G-Spot turns a PC into a living-room console: a fullscreen game shelf you drive with a controller. Launches what you own, minimizes while you play, and brings you back. Local-first, no accounts.">
+  <meta name="theme-color" content="#0b0709">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://vnt87.github.io/G-Spot/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="G-Spot — a couch-first game launcher">
+  <meta property="og:description" content="Turn a PC into a living-room console. A fullscreen game shelf you drive with a controller.">
+  <meta property="og:url" content="https://vnt87.github.io/G-Spot/">
+  <meta property="og:image" content="https://vnt87.github.io/G-Spot/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="preload" href="assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="G-Spot home">
+        <img src="assets/logo.svg" alt="" width="34" height="34">
+        <span>G-Spot</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#controller">Controller</a></li>
+          <li><a href="#themes">Themes</a></li>
+          <li><a href="#platforms">Platforms</a></li>
+        </ul>
+      </nav>
+      <a class="btn btn-small" href="https://github.com/vnt87/G-Spot/releases/latest">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" id="top">
+      <div class="wrap hero-copy">
+        <p class="pill"><span class="dot" aria-hidden="true"></span> v0.1.0 preview · Windows · Linux · macOS</p>
+        <h1>Your PC, now<br>a <span class="grad">console</span>.</h1>
+        <p class="lede">G-Spot is a couch-first game launcher. Browse a fullscreen shelf with a controller, launch what you already own, and land back on the shelf when you're done.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/vnt87/G-Spot/releases/latest">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1ZM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Z"/></svg>
+            Download v0.1.0
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/vnt87/G-Spot">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+            View on GitHub
+          </a>
+        </div>
+        <p class="fine">Unsigned preview build. Windows is the primary target; Linux and macOS are still being smoke-tested.</p>
+      </div>
+
+      <div class="wrap stage-wrap">
+        <div class="glow" aria-hidden="true"><img src="assets/img/shelf.webp" alt="" width="1920" height="1080"></div>
+        <figure class="tv" id="tv">
+          <div class="tv-frame">
+            <img src="assets/img/shelf.webp" width="1920" height="1080" alt="The G-Spot game shelf: a row of portrait cover art with the selected game's art softly filling the background, and controller button hints along the bottom.">
+          </div>
+          <figcaption class="sr">The G-Spot shelf in the desktop app.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section class="section" id="features">
+      <div class="wrap">
+        <p class="eyebrow">Built for the couch</p>
+        <h2>Everything works without a mouse.</h2>
+        <p class="sub">Large type, strong focus rings, and a layout meant to be read from across the room. Every action is reachable from a keyboard or a controller.</p>
+
+        <div class="bento">
+          <article class="card span-2 tall reveal">
+            <div class="tall-media" aria-hidden="true"><img class="tall-img" src="assets/img/shelf-cards.webp" alt="" width="1700" height="450" loading="lazy"></div>
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 21h8M12 17v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+            <h3>A ten-foot shelf</h3>
+            <p>A fullscreen 1920×1080 carousel of portrait covers. The selected cover becomes a softly blurred backdrop, and cards shuffle in 3D as you move. Reduced-motion preferences are respected.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+            <h3>Link what you own</h3>
+            <p>Point at a program, shortcut, desktop entry or app bundle. Titles and accent colors are generated for you. No accounts.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.200M4 4v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Launch and return</h3>
+            <p>G-Spot minimizes while the game runs, waits for it to exit, then restores itself and refocuses.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/><path d="m5 18 5-5 3 3 2-2 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+            <h3>Cover art, automatic</h3>
+            <p>Search SteamGridDB with your own key, or use Steam's library art. Images are validated and cropped to 600×900 locally.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m20 20-4.200-4.200" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+            <h3>Launcher autoscan</h3>
+            <p>Finds installed Steam games on every platform, plus Epic and GOG on Windows. New finds fetch their own covers.</p>
+          </article>
+
+          <article class="card span-2 reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-7.970A5.500 5.500 0 0 1 17 9a3.500 3.500 0 0 1 .5 7H15M12 21v-8m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Save sync between PCs <span class="tag">opt-in</span></h3>
+            <p>Keep savegames in step through a folder you choose: a NAS share, a cloud-drive folder, or a private git clone. It asks before overwriting, keeps the last five backups per game, and never blocks a launch.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+            <h3>A browser a pad can drive</h3>
+            <p>An in-app file and folder picker, because the system dialog can't be used with a controller.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.400 8.500 8 10 4.600-1.500 8-5 8-10V6l-8-3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Local-first</h3>
+            <p>No accounts, no telemetry. Your library and settings are JSON files on your machine.</p>
+          </article>
+
+          <article class="card span-2 reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11M2 19h20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+            <h3>Tray and Home button</h3>
+            <p>Minimize to the tray, then press the controller's Home button to bring G-Spot straight back. Windows.</p>
+          </article>
+
+          <article class="card span-2 reveal">
+            <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="5" r="2" fill="#0b0709" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="12" r="2" fill="#0b0709" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="19" r="2" fill="#0b0709" stroke="currentColor" stroke-width="1.6"/></svg></div>
+            <h3>Two languages</h3>
+            <p>English and Vietnamese, switchable in Settings and saved on the device.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTROLLER CURSOR -->
+    <section class="section spotlight" id="controller">
+      <div class="wrap spot-grid">
+        <div class="spot-copy reveal">
+          <p class="eyebrow">New · Windows</p>
+          <h2>Minimized? The controller still works.</h2>
+          <p class="sub">After a store handoff, G-Spot sits minimized while you're back on the desktop with only a pad in your hands. Turn on the controller cursor and the pad becomes a mouse and a window switcher.</p>
+          <ol class="legend">
+            <li><span class="n">1</span><span><strong>Right stick</strong> moves the cursor</span></li>
+            <li><span class="n">2</span><span><strong>A</strong> clicks, and holds for drag</span></li>
+            <li><span class="n">3</span><span><strong>B</strong> right-clicks</span></li>
+            <li><span class="n">4</span><span><strong>Left stick</strong> scrolls</span></li>
+            <li><span class="n">5</span><span>Hold <strong>Select</strong> for Alt+Tab, move to choose, release to switch</span></li>
+          </ol>
+          <p class="fine">Off by default. It only runs while G-Spot is minimized or in the tray and no tracked game is running, and a small "G-Spot Cursor is Active" toast tells you when it starts.</p>
+        </div>
+
+        <div class="pad-wrap reveal" aria-hidden="true">
+          <svg class="pad" viewBox="0 0 560 340" role="img">
+            <defs>
+              <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2a1a20"/>
+                <stop offset="1" stop-color="#150c10"/>
+              </linearGradient>
+              <radialGradient id="knob" cx=".4" cy=".35" r=".8">
+                <stop offset="0" stop-color="#4a3138"/>
+                <stop offset="1" stop-color="#1b1014"/>
+              </radialGradient>
+            </defs>
+            <path class="pad-body" d="M126 62C66 62 24 142 14 246c-5 52 42 86 84 52l56-50h252l56 50c42 34 89 0 84-52C536 142 494 62 434 62Z" fill="url(#body)"/>
+            <!-- left stick -->
+            <circle cx="150" cy="128" r="36" fill="#0e0709" stroke="#3a262d"/>
+            <circle class="stick stick-l" cx="150" cy="128" r="23" fill="url(#knob)" stroke="#5a3f47"/>
+            <!-- d-pad -->
+            <path d="M200 190h20v-20h22v20h20v22h-20v20h-22v-20h-20Z" transform="translate(-14 4)" fill="#0e0709" stroke="#3a262d"/>
+            <!-- right stick -->
+            <circle cx="360" cy="214" r="36" fill="#0e0709" stroke="#3a262d"/>
+            <circle class="stick stick-r" cx="360" cy="214" r="23" fill="url(#knob)" stroke="#5a3f47"/>
+            <!-- face buttons -->
+            <circle cx="430" cy="96" r="15" fill="#2a1c21" stroke="#4a343b"/>
+            <circle cx="430" cy="154" r="15" fill="#2a1c21" stroke="#4a343b" class="btn-a"/>
+            <circle cx="401" cy="125" r="15" fill="#2a1c21" stroke="#4a343b"/>
+            <circle cx="459" cy="125" r="15" fill="#2a1c21" stroke="#4a343b" class="btn-b"/>
+            <g font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="14" text-anchor="middle" fill="#b9ab98">
+              <text x="430" y="101">Y</text><text x="430" y="159">A</text><text x="401" y="130">X</text><text x="459" y="130">B</text>
+            </g>
+            <!-- select / start -->
+            <rect x="226" y="112" width="30" height="12" rx="6" fill="#2a1c21" stroke="#4a343b" class="btn-sel"/>
+            <rect x="304" y="112" width="30" height="12" rx="6" fill="#2a1c21" stroke="#4a343b"/>
+            <!-- markers -->
+            <g class="marker m1"><circle cx="360" cy="214" r="16"/><text x="360" y="219">1</text></g>
+            <g class="marker m2"><circle cx="430" cy="154" r="16"/><text x="430" y="159">2</text></g>
+            <g class="marker m3"><circle cx="459" cy="125" r="16"/><text x="459" y="130">3</text></g>
+            <g class="marker m4"><circle cx="150" cy="128" r="16"/><text x="150" y="133">4</text></g>
+            <g class="marker m5"><circle cx="241" cy="118" r="16"/><text x="241" y="123">5</text></g>
+          </svg>
+          <div class="cursor-demo">
+            <div class="mini-window"><span></span><span></span><span></span></div>
+            <svg class="cursor" viewBox="0 0 24 24" width="26" height="26"><path d="M4 3v15l4.200-3.800 2.600 6 2.800-1.200-2.600-5.800H17L4 3Z" fill="#f5e9d2" stroke="#0b0709" stroke-width="1.400" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- THEMES -->
+    <section class="section" id="themes">
+      <div class="wrap">
+        <p class="eyebrow">Three themes</p>
+        <h2>Pick a mood. Each has its own sound.</h2>
+        <p class="sub">Every theme has its own background track and game-switch sound, which you can mute independently.</p>
+
+        <div class="themes">
+          <div class="tabs" role="tablist" aria-label="Themes">
+            <button role="tab" id="tab-night" aria-controls="panel-night" aria-selected="true" tabindex="0" data-theme="night">
+              <strong>Night</strong><span>Dark and cinematic. The default.</span>
+            </button>
+            <button role="tab" id="tab-physical" aria-controls="panel-physical" aria-selected="false" tabindex="-1" data-theme="physical">
+              <strong>Physical</strong><span>Wood, metal and a CRT glow.</span>
+            </button>
+            <button role="tab" id="tab-famicom" aria-controls="panel-famicom" aria-selected="false" tabindex="-1" data-theme="famicom">
+              <strong>Famicom</strong><span>Warm molded plastic, red buttons, cartridges.</span>
+            </button>
+          </div>
+
+          <div class="theme-stage">
+            <figure class="panel is-active" role="tabpanel" id="panel-night" aria-labelledby="tab-night">
+              <img src="assets/img/shelf.webp" width="1920" height="1080" loading="lazy" alt="The Night theme: dark, with the selected cover art blurred behind the shelf.">
+            </figure>
+            <figure class="panel" role="tabpanel" id="panel-physical" aria-labelledby="tab-physical" hidden>
+              <img src="assets/img/theme-physical.webp" width="1920" height="1080" loading="lazy" alt="The Physical theme: warm wood tones with metal-plate buttons and key-cap style hints, shown with sample games.">
+            </figure>
+            <figure class="panel" role="tabpanel" id="panel-famicom" aria-labelledby="tab-famicom" hidden>
+              <img src="assets/img/theme-famicom.webp" width="1920" height="1080" loading="lazy" alt="The Famicom theme: cream molded plastic with red buttons and cartridge-style cards, shown with sample games.">
+            </figure>
+          </div>
+          <p class="fine center">Physical and Famicom are shown in the browser preview with sample games.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLATFORMS -->
+    <section class="section" id="platforms">
+      <div class="wrap">
+        <p class="eyebrow">Where it runs</p>
+        <h2>Windows first. Linux and macOS on the way.</h2>
+        <p class="sub">One Tauri app for all three, plus an optional native Windows frontend built on GPUI that shares the same library.</p>
+
+        <div class="plat">
+          <article class="card reveal">
+            <h3>Windows <span class="tag ok">primary</span></h3>
+            <ul class="ticks">
+              <li>.exe and .lnk targets, safe steam:// links</li>
+              <li>Steam, Epic and GOG autoscan</li>
+              <li>Uninstall for Steam, Epic, GOG and registered uninstallers</li>
+              <li>Tray, Home button, Save sync, controller cursor</li>
+            </ul>
+          </article>
+          <article class="card reveal">
+            <h3>Linux <span class="tag">preview</span></h3>
+            <ul class="ticks">
+              <li>Executables and .desktop entries</li>
+              <li>Steam autoscan and Steam uninstall</li>
+              <li>Hands-on testing still outstanding</li>
+            </ul>
+          </article>
+          <article class="card reveal">
+            <h3>macOS <span class="tag">preview</span></h3>
+            <ul class="ticks">
+              <li>.app bundles, Intel and Apple Silicon</li>
+              <li>Steam autoscan</li>
+              <li>Hands-on testing still outstanding</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section class="section final" id="download">
+      <div class="wrap">
+        <div class="band reveal">
+          <img class="band-logo" src="assets/logo.svg" alt="" width="72" height="72">
+          <h2>Put the shelf on your TV.</h2>
+          <p class="sub">G-Spot v0.1.0 is an unsigned preview, so your OS may ask you to confirm before it runs. Source, release notes and the roadmap are on GitHub.</p>
+          <div class="cta center">
+            <a class="btn btn-primary" href="https://github.com/vnt87/G-Spot/releases/latest">Download v0.1.0</a>
+            <a class="btn btn-ghost" href="https://github.com/vnt87/G-Spot/blob/main/ROADMAP.md">Read the roadmap</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap foot-inner">
+      <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="28" height="28"><span>G-Spot</span></a>
+      <ul>
+        <li><a href="https://github.com/vnt87/G-Spot">GitHub</a></li>
+        <li><a href="https://github.com/vnt87/G-Spot/releases">Releases</a></li>
+        <li><a href="https://github.com/vnt87/G-Spot/blob/main/CHANGELOG.md">Changelog</a></li>
+        <li><a href="https://github.com/vnt87/G-Spot/blob/main/ROADMAP.md">Roadmap</a></li>
+      </ul>
+      <p>Local-first. No accounts. No telemetry.</p>
+    </div>
+  </footer>
+
+  <script src="assets/app.js" defer></script>
+</body>
+</html>
