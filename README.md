@@ -2,6 +2,8 @@
 
 > **A couch-first game launcher for Windows, Linux, and macOS.**
 
+**Website:** <https://vnt87.github.io/G-Spot/>
+
 G-Spot turns a PC into a living-room console: browse a fullscreen game shelf, launch with a controller, and return to the shelf when you’re done.
 
 <p align="center">
