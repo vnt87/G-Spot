@@ -517,6 +517,7 @@ impl Shelf {
             _ => 1.0,
         };
         let ring: Hsla = rgb(pal.signal).into();
+        let hover_ring = with_alpha(ring, 0.55);
         let click_index = match slot {
             Slot::Game(i) => Some(i),
             Slot::Add => Some(self.games.len()),
@@ -538,14 +539,11 @@ impl Shelf {
             .when_some(click_index, |d, index| {
                 d.cursor_pointer().on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        // A click on a non-focused card only selects; the focused one activates.
+                    cx.listener(move |this, _, _, cx| {
                         if !matches!(this.screen, Screen::Shelf) {
                             return;
                         }
-                        if this.index == index {
-                            this.activate(window, cx);
-                        } else {
+                        if let Some(index) = crate::pointer_selection(this.index, index) {
                             let dir = if index > this.index { 1 } else { -1 };
                             this.select(index, dir, cx);
                         }
@@ -580,6 +578,7 @@ impl Shelf {
                 } else {
                     with_alpha(rgb(pal.muted).into(), 0.45)
                 })
+                .hover(|style| style.border_color(if selected { ring } else { hover_ring }))
                 .text_color(rgb(pal.text))
                 .child(
                     div()
@@ -615,6 +614,7 @@ impl Shelf {
                 } else {
                     with_alpha(accent, 0.0)
                 })
+                .hover(|style| style.border_color(if selected { ring } else { hover_ring }))
                 .text_color(ink)
                 .when_some(cover.clone(), |d, image| {
                     d.child(

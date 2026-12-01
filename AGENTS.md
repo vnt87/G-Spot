@@ -132,7 +132,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 ## Frontend behavior
 
 - `App.tsx` owns the shelf/settings screen state plus a cover-art picker. Settings replaces the hero, hides the inert shelf, and returns focus to its header button when closed; the cover picker is a separate accessible dialog. The Settings switch can hide card title/developer labels only on cards with loaded cover art; labels remain available to assistive technology.
-- The carousel selection index runs over `games` plus an implicit Add card at `index === games.length`. Left/right wrap through games and Add. Clicking a non-focused card only selects it; clicking the focused card activates it.
+- The carousel selection index runs over `games` plus an implicit Add card at `index === games.length`. Left/right wrap through games and Add. Clicking any game card selects it; clicking the focused card is a no-op, and launching remains an explicit keyboard/gamepad confirm action. Clicking Add activates its add flow.
 - State that event handlers read is mirrored into refs (`gamesRef`, `indexRef`, `screenRef`, `themeRef`, `rowRef`, `activateRef`, `settingsButtonRef`) to avoid stale closures in the keydown listener and the `requestAnimationFrame` gamepad loop.
 - Settings uses a scrollable, labelled region rather than a modal. Keyboard/gamepad row movement should also move DOM focus; closing Settings returns focus to its header toggle.
 - The portrait-card track is positioned by measuring the active card against the shelf width in `useLayoutEffect`, with a `ResizeObserver`; the `is-settled` class enables the CSS transition only after first placement. It remeasures when returning from Settings. Changing the carousel layout means revisiting that effect.

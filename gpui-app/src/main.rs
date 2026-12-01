@@ -170,6 +170,10 @@ impl ExitChoice {
     }
 }
 
+fn pointer_selection(current_index: usize, clicked_index: usize) -> Option<usize> {
+    (clicked_index != current_index).then_some(clicked_index)
+}
+
 pub enum Screen {
     Shelf,
     Settings,
@@ -1012,7 +1016,17 @@ impl gpui::AssetSource for Assets {
 
 #[cfg(test)]
 mod tests {
-    use super::ExitChoice;
+    use super::{ExitChoice, pointer_selection};
+
+    #[test]
+    fn pointer_selection_clicking_selected_card_is_a_noop() {
+        assert_eq!(pointer_selection(2, 2), None);
+    }
+
+    #[test]
+    fn pointer_selection_clicking_another_card_selects_it() {
+        assert_eq!(pointer_selection(2, 5), Some(5));
+    }
 
     #[test]
     fn exit_choices_step_without_wrapping() {

@@ -278,7 +278,6 @@ a {
   align-items: flex-end;
   min-height: 0;
   padding: 3vh 0 3.2vh;
-  cursor: pointer;
 }
 
 .hero-copy {
@@ -387,6 +386,7 @@ a {
   height: clamp(210px, 38vh, 430px);
   overflow: hidden;
   border-radius: 22px;
+  cursor: pointer;
   background: var(--accent, #2a2d33);
   color: var(--ink, #fffaf3);
   opacity: 0.7;
@@ -396,7 +396,8 @@ a {
     translate 420ms var(--ease),
     rotate 420ms var(--ease),
     opacity 420ms var(--ease),
-    box-shadow 420ms var(--ease);
+    box-shadow 420ms var(--ease),
+    filter 160ms ease;
 }
 
 .card.has-art.is-left-of-focus:not(.is-focused) {
@@ -409,6 +410,12 @@ a {
   translate: 0 0 -10px;
   transform: perspective(900px) rotateY(-20deg) rotateZ(-2deg) translateY(var(--card-rest-y, 0px)) scale(0.96);
   transform-style: preserve-3d;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    filter: brightness(1.06);
+  }
 }
 
 .card.is-focused {
@@ -951,7 +958,8 @@ kbd {
       translate 420ms var(--ease),
       rotate 420ms var(--ease),
       opacity 420ms var(--ease),
-      box-shadow 420ms var(--ease);
+      box-shadow 420ms var(--ease),
+      filter 160ms ease;
   }
 
   html[data-motion="always"] .track.is-settled {

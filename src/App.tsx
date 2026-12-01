@@ -56,6 +56,7 @@ import {
   type GameManagementChoice,
 } from "./gameManagement";
 import { clearHandsOff, markHandsOff, padInputActive } from "./pointerMode";
+import { pointerSelection } from "./cardPointer";
 import executableSourceIcon from "./assets/source-icons/executable.svg";
 import epicGamesSourceIcon from "./assets/source-icons/epic-games.svg";
 import gogSourceIcon from "./assets/source-icons/gog.svg";
@@ -2454,9 +2455,6 @@ export default function App() {
       <section
         className="hero"
         inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
-        onClick={() => {
-          if (!settingsOpen && !reorderRef.current) activateRef.current();
-        }}
         aria-live={settingsOpen ? undefined : "polite"}
       >
         {settingsOpen ? (
@@ -2642,8 +2640,8 @@ export default function App() {
               onClick={(event) => {
                 event.stopPropagation();
                 if (reorderRef.current) return;
-                if (gameIndex === index) activateRef.current();
-                else selectIndex(gameIndex);
+                const nextIndex = pointerSelection(index, gameIndex);
+                if (nextIndex !== null) selectIndex(nextIndex);
               }}
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>
