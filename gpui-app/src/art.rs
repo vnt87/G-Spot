@@ -49,7 +49,7 @@ pub fn allowed_url(url: &str) -> bool {
         .unwrap_or("")
         .to_ascii_lowercase();
     let allowed = |suffix: &str| host == suffix.trim_start_matches('.') || host.ends_with(suffix);
-    allowed(".steamgriddb.com") || allowed(".steamstatic.com")
+    allowed(".steamgriddb.com") || allowed(".steamstatic.com") || allowed(".images.gog-statics.com")
 }
 
 fn agent() -> ureq::Agent {
@@ -351,6 +351,67 @@ pub fn artwork_dir(library: &Path) -> PathBuf {
     library.with_file_name("artwork")
 }
 
+/// Cover URLs to try for a Discovery game, best first: the catalog's GOG image
+/// (only when non-empty and on an allowed host), then Steam's CDN portraits
+/// when the game has a Steam AppID (digits only, at most 10).
+pub fn discovery_cover_urls(cover_url: &str, steam_app_id: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    if !cover_url.is_empty() && allowed_url(cover_url) {
+        urls.push(cover_url.to_string());
+    }
+    if !steam_app_id.is_empty()
+        && steam_app_id.len() <= 10
+        && steam_app_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        for file in ["library_600x900_2x.jpg", "library_600x900.jpg"] {
+            urls.push(format!(
+                "https://cdn.akamai.steamstatic.com/steam/apps/{steam_app_id}/{file}"
+            ));
+        }
+    }
+    urls
+}
+
+/// A Discovery game's portrait cover: the cached JPEG in `dir`, or a fresh
+/// download (host-checked, size-capped, normalized to 600x900) that is then
+/// cached as `<catalog id>.jpg`. The id is validated with the library's id
+/// rules, so the cache name can never contain a path separator.
+pub fn discovery_cover(
+    dir: &Path,
+    id: &str,
+    cover_url: &str,
+    steam_app_id: &str,
+) -> Result<Vec<u8>, String> {
+    if !crate::library::is_valid_id(id) {
+        return Err("That game's cover id is not valid.".into());
+    }
+    let target = dir.join(format!("{id}.jpg"));
+    if let Ok(bytes) = fs::read(&target)
+        && bytes.len() as u64 <= MAX_ART_BYTES
+    {
+        return Ok(bytes);
+    }
+    let mut last_error = "No cover art found.".to_string();
+    for url in discovery_cover_urls(cover_url, steam_app_id) {
+        match download(&url).and_then(|bytes| cover_jpeg(&bytes)) {
+            Ok(jpeg) => {
+                if fs::create_dir_all(dir).is_ok() {
+                    let temporary = dir.join(format!("{id}.jpg.tmp"));
+                    if fs::write(&temporary, &jpeg).is_ok() {
+                        let _ = fs::remove_file(&target);
+                        if fs::rename(&temporary, &target).is_err() {
+                            let _ = fs::remove_file(&temporary);
+                        }
+                    }
+                }
+                return Ok(jpeg);
+            }
+            Err(error) => last_error = error,
+        }
+    }
+    Err(last_error)
+}
+
 /// Downloads and stores a cover; returns the managed filename (`<id>.jpg`).
 pub fn fetch_and_store(dir: &Path, game_id: &str, url: &str) -> Result<String, String> {
     if !crate::library::is_valid_id(game_id) {
@@ -379,6 +440,39 @@ mod tests {
         assert!(!allowed_url("https://steamgriddb.com.evil.test/x.png"));
         assert!(!allowed_url("https://user@cdn.steamgriddb.com/x.png"));
         assert!(!allowed_url("https://evil.test/cdn.steamgriddb.com"));
+    }
+
+    #[test]
+    fn gog_image_host_is_allowed_strictly() {
+        assert!(allowed_url("https://images.gog-statics.com/abc_196.jpg"));
+        assert!(allowed_url("https://cdn.images.gog-statics.com/abc.jpg"));
+        assert!(allowed_url("https://images.gog-statics.com:443/abc.jpg"));
+        assert!(!allowed_url("http://images.gog-statics.com/abc.jpg"));
+        assert!(!allowed_url("https://gog-statics.com/abc.jpg"));
+        assert!(!allowed_url(
+            "https://evil-images.gog-statics.com.evil.test/a.jpg"
+        ));
+        assert!(!allowed_url(
+            "https://images.gog-statics.com.evil.test/a.jpg"
+        ));
+        assert!(!allowed_url("https://user@images.gog-statics.com/a.jpg"));
+        assert!(!allowed_url(
+            "https://evil.test/images.gog-statics.com/a.jpg"
+        ));
+    }
+
+    #[test]
+    fn cover_urls_try_gog_first_then_steam() {
+        let gog = "https://images.gog-statics.com/abc_196.jpg";
+        let urls = discovery_cover_urls(gog, "620");
+        assert_eq!(urls.len(), 3);
+        assert_eq!(urls[0], gog);
+        assert!(urls[1].contains("/620/library_600x900_2x.jpg"));
+        assert_eq!(discovery_cover_urls("", "620").len(), 2);
+        assert_eq!(discovery_cover_urls(gog, "").len(), 1);
+        assert!(discovery_cover_urls("https://evil.test/a.jpg", "").is_empty());
+        assert!(discovery_cover_urls("", "62x").is_empty());
+        assert!(discovery_cover_urls("", "12345678901").is_empty());
     }
 
     #[test]

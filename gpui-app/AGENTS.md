@@ -65,7 +65,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 ## Data model and persistence
 
 - `library.json`: schema v2 `{ "version": 2, "games": [...] }` (v1 loads and is rewritten as v2). `Game` models id/title/developer/blurb/exe/accent and carries every other field in `extra`, so artwork (`artwork`, `artworkCredit`) and any future fields round-trip untouched, including fields only the Tauri app writes.
-- `state.json`: `last_id`, `theme` (`night`/`skeu`/`famicom`) plus everything else in `extra`: `language`, `controller_scheme`, `hide_cover_labels`, `keep_display_awake`, `always_animate`, `pad_mouse`, `steamgriddb_key` (never shown), `audio` (preferences; GPUI-only), `pending_epic_uninstalls`, `manually_removed_game_ids`. Unknown keys must survive a save.
+- `state.json`: `last_id`, `theme` (`night`/`skeu`/`famicom`) plus everything else in `extra`: `language`, `controller_scheme`, `hide_cover_labels`, `keep_display_awake`, `always_animate`, `pad_mouse`, `discovery_setup_done` and `discovery_genres` (Discovery's first-time setup; shared with the Tauri edition), `steamgriddb_key` (never shown), `audio` (preferences; GPUI-only), `pending_epic_uninstalls`, `manually_removed_game_ids`. Unknown keys must survive a save.
 - Debug builds use the repo's `data/` folder. Release builds use `%APPDATA%\com.dmote.launcher\`, the same folder as the Tauri app.
 - `artwork/<game-id>.jpg`: managed covers normalized to 600×900. Downloads come only from allow-listed HTTPS hosts (`*.steamgriddb.com`, `*.steamstatic.com`), including across redirects, capped at 12 MiB before decoding.
 - Saving is whole-library: `Shelf::persist` merges hidden GOG DLC records from the file back in, validates, then writes pretty JSON with a trailing newline. Writes are not atomic.
@@ -99,7 +99,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 
 | Context | Keyboard | Gamepad (XInput) |
 | --- | --- | --- |
-| Shelf | ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, U/Delete uninstall or remove, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, RB uninstall/remove, X controller info, hold LB 1 s mute music, B exit |
+| Shelf | Ctrl+Shift+D toggles Local/Discovery (gamepad Select; browse-only), S Save sync (gamepad R3), ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, U/Delete uninstall or remove, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, RB uninstall/remove, X controller info, hold LB 1 s mute music, B exit |
 | Rearranging | ←/→ move gap, ↓/Enter drop, Esc cancel | D-pad/stick, Down or A drop, B cancel |
 | Settings | PgUp/PgDn tabs, ↑/↓ rows, ←/→ choose, Enter/Space toggle, Esc close | LB/RB tabs, D-pad rows/choose, A toggle, X controller info, B/Start close |
 | Cover picker | Arrows browse, Enter apply, S search by name, Delete remove, Esc/C back | D-pad/stick browse, A apply, RB search by name, X remove, B/Y back |

@@ -1596,6 +1596,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gspot-browse",
+ "gspot-discovery",
  "gspot-padmouse",
  "gspot-savesync",
  "image",
@@ -2045,6 +2046,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "gspot-discovery"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows 0.61.3",
+ "winreg",
 ]
 
 [[package]]

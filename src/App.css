@@ -2943,3 +2943,348 @@ html[data-theme="famicom"] .toast {
   color: var(--signal);
   font-size: clamp(16px, 1.2vw, 21px);
 }
+
+/* Discovery mode: header tabs and the requirements checklist in the hero. */
+.mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.mode-tab:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mode-tab:not(:disabled) {
+  cursor: pointer;
+}
+
+.mode-tab:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 4px;
+}
+
+.discovery-level.is-recommended {
+  color: var(--paper);
+}
+
+.discovery-checks {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.55em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(15px, 1.05vw, 19px);
+  line-height: 1.25;
+}
+
+.discovery-check {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1em;
+}
+
+.discovery-check-label {
+  color: var(--quiet);
+  font-size: 0.78em;
+  font-weight: 680;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.card-level {
+  margin-top: 0.35em;
+  font-size: 0.72em;
+  font-weight: 680;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.card-level.is-recommended {
+  opacity: 1;
+}
+.discovery-check-detail {
+  color: var(--paper);
+}
+
+.discovery-check.is-minimum .discovery-check-detail {
+  color: var(--quiet);
+}
+
+.discovery-check-detail em,
+.discovery-check-rec {
+  color: var(--quiet);
+  font-style: normal;
+}
+
+.discovery-empty .status {
+  max-width: 44em;
+}
+
+html[data-theme="skeu"] .discovery-check-detail,
+html[data-theme="famicom"] .discovery-check-detail,
+html[data-theme="skeu"] .discovery-level,
+html[data-theme="famicom"] .discovery-level {
+  color: inherit;
+}
+
+html[data-theme="skeu"] .discovery-check-label,
+html[data-theme="famicom"] .discovery-check-label,
+html[data-theme="skeu"] .discovery-check-detail em,
+html[data-theme="famicom"] .discovery-check-detail em,
+html[data-theme="skeu"] .discovery-check-rec,
+html[data-theme="famicom"] .discovery-check-rec {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/* Wide screens: the copy on the left, the requirements checklist on the right. */
+.discovery-hero .hero-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(16em, 1fr);
+  column-gap: 4vw;
+  align-items: end;
+  width: 100%;
+}
+
+.discovery-hero .hero-copy > * {
+  grid-column: 1;
+}
+
+.discovery-hero .discovery-checks {
+  grid-column: 2;
+  grid-row: 1 / span 5;
+  align-self: end;
+}
+
+.discovery-hero .hero-copy > .credit {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1100px), (max-height: 700px) {
+  .discovery-hero .hero-copy {
+    display: block;
+  }
+
+  .discovery-hero .blurb {
+    display: none;
+  }
+
+  .discovery-checks {
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    gap: 0.4em 2em;
+    margin-top: 0.7em;
+  }
+}
+
+/* Discovery setup: this PC's specs, optional genre chips, one confirm button. */
+.discovery-setup {
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3vh 0 3.2vh;
+  animation: rise 340ms var(--ease);
+}
+
+.discovery-setup h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(40px, 4.6vw, 84px);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.discovery-setup .blurb {
+  font-size: clamp(18px, 1.4vw, 26px);
+}
+
+.discovery-setup-heading {
+  margin: 1.1em 0 0.4em;
+  color: var(--quiet);
+  font-size: clamp(14px, 1vw, 18px);
+  font-weight: 680;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.discovery-setup-hint {
+  margin: 0 0 0.6em;
+  color: var(--muted);
+  font-size: clamp(15px, 1.1vw, 20px);
+}
+
+.discovery-setup-specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
+  gap: 0.6em 2em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(15px, 1.1vw, 20px);
+}
+
+.discovery-setup-specs li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1em;
+}
+
+.discovery-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+
+.genre-chip {
+  min-height: clamp(36px, 2.4vw, 46px);
+  padding: 0.2em 0.9em;
+  border: 1.5px solid rgba(244, 241, 234, 0.38);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--display);
+  font-size: clamp(14px, 1vw, 19px);
+  font-weight: 640;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.genre-chip.is-on {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: var(--ink-on-signal, #0b0d12);
+}
+
+.genre-chip:focus-visible,
+.discovery-setup-confirm:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 3px;
+}
+
+.discovery-setup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1em 1.5em;
+  margin-top: 1.4em;
+}
+
+.discovery-setup-count {
+  margin: 0;
+  color: var(--paper);
+  font-size: clamp(16px, 1.2vw, 22px);
+}
+
+html[data-theme="skeu"] .genre-chip,
+html[data-theme="famicom"] .genre-chip {
+  border-color: currentColor;
+}
+
+html[data-theme="skeu"] .discovery-setup-count,
+html[data-theme="famicom"] .discovery-setup-count {
+  color: inherit;
+}
+
+/* Discovery checklist bars: filled = this PC, marks = the game's minimum and recommended. */
+.discovery-bar {
+  position: relative;
+  display: block;
+  width: min(100%, 22em);
+  height: 0.55em;
+  margin-top: 0.3em;
+  border-radius: 999px;
+  background: rgba(244, 241, 234, 0.2);
+}
+
+.discovery-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: rgba(244, 241, 234, 0.7);
+}
+
+.discovery-check.is-met .discovery-bar-fill {
+  background: var(--signal);
+}
+
+.discovery-bar-mark {
+  position: absolute;
+  top: -0.3em;
+  bottom: -0.3em;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--paper);
+}
+
+.discovery-bar-mark.is-rec {
+  background: var(--signal);
+  width: 3px;
+}
+
+.discovery-hero .hero-copy > .discovery-bar-legend {
+  grid-column: 2;
+}
+
+html[data-theme="skeu"] .discovery-bar,
+html[data-theme="famicom"] .discovery-bar {
+  background: rgba(0, 0, 0, 0.18);
+}
+
+html[data-theme="skeu"] .discovery-bar-fill,
+html[data-theme="famicom"] .discovery-bar-fill {
+  background: currentColor;
+  opacity: 0.7;
+}
+
+html[data-theme="skeu"] .discovery-check.is-met .discovery-bar-fill,
+html[data-theme="famicom"] .discovery-check.is-met .discovery-bar-fill {
+  background: var(--signal);
+  opacity: 1;
+}
+
+html[data-theme="skeu"] .discovery-bar-mark:not(.is-rec),
+html[data-theme="famicom"] .discovery-bar-mark:not(.is-rec) {
+  background: currentColor;
+}
+
+/* Help block on the setup screen. */
+.discovery-help {
+  max-width: 62em;
+  margin-top: 0.4em;
+}
+
+.discovery-tier-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22em, 1fr));
+  gap: 0.35em 2em;
+  margin: 0.4em 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: clamp(14px, 1vw, 18px);
+}
+
+.discovery-genres-button {
+  white-space: nowrap;
+}
+
+/* Long titles must never run into the header: Discovery's title is smaller than Local's. */
+.discovery-hero h1 {
+  --hero-title-size: min(
+    clamp(40px, 4.8vw, 88px),
+    max(40px, calc(120px - 1.5px * var(--title-length, 10)))
+  );
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.discovery-controller-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; }
+.discovery-controller-row .discovery-setup-hint { margin: 0; }

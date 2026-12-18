@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
 mod browse;
+mod discovery;
 mod home_button;
 mod platform;
 mod savesync;
@@ -88,6 +89,20 @@ struct StateFile {
     /// Alt+Tab (see `padmouse`). Off by default.
     #[serde(default)]
     pad_mouse: bool,
+    /// Discovery's first-time setup was completed. Shared with the GPUI edition.
+    #[serde(default)]
+    discovery_setup_done: bool,
+    /// Genres Discovery is narrowed to; empty means all. Shared with GPUI.
+    #[serde(default)]
+    discovery_genres: Vec<String>,
+    /// Discovery lists only games whose store shows controller support. On
+    /// unless turned off; a missing key means on. Shared with GPUI.
+    #[serde(default = "discovery_controller_only_default")]
+    discovery_controller_only: bool,
+}
+
+fn discovery_controller_only_default() -> bool {
+    true
 }
 
 /// A program the user hid from the custom-games scan. Shared with the GPUI
@@ -222,6 +237,9 @@ impl Default for StateFile {
             gamebar_home_original: None,
             update_check_on_launch: false,
             pad_mouse: false,
+            discovery_setup_done: false,
+            discovery_genres: Vec::new(),
+            discovery_controller_only: true,
         }
     }
 }
@@ -1029,21 +1047,12 @@ fn epic_v2_titles(text: &str) -> HashMap<String, String> {
 
 #[cfg(windows)]
 fn title_from_executable(exe: &str) -> String {
-    Path::new(exe)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("Game")
-        .split(|char| char == '.' || char == '_' || char == '-')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    humanize_name(
+        Path::new(exe)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Game"),
+    )
 }
 
 #[cfg(windows)]
@@ -1365,6 +1374,7 @@ struct PlatformInfo {
     target_types: Vec<&'static str>,
     keep_display_awake: bool,
     pad_mouse: bool,
+    discovery: bool,
 }
 
 #[cfg(windows)]
@@ -2530,8 +2540,69 @@ fn is_utility_directory(name: &str) -> bool {
     )
 }
 
+/// Turns a folder or file name into a readable title:
+/// `awesomeGameFirstVol` / `awesome_game-first-vol` become "Awesome Game First
+/// Vol". Names that already contain spaces are only tidied, not re-cased.
+fn humanize_name(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.contains(char::is_whitespace) {
+        return raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    let mut spaced = String::with_capacity(raw.len() + 8);
+    for (index, &c) in chars.iter().enumerate() {
+        let prev = index.checked_sub(1).map(|i| chars[i]);
+        let next = chars.get(index + 1).copied();
+        match c {
+            '_' | '-' => {
+                spaced.push(' ');
+                continue;
+            }
+            '.' if !(prev.is_some_and(|p| p.is_ascii_digit())
+                && next.is_some_and(|n| n.is_ascii_digit())) =>
+            {
+                spaced.push(' ');
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(p) = prev {
+            let boundary = (p.is_lowercase() && c.is_uppercase())
+                || (p.is_uppercase() && c.is_uppercase() && next.is_some_and(char::is_lowercase))
+                || (p.is_alphabetic() && c.is_ascii_digit())
+                || (p.is_ascii_digit() && c.is_uppercase());
+            if boundary {
+                spaced.push(' ');
+            }
+        }
+        spaced.push(c);
+    }
+    let title = spaced
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) if first.is_lowercase() => {
+                    first.to_uppercase().collect::<String>() + chars.as_str()
+                }
+                _ => word.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if title.is_empty() {
+        raw.to_string()
+    } else {
+        title
+    }
+}
+
+/// `games_root` is true for the folder that directly holds game folders (for
+/// example `D:\Games`). When a game folder under it yields exactly one program,
+/// that program is titled after the folder rather than the executable.
 fn scan_custom_directory(
     directory: &Path,
+    games_root: bool,
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
     found: &mut Vec<ScannedGame>,
@@ -2545,12 +2616,19 @@ fn scan_custom_directory(
             continue;
         };
         if file_type.is_dir() {
-            let skip = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(is_utility_directory);
-            if !skip {
-                scan_custom_directory(&path, existing_ids, existing_links, found);
+            let name = path.file_name().and_then(|name| name.to_str());
+            if name.is_some_and(is_utility_directory) {
+                continue;
+            }
+            let before = found.len();
+            scan_custom_directory(&path, false, existing_ids, existing_links, found);
+            if games_root && found.len() == before + 1 {
+                if let Some(name) = name {
+                    let title = humanize_name(name);
+                    if !title.is_empty() {
+                        found[before].title = title.chars().take(80).collect();
+                    }
+                }
             }
             continue;
         }
@@ -2569,7 +2647,7 @@ fn scan_custom_directory(
             existing_ids,
             existing_links,
             custom_game_id(&path),
-            title.to_string(),
+            humanize_name(title),
             exe,
         );
     }
@@ -2584,6 +2662,7 @@ fn discover_custom_games_in_roots(
     for root in drive_roots {
         scan_custom_directory(
             &root.join("Games"),
+            true,
             existing_ids,
             existing_links,
             &mut found,
@@ -2721,6 +2800,7 @@ fn platform_info() -> PlatformInfo {
             target_types: vec!["exe", "lnk"],
             keep_display_awake: true,
             pad_mouse: padmouse::SUPPORTED,
+            discovery: discovery::SUPPORTED,
         }
     }
     #[cfg(target_os = "linux")]
@@ -2730,6 +2810,7 @@ fn platform_info() -> PlatformInfo {
             target_types: vec!["executable", "desktop"],
             keep_display_awake: false,
             pad_mouse: padmouse::SUPPORTED,
+            discovery: discovery::SUPPORTED,
         }
     }
     #[cfg(target_os = "macos")]
@@ -2739,6 +2820,7 @@ fn platform_info() -> PlatformInfo {
             target_types: vec!["app"],
             keep_display_awake: false,
             pad_mouse: padmouse::SUPPORTED,
+            discovery: discovery::SUPPORTED,
         }
     }
 }
@@ -2837,7 +2919,7 @@ fn allowed_art_url(url: &reqwest::Url) -> bool {
     };
     let host = host.to_ascii_lowercase();
     let allowed = |suffix: &str| host == suffix.trim_start_matches('.') || host.ends_with(suffix);
-    allowed(".steamgriddb.com") || allowed(".steamstatic.com")
+    allowed(".steamgriddb.com") || allowed(".steamstatic.com") || allowed(".gog-statics.com")
 }
 
 fn encode_segment(value: &str) -> String {
@@ -3599,6 +3681,9 @@ pub fn run() {
             auto_artwork,
             clear_artwork,
             artwork_image,
+            discovery::discovery_state,
+            discovery::discovery_complete_setup,
+            discovery::discovery_artwork,
             savesync::savesync_status,
             savesync::savesync_configure,
             savesync::savesync_refresh_manifest,
@@ -4509,8 +4594,45 @@ mod tests {
     fn title_from_executable_falls_back() {
         assert_eq!(
             title_from_executable(r"C:\Games\BadNorth\BadNorth.exe"),
-            "BadNorth"
+            "Bad North"
         );
+    }
+
+    #[test]
+    fn humanize_name_splits_and_capitalizes() {
+        assert_eq!(humanize_name("awesomeGameFirstVol"), "Awesome Game First Vol");
+        assert_eq!(humanize_name("awesome_game-first.vol"), "Awesome Game First Vol");
+        assert_eq!(humanize_name("XCOM2"), "XCOM 2");
+        assert_eq!(humanize_name("ParserXMLReader"), "Parser XML Reader");
+        assert_eq!(humanize_name("Half-Life 2"), "Half-Life 2");
+        assert_eq!(humanize_name("Game v1.2"), "Game v1.2");
+        assert_eq!(humanize_name("Orbit"), "Orbit");
+    }
+
+    #[test]
+    fn custom_game_scan_titles_a_single_program_after_its_folder() {
+        let drive = custom_games_test_directory();
+        let games = drive.join("Games");
+        let single = games.join("awesomeGameFirstVol").join("bin");
+        let multi = games.join("twoPrograms");
+        fs::create_dir_all(&single).unwrap();
+        fs::create_dir_all(&multi).unwrap();
+        fs::write(single.join("run.exe"), b"").unwrap();
+        fs::write(multi.join("alphaLauncher.exe"), b"").unwrap();
+        fs::write(multi.join("betaEditor.exe"), b"").unwrap();
+
+        let found = discover_custom_games_in_roots(
+            std::slice::from_ref(&drive),
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+
+        let titles: HashSet<&str> = found.iter().map(|game| game.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            HashSet::from(["Awesome Game First Vol", "Alpha Launcher", "Beta Editor"])
+        );
+        fs::remove_dir_all(drive).unwrap();
     }
 
     #[test]

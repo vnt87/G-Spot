@@ -715,6 +715,127 @@ static EN: &[(&str, &str)] = &[
     ("saveSyncBadgeLocation", "Set folder"),
     ("saveSyncBadgeUnsupported", "Unsupported"),
     ("saveSyncHint", "Save sync"),
+    ("modeLocal", "Local"),
+    ("modeDiscovery", "Discovery"),
+    ("browse", "Browse"),
+    ("discoveryEyebrow", "Could run on this PC"),
+    ("discoveryMeetsRecommended", "Meets recommended specs"),
+    ("discoveryMeetsMinimum", "Meets minimum specs"),
+    ("discoveryPillRecommended", "Recommended"),
+    ("discoveryPillMinimum", "Minimum"),
+    (
+        "discoveryEstimate",
+        "An estimate from your detected hardware, not a guarantee.",
+    ),
+    ("discoveryCheckOs", "Windows"),
+    ("discoveryCheckCpu", "Processor"),
+    ("discoveryCheckGpu", "Graphics"),
+    ("discoveryCheckRam", "Memory"),
+    ("discoveryTierValue", "Tier {tier}"),
+    ("discoveryRamValue", "{gb} GB"),
+    ("discoveryWindowsValue", "Windows {version}"),
+    ("discoveryRow", "Needs {need} · you have {have}"),
+    ("discoveryRowRecommended", "Recommended {rec}"),
+    ("discoveryRowEstimated", "estimated"),
+    (
+        "discoveryHardwareLine",
+        "{cpu} · {gpu} · {ram} GB memory",
+    ),
+    ("discoveryCount", "{count} games should run on this PC"),
+    ("discoveryCountOne", "1 game should run on this PC"),
+    ("discoveryPosition", "{position} of {count}"),
+    ("discoveryLoading", "Reading this PC's hardware…"),
+    (
+        "discoveryLoadFailed",
+        "Couldn't read this PC's hardware.",
+    ),
+    (
+        "discoveryUnclassifiedTitle",
+        "This PC's hardware isn't classified yet",
+    ),
+    (
+        "discoveryUnclassifiedBody",
+        "G-Spot can't tell how powerful this processor or graphics card is, so it won't guess.",
+    ),
+    (
+        "discoveryNoMatchesTitle",
+        "Nothing in the catalog fits this PC yet",
+    ),
+    (
+        "discoveryNoMatchesBody",
+        "{count} games need more than this PC has.",
+    ),
+    (
+        "discoveryUnsupportedTitle",
+        "Discovery isn't available on this system",
+    ),
+    (
+        "discoveryUnsupportedBody",
+        "Hardware detection currently works on Windows only.",
+    ),
+    ("discoverySetupTitle", "Set up Discovery"),
+    (
+        "discoverySetupIntro",
+        "G-Spot compares this PC with a catalog of {count} games. Nothing about your PC leaves it.",
+    ),
+    ("discoverySetupSpec", "{name} · Tier {tier}"),
+    ("discoverySetupSpecUnknown", "{name} · not classified"),
+    ("discoverySetupGenres", "Which genres do you like?"),
+    (
+        "discoverySetupGenresHint",
+        "Pick none to see every genre.",
+    ),
+    ("discoverySetupNoGenres", "The catalog has no genres yet."),
+    ("discoverySetupMatch", "{count} games match"),
+    ("discoverySetupMatchOne", "1 game matches"),
+    ("discoverySetupConfirm", "Show my games"),
+    ("discoverySetupBack", "Back"),
+    ("discoverySetupHint", "Genres"),
+    ("discoverySetupSelect", "Select"),
+    ("discoveryNoFilterTitle", "No games match your choices"),
+    ("discoveryNoFilterBody", "Press {key} to change them."),
+    (
+        "discoverySetupControllerOnly",
+        "Only games with controller support",
+    ),
+    (
+        "discoverySetupControllerHint",
+        "From the store's controller-support tag. GOG doesn't say whether support is full or partial.",
+    ),
+    ("discoveryGenresButton", "Genres & help"),
+    ("discoveryHelpTitle", "How matching works"),
+    (
+        "discoveryHelpBody",
+        "G-Spot rates your processor and graphics card on a scale of 1 to 6 and compares them with what each game asks for. A game is listed when your PC meets its minimum, and marked Recommended when you meet the recommended specs too. The scale is a rough guide, not a benchmark, so treat results as a good hint rather than a guarantee.",
+    ),
+    (
+        "discoveryTierLegend1",
+        "1 · Entry: Intel integrated graphics, GT 1030; Core 2 era and Pentium CPUs",
+    ),
+    (
+        "discoveryTierLegend2",
+        "2 · Basic: GTX 750 Ti to GTX 950; Core i5-2500 to i5-4690",
+    ),
+    (
+        "discoveryTierLegend3",
+        "3 · Mainstream: GTX 960 to GTX 1050 Ti; Core i5-6600, Ryzen 5 1600",
+    ),
+    (
+        "discoveryTierLegend4",
+        "4 · Strong: GTX 1060 to GTX 1660, RTX 3050; Core i5-8400, Ryzen 5 3600",
+    ),
+    (
+        "discoveryTierLegend5",
+        "5 · High: GTX 1070 to RTX 2070, RTX 3060; Core i5-12400, Ryzen 5 5600",
+    ),
+    (
+        "discoveryTierLegend6",
+        "6 · Enthusiast: RTX 3070 and above; Core i7-12700 and above, Ryzen 9",
+    ),
+    (
+        "discoveryBarLegend",
+        "Filled bar: your PC. Marks: the game's minimum and recommended.",
+    ),
     ("saveSyncSyncing", "Syncing saves…"),
 ];
 
@@ -1350,6 +1471,133 @@ static VI: &[(&str, &str)] = &[
     ("saveSyncBadgeLocation", "Chọn thư mục"),
     ("saveSyncBadgeUnsupported", "Không hỗ trợ"),
     ("saveSyncHint", "Đồng bộ save"),
+    ("modeLocal", "Trên máy"),
+    ("modeDiscovery", "Khám phá"),
+    ("browse", "Duyệt"),
+    ("discoveryEyebrow", "Có thể chạy trên máy này"),
+    ("discoveryMeetsRecommended", "Đáp ứng cấu hình đề nghị"),
+    ("discoveryMeetsMinimum", "Đáp ứng cấu hình tối thiểu"),
+    ("discoveryPillRecommended", "Đề nghị"),
+    ("discoveryPillMinimum", "Tối thiểu"),
+    (
+        "discoveryEstimate",
+        "Ước tính dựa trên phần cứng đã phát hiện, không phải đảm bảo.",
+    ),
+    ("discoveryCheckOs", "Windows"),
+    ("discoveryCheckCpu", "Bộ xử lý"),
+    ("discoveryCheckGpu", "Đồ họa"),
+    ("discoveryCheckRam", "Bộ nhớ"),
+    ("discoveryTierValue", "Bậc {tier}"),
+    ("discoveryRamValue", "{gb} GB"),
+    ("discoveryWindowsValue", "Windows {version}"),
+    ("discoveryRow", "Cần {need} · bạn có {have}"),
+    ("discoveryRowRecommended", "Đề nghị {rec}"),
+    ("discoveryRowEstimated", "ước tính"),
+    (
+        "discoveryHardwareLine",
+        "{cpu} · {gpu} · bộ nhớ {ram} GB",
+    ),
+    ("discoveryCount", "{count} trò chơi có thể chạy trên máy này"),
+    ("discoveryCountOne", "1 trò chơi có thể chạy trên máy này"),
+    ("discoveryPosition", "{position} trên {count}"),
+    ("discoveryLoading", "Đang đọc phần cứng của máy…"),
+    (
+        "discoveryLoadFailed",
+        "Không thể đọc phần cứng của máy.",
+    ),
+    (
+        "discoveryUnclassifiedTitle",
+        "Phần cứng của máy chưa được phân loại",
+    ),
+    (
+        "discoveryUnclassifiedBody",
+        "G-Spot không thể đánh giá sức mạnh của bộ xử lý hoặc card đồ họa này nên sẽ không đoán.",
+    ),
+    (
+        "discoveryNoMatchesTitle",
+        "Chưa có trò chơi nào trong danh mục phù hợp với máy này",
+    ),
+    (
+        "discoveryNoMatchesBody",
+        "{count} trò chơi cần cấu hình cao hơn máy này.",
+    ),
+    (
+        "discoveryUnsupportedTitle",
+        "Chế độ Khám phá chưa khả dụng trên hệ thống này",
+    ),
+    (
+        "discoveryUnsupportedBody",
+        "Việc phát hiện phần cứng hiện chỉ hoạt động trên Windows.",
+    ),
+    ("discoverySetupTitle", "Thiết lập Khám phá"),
+    (
+        "discoverySetupIntro",
+        "G-Spot so sánh máy này với danh mục {count} trò chơi. Không có thông tin nào về máy của bạn rời khỏi máy.",
+    ),
+    ("discoverySetupSpec", "{name} · Bậc {tier}"),
+    ("discoverySetupSpecUnknown", "{name} · chưa phân loại"),
+    ("discoverySetupGenres", "Bạn thích thể loại nào?"),
+    (
+        "discoverySetupGenresHint",
+        "Không chọn thể loại nào để xem tất cả.",
+    ),
+    (
+        "discoverySetupNoGenres",
+        "Danh mục chưa có thể loại nào.",
+    ),
+    ("discoverySetupMatch", "{count} trò chơi phù hợp"),
+    ("discoverySetupMatchOne", "1 trò chơi phù hợp"),
+    ("discoverySetupConfirm", "Xem trò chơi của tôi"),
+    ("discoverySetupBack", "Quay lại"),
+    ("discoverySetupHint", "Thể loại"),
+    ("discoverySetupSelect", "Chọn"),
+    (
+        "discoveryNoFilterTitle",
+        "Không có trò chơi nào phù hợp lựa chọn của bạn",
+    ),
+    ("discoveryNoFilterBody", "Nhấn {key} để thay đổi."),
+    (
+        "discoverySetupControllerOnly",
+        "Chỉ trò chơi có hỗ trợ tay cầm",
+    ),
+    (
+        "discoverySetupControllerHint",
+        "Theo thẻ hỗ trợ tay cầm của cửa hàng. GOG không nói rõ hỗ trợ đầy đủ hay một phần.",
+    ),
+    ("discoveryGenresButton", "Thể loại & trợ giúp"),
+    ("discoveryHelpTitle", "Cách so khớp hoạt động"),
+    (
+        "discoveryHelpBody",
+        "G-Spot đánh giá bộ xử lý và card đồ họa của bạn theo thang từ 1 đến 6 rồi so với yêu cầu của từng trò chơi. Một trò chơi được liệt kê khi máy đáp ứng cấu hình tối thiểu, và được đánh dấu Đề nghị khi bạn cũng đáp ứng cấu hình đề nghị. Thang này chỉ mang tính tham khảo, không phải bài đo hiệu năng, nên hãy xem kết quả là gợi ý chứ không phải đảm bảo.",
+    ),
+    (
+        "discoveryTierLegend1",
+        "1 · Nhập môn: đồ họa tích hợp Intel, GT 1030; CPU đời Core 2 và Pentium",
+    ),
+    (
+        "discoveryTierLegend2",
+        "2 · Cơ bản: GTX 750 Ti đến GTX 950; Core i5-2500 đến i5-4690",
+    ),
+    (
+        "discoveryTierLegend3",
+        "3 · Phổ thông: GTX 960 đến GTX 1050 Ti; Core i5-6600, Ryzen 5 1600",
+    ),
+    (
+        "discoveryTierLegend4",
+        "4 · Khá: GTX 1060 đến GTX 1660, RTX 3050; Core i5-8400, Ryzen 5 3600",
+    ),
+    (
+        "discoveryTierLegend5",
+        "5 · Cao: GTX 1070 đến RTX 2070, RTX 3060; Core i5-12400, Ryzen 5 5600",
+    ),
+    (
+        "discoveryTierLegend6",
+        "6 · Cao cấp: RTX 3070 trở lên; Core i7-12700 trở lên, Ryzen 9",
+    ),
+    (
+        "discoveryBarLegend",
+        "Thanh đầy: máy của bạn. Vạch đánh dấu: mức tối thiểu và đề nghị của trò chơi.",
+    ),
     ("saveSyncSyncing", "Đang đồng bộ save…"),
 ];
 
@@ -1525,7 +1773,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 347);
+        assert_eq!(en.len(), 347 + 31 + 15 + 10 + 2);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

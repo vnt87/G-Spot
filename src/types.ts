@@ -21,7 +21,75 @@ export type PlatformInfo = {
   targetTypes: string[];
   keepDisplayAwake: boolean;
   padMouse: boolean;
+  discovery: boolean;
 };
+
+export type DiscoveryStatus = "ready" | "noMatches" | "unclassified" | "unsupported";
+export type DiscoveryLevel = "minimum" | "recommended";
+export type DiscoveryCheckKind = "os" | "cpu" | "gpu" | "ram";
+
+/// One checklist row. Values are a tier, GB or a Windows version by `kind`.
+export type DiscoveryCheck = {
+  kind: DiscoveryCheckKind;
+  minimum: number;
+  recommended: number | null;
+  detected: number;
+  recommendedMet: boolean;
+  estimated: boolean;
+  /// Where this row sits on its bar, in thousandths of the bar's width.
+  bar: { fill: number; minimum: number; recommended: number | null };
+};
+
+export type DiscoveryGame = {
+  id: string;
+  title: string;
+  developer: string;
+  blurb: string;
+  accent: string;
+  steamAppId: string;
+  gogId: string;
+  coverUrl: string;
+  genres: string[];
+  /// The store lists controller support (GOG has one tag; full or partial is not stated).
+  controller: boolean;
+  level: DiscoveryLevel;
+  checks: DiscoveryCheck[];
+};
+
+export type DiscoveryHardware = {
+  cpu: string;
+  gpu: string;
+  ramGb: number;
+  windows: number;
+  cpuTier: number | null;
+  gpuTier: number | null;
+  cpuEstimated: boolean;
+  gpuEstimated: boolean;
+};
+
+export type DiscoverySnapshot = {
+  status: DiscoveryStatus;
+  hardware: DiscoveryHardware | null;
+  games: DiscoveryGame[];
+  hiddenCount: number;
+  /** Catalog games left out because they are already installed. */
+  installedCount: number;
+  genreFilteredCount: number;
+  catalogRevision: number;
+};
+
+/// What the Discovery screen loads: the saved setup plus the matched catalog.
+/// The snapshot is not narrowed by genre; the UI applies `selectedGenres`.
+export type DiscoveryState = {
+  setupDone: boolean;
+  selectedGenres: string[];
+  /// Only games with controller support are shown. On unless turned off.
+  controllerOnly: boolean;
+  allGenres: string[];
+  snapshot: DiscoverySnapshot;
+};
+
+export type AppMode = "local" | "discovery";
 
 /// Who owns the controller Home button (Windows). `available` decides whether
 /// the Settings row is shown.

@@ -104,7 +104,12 @@ import {
   saveUpdateCheckOnLaunch,
   startUpdateInstall,
 } from "./shelf";
-import type { ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
+import DiscoveryShelf from "./DiscoveryShelf";
+import DiscoverySetup from "./DiscoverySetup";
+import { useDiscovery } from "./useDiscovery";
+import { canSwitchMode, isModeShortcut, nextByRect, otherMode, type Direction } from "./discoveryLogic";
+import { inkFor, markFor } from "./cardStyle";
+import type { AppMode, ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
 import "./App.css";
 
 // The three choices on the exit dialog, in left-to-right order.
@@ -154,16 +159,6 @@ function controllerInfo(pad: Gamepad, language: Language): ControllerInfo {
   };
 }
 
-function inkFor(hex: string): string {
-  const value = Number.parseInt(hex.slice(1), 16);
-  if (!Number.isFinite(value)) return "#fffaf3";
-  const red = (value >> 16) & 255;
-  const green = (value >> 8) & 255;
-  const blue = value & 255;
-  const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
-  return luminance > 0.62 ? "#1a140f" : "#fffaf3";
-}
-
 function GamepadButtonHint({ index, scheme }: { index: number; scheme: ControllerScheme }) {
   const color = faceButtonColor(index, scheme);
   return (
@@ -176,10 +171,6 @@ function GamepadButtonHint({ index, scheme }: { index: number; scheme: Controlle
       {gamepadButtonLabel(index, scheme)}
     </kbd>
   );
-}
-
-function markFor(title: string): string {
-  return Array.from(title)[0] ?? "•";
 }
 
 function messageFor(error: unknown, preferredLanguage?: Language): string {
@@ -246,6 +237,9 @@ export default function App() {
   const [alwaysAnimate, setAlwaysAnimate] = useState(false);
   const [padMouse, setPadMouse] = useState(false);
   const [padMouseSupported, setPadMouseSupported] = useState(false);
+  const [discoverySupported, setDiscoverySupported] = useState(false);
+  const [mode, setMode] = useState<AppMode>("local");
+  const modeRef = useRef<AppMode>("local");
   const [keepDisplayAwakeSupported, setKeepDisplayAwakeSupported] = useState(false);
   const [homeButton, setHomeButton] = useState<HomeButtonStatus | null>(null);
   const [settingsRow, setSettingsRow] = useState(0);
@@ -364,6 +358,60 @@ export default function App() {
   const [ignoredOpen, setIgnoredOpen] = useState(false);
   const ignoredOpenRef = useRef(false);
   ignoredOpenRef.current = ignoredOpen;
+  modeRef.current = mode;
+  const discovery = useDiscovery(mode === "discovery", discoverySupported);
+  const discoveryMoveRef = useRef(discovery.move);
+  discoveryMoveRef.current = discovery.move;
+  const discoverySupportedRef = useRef(false);
+  discoverySupportedRef.current = discoverySupported;
+  // Discovery's setup screen shows on first visit, and again on request (G / Y).
+  const [setupReopened, setSetupReopened] = useState(false);
+  const setupActive =
+    mode === "discovery" && discoverySupported && discovery.data !== null && (!discovery.data.setupDone || setupReopened);
+  useEffect(() => {
+    if (mode !== "discovery") setSetupReopened(false);
+  }, [mode]);
+  const setupActiveRef = useRef(false);
+  setupActiveRef.current = setupActive;
+  const setupDoneRef = useRef(false);
+  setupDoneRef.current = discovery.data?.setupDone ?? false;
+  const setupUiRef = useRef({
+    move: (_direction: Direction) => {},
+    activate: () => {},
+    leave: () => {},
+    reopen: () => {},
+  });
+  setupUiRef.current = {
+    move: (direction) => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>("#discovery-setup [data-setup-focus]"));
+      if (items.length === 0) return;
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      if (current < 0) {
+        items[0].focus();
+        return;
+      }
+      const next = nextByRect(
+        items.map((item) => item.getBoundingClientRect()),
+        current,
+        direction,
+      );
+      if (next !== null) items[next].focus();
+    },
+    activate: () => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>("#discovery-setup [data-setup-focus]"));
+      const active = items.find((item) => item === document.activeElement);
+      if (active) active.click();
+      else items[0]?.focus();
+    },
+    leave: () => {
+      if (setupDoneRef.current) setSetupReopened(false);
+      else switchMode("local");
+    },
+    reopen: () => {
+      if (setupDoneRef.current) setSetupReopened(true);
+    },
+  };
+  const [modeAnnouncement, setModeAnnouncement] = useState("");
   const requestedArt = useRef(new Set<string>());
   const scanPromise = useRef<Promise<number> | null>(null);
   const autoArtworkQueue = useRef<Promise<void>>(Promise.resolve());
@@ -997,10 +1045,12 @@ export default function App() {
       .then((info) => {
         if (!cancelled) setKeepDisplayAwakeSupported(info.keepDisplayAwake);
         if (!cancelled) setPadMouseSupported(info.padMouse);
+        if (!cancelled) setDiscoverySupported(info.discovery);
       })
       .catch(() => {
         if (!cancelled) setKeepDisplayAwakeSupported(false);
         if (!cancelled) setPadMouseSupported(false);
+        if (!cancelled) setDiscoverySupported(false);
       });
     return () => {
       cancelled = true;
@@ -1192,6 +1242,41 @@ export default function App() {
       }
     },
     [],
+  );
+
+  const modeSwitchAllowed = useCallback(
+    () =>
+      canSwitchMode({
+        supported: discoverySupportedRef.current,
+        screen: screenRef.current,
+        dialogOpen:
+          controllerDetailsRef.current ||
+          exitOpenRef.current ||
+          uninstallOpenRef.current ||
+          saveSyncOpenRef.current ||
+          ignoredOpenRef.current ||
+          fileBrowserOpenRef.current ||
+          pickerRef.current !== null ||
+          customGameCandidatesRef.current !== null,
+        reordering: reorderRef.current !== null,
+      }),
+    [],
+  );
+
+  const switchMode = useCallback(
+    (next?: AppMode) => {
+      if (!modeSwitchAllowed()) return;
+      const target = next ?? otherMode(modeRef.current);
+      if (target === modeRef.current) return;
+      modeRef.current = target;
+      setMode(target);
+      setModeAnnouncement(
+        translate(languageRef.current, "modeShowing", {
+          mode: translate(languageRef.current, target === "local" ? "modeLocal" : "modeDiscovery"),
+        }),
+      );
+    },
+    [modeSwitchAllowed],
   );
 
   const openSettings = useCallback(() => {
@@ -1918,6 +2003,57 @@ export default function App() {
         return;
       }
 
+      if (isModeShortcut(event)) {
+        event.preventDefault();
+        switchMode();
+        return;
+      }
+      if (
+        (event.key === "Enter" || event.key === " ") &&
+        (event.target as HTMLElement | null)?.closest?.(".mode-tab")
+      ) {
+        return;
+      }
+      if (modeRef.current === "discovery" && modeSwitchAllowed()) {
+        if (setupActiveRef.current) {
+          const arrows: Record<string, Direction> = {
+            ArrowLeft: "left",
+            ArrowRight: "right",
+            ArrowUp: "up",
+            ArrowDown: "down",
+          };
+          if (arrows[event.key]) {
+            event.preventDefault();
+            setupUiRef.current.move(arrows[event.key]);
+          } else if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setupUiRef.current.activate();
+          } else if (event.key === "Escape" || event.key === "Backspace") {
+            event.preventDefault();
+            setupUiRef.current.leave();
+          }
+          return;
+        }
+        // Browse-only: no launch, link, cover, rearrange, uninstall or save sync.
+        if (event.key === "g" || event.key === "G") {
+          event.preventDefault();
+          setupUiRef.current.reopen();
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          discoveryMoveRef.current(event.key === "ArrowLeft" ? -1 : 1);
+        } else if (event.key === ",") {
+          event.preventDefault();
+          openSettings();
+        } else if ((event.key === "i" || event.key === "I") && navigator.getGamepads().some((pad) => pad?.connected)) {
+          event.preventDefault();
+          openControllerDetails();
+        } else if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          openExit();
+        }
+        return;
+      }
+
       if (pickerRef.current) {
         if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
           event.preventDefault();
@@ -2064,7 +2200,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -2101,6 +2237,7 @@ export default function App() {
     let previousRightBumper = false;
     let previousLeftBumper = false;
     let previousSelect = false;
+    let previousR3 = false;
     let wasConnected = false;
     let controllerSignature = "";
 
@@ -2118,6 +2255,7 @@ export default function App() {
         let leftBumper = false;
         let start = false;
         let buttonSelect = false;
+        let buttonR3 = false;
         let connected = false;
         const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
         const pads = navigator.getGamepads();
@@ -2140,6 +2278,7 @@ export default function App() {
           rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
           buttonSelect = buttonSelect || Boolean(pad.buttons[8]?.pressed);
+          buttonR3 = buttonR3 || Boolean(pad.buttons[11]?.pressed);
         }
         if (padInputActive(pads)) markHandsOff("pad");
         if (connected !== wasConnected) {
@@ -2296,6 +2435,31 @@ export default function App() {
             else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
             else closeSettings();
           }
+        } else if (modeRef.current === "discovery" && setupActiveRef.current) {
+          held.clear();
+          if (buttonB && !previousB) setupUiRef.current.leave();
+          else {
+            if (left && !previousLeft) setupUiRef.current.move("left");
+            if (right && !previousRight) setupUiRef.current.move("right");
+            if (up && !previousUp) setupUiRef.current.move("up");
+            if (down && !previousDown) setupUiRef.current.move("down");
+            if (buttonA && !previousA) setupUiRef.current.activate();
+          }
+        } else if (modeRef.current === "discovery") {
+          // Browse-only: no launch, link, cover, rearrange, uninstall or save sync.
+          if (buttonB && !previousB) {
+            held.clear();
+            openExit();
+          } else {
+            if (buttonY && !previousY) setupUiRef.current.reopen();
+            press(left && !right, "left", now, () => discoveryMoveRef.current(-1));
+            press(right && !left, "right", now, () => discoveryMoveRef.current(1));
+            if (buttonSelect && !previousSelect) switchMode();
+            if (buttonX && !previousX) openControllerDetails();
+            if (start && !previousStart) openSettings();
+          }
+          if (!left) held.delete("left");
+          if (!right) held.delete("right");
         } else {
           if (buttonB && !previousB) {
             held.clear();
@@ -2307,7 +2471,8 @@ export default function App() {
             if (buttonY && !previousY) void openArtPicker();
             if (buttonX && !previousX) openControllerDetails();
             if (rightBumper && !previousRightBumper) void openUninstall();
-            if (buttonSelect && !previousSelect) openSaveSync();
+            if (buttonSelect && !previousSelect) switchMode();
+            if (buttonR3 && !previousR3) openSaveSync();
             if (up && !previousUp) startReorder();
             if (start && !previousStart) openSettings();
           }
@@ -2326,6 +2491,7 @@ export default function App() {
         previousRightBumper = rightBumper;
         previousLeftBumper = leftBumper;
         previousSelect = buttonSelect;
+        previousR3 = buttonR3;
       } else {
         held.clear();
         resetGamepadHolds(gamepadHoldsRef.current);
@@ -2341,6 +2507,7 @@ export default function App() {
         previousRightBumper = false;
         previousLeftBumper = false;
         previousSelect = false;
+        previousR3 = false;
       }
       frame = window.requestAnimationFrame(loop);
     };
@@ -2350,7 +2517,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm]);
 
   useEffect(() => {
     const onKeyDown = () => markHandsOff("keys");
@@ -2394,12 +2561,14 @@ export default function App() {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [index, games, loaded, screen, reorderState]);
+  }, [index, games, loaded, screen, reorderState, mode]);
 
+  const discoveryActive = mode === "discovery";
+  const discoverySelected = discoveryActive && !setupActive ? discovery.games[discovery.index] : undefined;
   const selected = games[index];
   const adding = !selected;
   const title = selected?.title ?? t("addGame");
-  const accent = selected?.accent ?? ADD_ACCENT;
+  const accent = discoveryActive ? discoverySelected?.accent ?? ADD_ACCENT : selected?.accent ?? ADD_ACCENT;
   const actionLabel = starting ? t("starting") : selected ? (selected.ready ? t("play") : t("linkProgram")) : t("add");
   const statusLabel = !selected
     ? t("pickProgram")
@@ -2420,7 +2589,11 @@ export default function App() {
 
   return (
     <main className={settingsOpen ? "shell is-settings" : "shell"} style={{ "--glow": accent } as CSSProperties}>
-      <ArtworkBackdrop src={selected ? art[selected.id] ?? null : null} />
+      <ArtworkBackdrop
+        src={discoveryActive
+          ? discoverySelected ? discovery.art[discoverySelected.id] ?? null : null
+          : selected ? art[selected.id] ?? null : null}
+      />
       <div className="glow" />
       {reorderState && <div className="reorder-dim" aria-hidden="true" />}
       <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
@@ -2430,6 +2603,34 @@ export default function App() {
           {!desktop && <span className="preview-flag">{t("browserPreview")}</span>}
         </div>
         <div className="top-tools">
+          {discoverySupported && (
+            <div className="mode-tabs" role="tablist" aria-label={t("modeSwitcher")}>
+              {(["local", "discovery"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  id={`mode-tab-${tab}`}
+                  aria-selected={mode === tab}
+                  className={mode === tab ? "mode-tab menu-button is-open is-active" : "mode-tab menu-button"}
+                  disabled={settingsOpen}
+                  onClick={() => switchMode(tab)}
+                >
+                  {t(tab === "local" ? "modeLocal" : "modeDiscovery")}
+                </button>
+              ))}
+            </div>
+          )}
+          {discoveryActive && discoverySupported && !setupActive && !settingsOpen && (
+            <button
+              type="button"
+              className="menu-button discovery-genres-button"
+              onClick={() => setupUiRef.current.reopen()}
+            >
+              {t("discoveryGenresButton")}
+              {(discovery.data?.selectedGenres.length ?? 0) > 0 && ` (${discovery.data?.selectedGenres.length})`}
+            </button>
+          )}
           <div role="status" aria-live="polite" aria-atomic="true">
             <button
               ref={controllerButtonRef}
@@ -2476,6 +2677,35 @@ export default function App() {
         </div>
       </header>
 
+      {discoveryActive && !settingsOpen && setupActive ? (
+        <DiscoverySetup
+          language={language}
+          state={discovery.data}
+          loading={discovery.loading}
+          failed={discovery.failed}
+          preview={!desktop}
+          onConfirm={(genres, controllerOnly) => {
+            void discovery.complete(genres, controllerOnly).then(() => setSetupReopened(false));
+          }}
+          onBack={() => setupUiRef.current.leave()}
+        />
+      ) : discoveryActive && !settingsOpen ? (
+        <DiscoveryShelf
+          language={language}
+          snapshot={discovery.snapshot}
+          games={discovery.games}
+          genresKey={controllerConnected ? "Y" : "G"}
+          loading={discovery.loading}
+          failed={discovery.failed}
+          preview={!desktop}
+          index={discovery.index}
+          art={discovery.art}
+          hideCoverLabels={hideCoverLabels}
+          inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
+          onSelect={(next) => discovery.setIndex(next)}
+        />
+      ) : (
+      <>
       <section
         className="hero"
         inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
@@ -2715,6 +2945,8 @@ export default function App() {
           </article>
         </div>
       </div>
+      </>
+      )}
 
       <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
         {reorderState ? (
@@ -2751,6 +2983,44 @@ export default function App() {
               <span>{t("back")}</span>
             </p>
           </>
+        ) : discoveryActive && setupActive ? (
+          <>
+            <p>
+              <kbd>{controllerConnected ? "D-pad" : "Arrows"}</kbd>
+              <span>{t("browse")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
+              <span>{t("discoverySetupChoose")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              <span>{t("discoverySetupBack")}</span>
+            </p>
+          </>
+        ) : discoveryActive ? (
+          <>
+            <p>
+              <kbd>{controllerConnected ? "Y" : "G"}</kbd>
+              <span>{t("discoveryGenresButton")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
+              <span>{t("browse")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "Select" : "Ctrl+Shift+D"}</kbd>
+              <span>{t("modeLocal")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "Start" : ","}</kbd>
+              <span>{t("settings")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "B" : "Esc"}</kbd>
+              <span>{t("exit")}</span>
+            </p>
+          </>
         ) : (
           <>
             <p>
@@ -2771,7 +3041,7 @@ export default function App() {
             )}
             {selected && saveSync?.enabled && saveSync.games.some((entry) => entry.id === selected.id && entry.eligible) && (
               <p>
-                <kbd>{controllerConnected ? "Select" : "S"}</kbd>
+                <kbd>{controllerConnected ? "R3" : "S"}</kbd>
                 <span>{t("saveSyncHint")}</span>
               </p>
             )}
@@ -2779,6 +3049,12 @@ export default function App() {
               <kbd>{controllerConnected ? "Start" : ","}</kbd>
               <span>{t("settings")}</span>
             </p>
+            {discoverySupported && (
+              <p>
+                <kbd>{controllerConnected ? "Select" : "Ctrl+Shift+D"}</kbd>
+                <span>{t("modeDiscovery")}</span>
+              </p>
+            )}
             <p>
               <kbd>{controllerConnected ? "D-pad ↑" : "↑"}</kbd>
               <span>{t("rearrange")}</span>
@@ -2802,6 +3078,9 @@ export default function App() {
       </footer>
       <p className="reorder-announcement" role="status" aria-live="polite" aria-atomic="true">
         {reorderAnnouncement}
+      </p>
+      <p className="reorder-announcement" role="status" aria-live="polite" aria-atomic="true">
+        {modeAnnouncement}
       </p>
 
       {ignoredOpen && (

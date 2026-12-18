@@ -6,6 +6,10 @@ import { browseForPath } from "./browserLogic";
 import { loadControllerSystemDetails, type NativeControllerDetails } from "./controllerDetails";
 import type {
   ArtSearch,
+  DiscoveryCheck,
+  DiscoveryGame,
+  DiscoverySnapshot,
+  DiscoveryState,
   Game,
   GameDraft,
   ControllerScheme,
@@ -335,9 +339,91 @@ export async function pickProgram(): Promise<string | null> {
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isDesktop()) {
-    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false, padMouse: false };
+    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false, padMouse: false, discovery: true };
   }
   return invoke<PlatformInfo>("platform_info");
+}
+
+/// Browser-preview twin of the Rust `bar_for`, so the sample rows draw bars.
+function previewBar(kind: DiscoveryCheck["kind"], minimum: number, recommended: number | null, detected: number) {
+  const scale = [8, 16, 32, 64, 128].find((s) => s >= Math.max(minimum, recommended ?? 0, detected)) ?? 128;
+  const at = (value: number) => {
+    const permille = kind === "ram" ? (value * 1000) / scale : kind === "os" ? Math.max(value - 9, 0) * 500 : (value * 1000) / 6;
+    return Math.min(Math.floor(permille), 1000);
+  };
+  return { fill: at(detected), minimum: at(minimum), recommended: recommended === null ? null : at(recommended) };
+}
+
+const previewDiscovery: DiscoverySnapshot = {
+  status: "ready",
+  hardware: {
+    cpu: "Browser preview (sample hardware)",
+    gpu: "Sample GPU",
+    ramGb: 16,
+    windows: 11,
+    cpuTier: 4,
+    gpuTier: 4,
+    cpuEstimated: false,
+    gpuEstimated: false,
+  },
+  hiddenCount: 12,
+  installedCount: 0,
+  genreFilteredCount: 0,
+  catalogRevision: 0,
+  games: [
+    ["preview-1", "Sample Adventure", "Preview Studio", "A sample Discovery entry for browser preview.", "#4FA3D9", "minimum", "Adventure"],
+    ["preview-2", "Sample Racer", "Preview Studio", "Another sample entry. Real matches need the desktop app.", "#F26B21", "recommended", "Racing"],
+    ["preview-3", "Sample Puzzle", "Preview Studio", "Discovery reads hardware in the desktop app only.", "#8E3BC4", "recommended", "Puzzle"],
+  ].map(([id, title, developer, blurb, accent, level, genre]) => ({
+    id,
+    title,
+    developer,
+    blurb,
+    accent,
+    steamAppId: "0",
+    gogId: "",
+    coverUrl: "",
+    genres: [genre],
+    controller: genre !== "Puzzle",
+    level: level as DiscoveryGame["level"],
+    checks: [
+      { kind: "os", minimum: 10, recommended: 10, detected: 11, recommendedMet: true, estimated: false },
+      { kind: "cpu", minimum: 2, recommended: level === "minimum" ? 5 : 3, detected: 4, recommendedMet: level !== "minimum", estimated: false },
+      { kind: "gpu", minimum: 2, recommended: 4, detected: 4, recommendedMet: true, estimated: false },
+      { kind: "ram", minimum: 8, recommended: 16, detected: 16, recommendedMet: true, estimated: false },
+    ].map((row) => ({ ...row, bar: previewBar(row.kind as DiscoveryCheck["kind"], row.minimum, row.recommended, row.detected) })) as DiscoveryCheck[],
+  })),
+};
+
+/// Browser preview keeps its setup choices in memory only.
+let previewSetup = { setupDone: false, selectedGenres: [] as string[], controllerOnly: true };
+
+/// The saved setup plus the bundled catalog matched against this PC. Browser
+/// preview gets a flagged sample.
+export async function loadDiscovery(): Promise<DiscoveryState> {
+  if (!isDesktop()) {
+    return {
+      ...previewSetup,
+      allGenres: ["Adventure", "Racing", "Puzzle"],
+      snapshot: previewDiscovery,
+    };
+  }
+  return invoke<DiscoveryState>("discovery_state");
+}
+
+/// Saves the first-time setup (done, narrowed to `genres`; empty means all).
+export async function completeDiscoverySetup(genres: string[], controllerOnly: boolean): Promise<string[]> {
+  if (!isDesktop()) {
+    previewSetup = { setupDone: true, selectedGenres: genres, controllerOnly };
+    return genres;
+  }
+  return invoke<string[]>("discovery_complete_setup", { genres, controllerOnly });
+}
+
+/// A Discovery game's portrait cover as a data URL, or null when unavailable.
+export async function discoveryArtwork(id: string): Promise<string | null> {
+  if (!isDesktop()) return null;
+  return invoke<string | null>("discovery_artwork", { id });
 }
 
 export async function artworkImage(id: string): Promise<string | null> {

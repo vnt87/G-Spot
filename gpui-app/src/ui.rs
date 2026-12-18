@@ -27,7 +27,7 @@ pub fn with_alpha(mut c: Hsla, alpha: f32) -> Hsla {
 
 /// Light or dark text, whichever reads better on `hex` (by luminance).
 /// Width of an unfocused card `d` places from the focused one.
-fn near_width(d: usize) -> f32 {
+pub(crate) fn near_width(d: usize) -> f32 {
     let k = match d {
         0 | 1 => 1.0,
         2 => 0.92,
@@ -38,7 +38,7 @@ fn near_width(d: usize) -> f32 {
 
 /// How many cards to draw on each side of the focused one so the row reaches
 /// both window edges. The outermost card may be clipped by the edge.
-fn cards_per_side(viewport_width: f32) -> usize {
+pub(crate) fn cards_per_side(viewport_width: f32) -> usize {
     const FOCUS_HALF: f32 = 135.0;
     const GAP: f32 = 28.0;
     let half = viewport_width / 2.0;
@@ -105,7 +105,7 @@ fn source_tint(game: &Game, fallback: u32) -> u32 {
     }
 }
 
-fn mark_for(title: &str) -> String {
+pub(crate) fn mark_for(title: &str) -> String {
     title
         .chars()
         .find(|c| c.is_alphanumeric())
@@ -136,7 +136,7 @@ enum Slot {
 impl Shelf {
     // ---- small building blocks ----
 
-    fn kbd(&self, pal: &Palette, text: impl Into<String>) -> AnyElement {
+    pub(crate) fn kbd(&self, pal: &Palette, text: impl Into<String>) -> AnyElement {
         div()
             .px(px(10.0))
             .py(px(2.0))
@@ -151,7 +151,7 @@ impl Shelf {
     }
 
     /// A controller button, tinted like the real face button.
-    fn pad_button(&self, pal: &Palette, index: usize) -> AnyElement {
+    pub(crate) fn pad_button(&self, pal: &Palette, index: usize) -> AnyElement {
         let label = controller::label(index, self.scheme);
         match controller::face_color(index, self.scheme) {
             Some(tint) => div()
@@ -172,7 +172,7 @@ impl Shelf {
         }
     }
 
-    fn hint(&self, key: AnyElement, label: String, pal: &Palette) -> AnyElement {
+    pub(crate) fn hint(&self, key: AnyElement, label: String, pal: &Palette) -> AnyElement {
         div()
             .flex()
             .items_center()
@@ -231,6 +231,9 @@ impl Shelf {
                 };
                 hints.push(self.hint(back, self.t("back"), pal));
             }
+            _ if self.mode == crate::discovery::Mode::Discovery => {
+                hints.extend(self.discovery_hints(pal));
+            }
             _ => {
                 let action = if self.running.is_some() {
                     self.t("starting")
@@ -266,7 +269,7 @@ impl Shelf {
                     && gspot_savesync::eligible(&game.id, &game.exe)
                 {
                     hints.push(self.hint(
-                        self.kbd(pal, if pad { "Select" } else { "S" }),
+                        self.kbd(pal, if pad { "R3" } else { "S" }),
                         self.t("saveSyncHint"),
                         pal,
                     ));
@@ -274,6 +277,11 @@ impl Shelf {
                 hints.push(self.hint(
                     self.kbd(pal, if pad { "Start" } else { "," }),
                     self.t("settings"),
+                    pal,
+                ));
+                hints.push(self.hint(
+                    self.kbd(pal, if pad { "Select" } else { "Ctrl+Shift+D" }),
+                    self.t("modeDiscovery"),
                     pal,
                 ));
                 hints.push(self.hint(
@@ -341,6 +349,7 @@ impl Shelf {
                     .flex()
                     .items_center()
                     .gap(px(20.0))
+                    .child(self.mode_tabs(pal, cx))
                     .child(
                         div()
                             .id("input-status")
@@ -1905,17 +1914,40 @@ impl Shelf {
 impl Render for Shelf {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = self.theme.palette();
-        let accent = self.selected().map(|g| color(&g.accent));
+        let discovering = self.mode == crate::discovery::Mode::Discovery;
+        let accent = if discovering {
+            self.discovery.selected().map(|g| color(&g.accent))
+        } else {
+            self.selected().map(|g| color(&g.accent))
+        };
         let in_settings = matches!(self.screen, Screen::Settings | Screen::Ignored(_));
-        let backdrop = self
-            .selected()
-            .and_then(|g| self.backdrops.get(&g.id).or_else(|| self.covers.get(&g.id)))
-            .cloned()
-            .filter(|_| !in_settings);
+        let backdrop = if discovering {
+            self.discovery.selected().and_then(|g| {
+                self.discovery
+                    .backdrops
+                    .get(&g.id)
+                    .or_else(|| self.discovery.covers.get(&g.id))
+            })
+        } else {
+            self.selected()
+                .and_then(|g| self.backdrops.get(&g.id).or_else(|| self.covers.get(&g.id)))
+        }
+        .cloned()
+        .filter(|_| !in_settings);
         let backdrop_missing = backdrop.is_none();
 
         let body: AnyElement = if in_settings {
             self.render_settings(&pal, cx)
+        } else if discovering && self.discovery.setup {
+            self.discovery_setup(&pal, cx)
+        } else if discovering {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .child(self.discovery_hero(&pal))
+                .child(self.discovery_card_row(&pal, f32::from(window.viewport_size().width), cx))
+                .into_any_element()
         } else {
             let banner = self.reorder_banner(&pal);
             div()

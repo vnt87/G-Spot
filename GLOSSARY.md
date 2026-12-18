@@ -15,3 +15,5 @@ Terms used in G-Spot's domain model. Keep definitions short and use these names 
 - **Backup**: a local snapshot taken before any operation that overwrites local saves. The last five per game are kept.
 - **Manifest**: the community Ludusavi list of where games keep saves, reduced to Windows save-tagged files and GOG ids.
 - **Eligible game**: a GOG (`gog-*`) or custom (`custom-*`) game not launched through a `steam://` URL.
+- **Discovery**: the browse-only shelf of catalog games matched to this PC's hardware. Never part of the library.
+- **Tier**: a 1-6 rating of a CPU or GPU used to compare hardware with game requirements. Approximate by design.

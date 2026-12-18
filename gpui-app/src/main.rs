@@ -6,6 +6,8 @@ mod audio;
 mod browse;
 mod controller;
 mod cursor;
+mod discovery;
+mod discovery_ui;
 mod extras;
 mod flows;
 mod gamepad;
@@ -80,6 +82,10 @@ pub enum Cmd {
     Paste,
     /// Open the Save sync dialog for the selected game.
     SaveSync,
+    /// Switch between the Local and Discovery shelves.
+    ToggleMode,
+    /// Discovery: reopen the genre setup screen.
+    Genres,
 }
 
 pub struct Reorder {
@@ -219,6 +225,9 @@ pub struct Shelf {
     pub dlc_counts: HashMap<String, usize>,
     /// Save sync config and background-job flags.
     pub sync: savesync::SyncState,
+    /// Local (installed games) or Discovery (a browse-only catalog). Starts Local.
+    pub mode: discovery::Mode,
+    pub discovery: discovery::Discovery,
     pub covers: HashMap<String, Arc<Image>>,
     /// Blurred copies of covers for the backdrop, built in the background.
     pub backdrops: HashMap<String, Arc<Image>>,
@@ -355,6 +364,8 @@ impl Shelf {
             hidden,
             dlc_counts,
             sync,
+            mode: discovery::Mode::Local,
+            discovery: discovery::Discovery::default(),
             covers: HashMap::new(),
             backdrops: HashMap::new(),
             backdrop_pending: HashMap::new(),
@@ -437,6 +448,34 @@ impl Shelf {
         self.state
             .extra
             .insert(key.into(), serde_json::Value::Bool(value));
+        self.save_state();
+    }
+
+    /// A string array stored in `state.json`; missing or malformed reads as empty.
+    pub fn string_list(&self, key: &str) -> Vec<String> {
+        self.state
+            .extra
+            .get(key)
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_string_list(&mut self, key: &str, values: &[String]) {
+        self.state.extra.insert(
+            key.into(),
+            serde_json::Value::Array(
+                values
+                    .iter()
+                    .map(|v| serde_json::Value::String(v.clone()))
+                    .collect(),
+            ),
+        );
         self.save_state();
     }
 
@@ -575,6 +614,8 @@ impl Shelf {
         let in_settings = matches!(self.screen, Screen::Settings);
         let in_picker = matches!(self.screen, Screen::Cover(_));
         let in_browse = matches!(self.screen, Screen::Browse(_));
+        let in_discovery_shelf =
+            self.mode == discovery::Mode::Discovery && matches!(self.screen, Screen::Shelf);
         let cmd = match pad {
             Pad::Left => Cmd::Left,
             Pad::Right => Cmd::Right,
@@ -583,8 +624,10 @@ impl Shelf {
             Pad::Confirm => Cmd::Confirm,
             Pad::Back => Cmd::Back,
             Pad::Start => Cmd::Settings,
-            Pad::Select => Cmd::SaveSync,
+            Pad::Select => Cmd::ToggleMode,
+            Pad::StickPress => Cmd::SaveSync,
             Pad::Cover if in_picker => Cmd::Back,
+            Pad::Cover if in_discovery_shelf => Cmd::Genres,
             Pad::Cover => Cmd::Cover,
             Pad::Info if in_picker => Cmd::Remove,
             Pad::Info => Cmd::Info,
@@ -660,6 +703,7 @@ impl Shelf {
             "right" => Cmd::Right,
             "up" => Cmd::Up,
             "down" => Cmd::Down,
+            "d" if !event.is_held && ctrl && event.keystroke.modifiers.shift => Cmd::ToggleMode,
             "enter" if !event.is_held && searching => Cmd::Search,
             "enter" if !event.is_held => Cmd::Confirm,
             "space" if !event.is_held => Cmd::Space,
@@ -668,6 +712,12 @@ impl Shelf {
             "s" | "/" if !event.is_held && in_picker => Cmd::Search,
             "p" if !event.is_held && in_browse => Cmd::Info,
             "," if !event.is_held => Cmd::Settings,
+            "g" if !event.is_held
+                && self.mode == discovery::Mode::Discovery
+                && matches!(self.screen, Screen::Shelf) =>
+            {
+                Cmd::Genres
+            }
             "c" if !event.is_held => Cmd::Cover,
             "s" if !event.is_held => Cmd::SaveSync,
             "u" | "delete" if !event.is_held => Cmd::Remove,
@@ -730,6 +780,27 @@ impl Shelf {
     }
 
     fn shelf_cmd(&mut self, cmd: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if cmd == Cmd::ToggleMode {
+            self.toggle_mode(cx);
+            return;
+        }
+        if self.mode == discovery::Mode::Discovery {
+            if self.discovery.setup {
+                self.setup_cmd(cmd, cx);
+                return;
+            }
+            // Browse-only: no launch, link, cover, rearrange, uninstall or save sync.
+            match cmd {
+                Cmd::Genres => self.open_genres(cx),
+                Cmd::Left => self.discovery_step(-1, cx),
+                Cmd::Right => self.discovery_step(1, cx),
+                Cmd::Settings => self.open_settings(cx),
+                Cmd::Info if self.pad.connected => self.open_controller(cx),
+                Cmd::Back => self.set_screen(Screen::Exit(ExitChoice::Cancel), cx),
+                _ => {}
+            }
+            return;
+        }
         match cmd {
             Cmd::Left => self.step(-1, cx),
             Cmd::Right => self.step(1, cx),

@@ -45,14 +45,20 @@ src-tauri/
   src/lib.rs          commands, JSON storage, validation, launch/restore, unit tests
   src/platform/       target validation, launching, scanning, and uninstall seams
   src/savesync.rs     Save sync commands and launch hooks (logic lives in crates/savesync)
+  src/discovery.rs    Discovery commands: hardware snapshot, setup, covers (logic lives in crates/discovery)
   src/padmouse.rs     Controller cursor and Alt+Tab while minimized: window-state glue (logic lives in crates/padmouse)
   src/update.rs       In-app updates from GitHub Releases: opt-in check, install gates, updater plugin
 crates/
   savesync/           gspot-savesync: manifest, snapshots, conflict engine, folder transport (no Tokio, no network)
   browse/             gspot-browse: directory listing, places and row logic for the in-app file browser (shared with the GPUI edition)
+  discovery/          gspot-discovery: hardware probe, CPU/GPU tiers, catalog schema and matching, requirement-text parser (no network; see ADR 0004)
   padmouse/           gspot-padmouse: controller as mouse and Alt+Tab while the launcher is minimized (XInput, SendInput, native toast; Windows only, shared with the GPUI edition)
   tauri.conf.json     1920x1080 fullscreen window, bundle config
   capabilities/default.json   IPC permissions (window + dialog only)
+catalog/discovery/catalog.json   bundled Discovery catalog (GOG-sourced, generated; do not hand-edit)
+tools/catalog/
+  gog-fetch.mjs       maintainer script: GOG catalog + store-page requirements -> raw JSON (never run by the app)
+                      then: cargo run --manifest-path crates/discovery/Cargo.toml --example build_catalog -- <raw.json> <catalog.json>
 data/
   library.json        dev-mode library (tracked)
   seed-library.json   empty production seed (tracked)
@@ -64,7 +70,7 @@ data/
 TypeScript `Game` includes derived `ready` plus `artworkPath` / `artworkCredit` fields. Rust stores the managed artwork filename and credit, then computes `GameView` on every read. Frontend save drafts omit artwork metadata; `save_shelf` preserves the previous artwork for matching IDs.
 
 - `data/library.json`: schema v2 `{ "version": 2, "games": [...] }`. Version 1 files load with missing artwork as `null` and are written as v2 on the next save. In debug builds this repo file is read/written; release data lives in Tauri's `app_data_dir()` and is seeded from the embedded empty `data/seed-library.json`.
-- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, cover-label visibility, keep-display-awake preference, `update_check_on_launch` (default off), and `pad_mouse` (default off; see [ADR 0003](docs/adr/0003-pad-mouse-while-minimized.md)). Display-awake inhibition is currently Windows-only and is advertised via `platform_info`. The key is never returned to the frontend. `data/state.json` is gitignored.
+- `data/state.json`: last id, theme, language (`en`/`vi`), optional user-supplied `steamgriddb_key`, cover-label visibility, keep-display-awake preference, `update_check_on_launch` (default off), `pad_mouse` (default off; see [ADR 0003](docs/adr/0003-pad-mouse-while-minimized.md)), and Discovery's `discovery_setup_done` / `discovery_genres` ([ADR 0004](docs/adr/0004-discovery-tier-matching.md)). Display-awake inhibition is currently Windows-only and is advertised via `platform_info`. The key is never returned to the frontend. `data/state.json` is gitignored.
 - `artwork/<game-id>.jpg`: app-managed portrait covers, normalized to 600×900 JPEG. Rust only accepts per-game filenames, supported HTTPS SteamGridDB / Steam CDN hosts, and downloads up to 12 MiB before decoding.
 - `ready` is computed backend-side: safe `steam://` URL, or an existing supported target (Windows `.exe`/`.lnk`, Linux executable/`.desktop`, macOS `.app` bundle). Unlinked games have `exe: ""` and `ready: false`.
 - Saving is whole-library: the frontend sends drafts, Rust trims fields, validates, uppercases accents, writes pretty JSON with a trailing newline, then returns a fresh `ShelfView`.
@@ -93,6 +99,9 @@ Called from `src/shelf.ts` with `invoke`:
 | `set_hide_cover_labels` | `{ hide: boolean }` | `void` |
 | `set_always_animate` | `{ alwaysAnimate: boolean }` | `void` |
 | `set_language` | `{ language: "en" \| "vi" }` | `void` |
+| `discovery_state` | — | `DiscoveryState` (`setupDone`, `selectedGenres`, `allGenres`, and the catalog matched against this PC, minus installed games; not narrowed by genre). Reads hardware once. Windows only. |
+| `discovery_complete_setup` | `{ genres: string[] }` | saved genres (unknown ones dropped); stores `discovery_setup_done` and `discovery_genres` in `state.json`, shared with the GPUI edition |
+| `discovery_artwork` | `{ id }` | data URL or `null`: GOG `coverUrl` first, then the Steam CDN, cached under `<data>/discovery/artwork/<catalog id>.jpg` |
 | `set_pad_mouse` | `{ enabled: boolean }` | `void` (stored as `pad_mouse` in `state.json`, default off; `platform_info.padMouse` says whether it is supported) |
 | `update_status` | — | `UpdateStatus` (phase, installed version, check-on-launch); no network |
 | `update_check` | — | `UpdateStatus`; the only update network call, against the configured endpoint |
@@ -155,7 +164,7 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 
 | Context | Keyboard | Gamepad (standard mapping) |
 | --- | --- | --- |
-| Shelf | ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
+| Shelf | Ctrl+Shift+D toggles Local/Discovery (gamepad Select; browse-only, ←/→ only), S Save sync (gamepad R3), ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
 | Controller details | Enter/Esc/Backspace close | A (0) or B (1) close |
 | Exit confirmation | ←/→ choose (Cancel, Minimize to tray, Quit; no wrap), Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |

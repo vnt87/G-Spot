@@ -220,7 +220,7 @@ Open Settings with the header button, **,** on the shelf, or gamepad **Start**.
 - Toggle **Keep display awake** to prevent the display from turning off while G-Spot is visible. It releases the request when minimized or closed and does not prevent system sleep.
 - Toggle **Controller cursor while minimized** (Windows) to drive the mouse and Alt+Tab from the controller while G-Spot is minimized and no tracked game is running. It is off by default.
 - On Windows, **Home button** (shown only while Steam or Game Bar owns it) can take the button over from Game Bar and restores the original setting when turned off.
-- Configure **Save sync** (and Git sync) in its own tab; open it from the shelf with **S** or gamepad **Select**.
+- Configure **Save sync** (and Git sync) in its own tab; open it from the shelf with **S** or gamepad **R3** (right stick press). Gamepad **Select** (or **Ctrl+Shift+D**) switches to Discovery, a browse-only shelf of games that should run on this PC (Windows).
 - Check for updates, or turn on the launch-time check, under **Updates** (Tauri edition; off by default).
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.

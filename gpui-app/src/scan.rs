@@ -186,7 +186,7 @@ fn scan_candidate(
     });
 }
 
-fn steam_roots() -> Vec<PathBuf> {
+pub(crate) fn steam_roots() -> Vec<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
@@ -422,21 +422,12 @@ fn epic_v2_titles(text: &str) -> HashMap<String, String> {
 }
 
 fn title_from_executable(exe: &str) -> String {
-    Path::new(exe)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("Game")
-        .split(['.', '_', '-'])
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    humanize_name(
+        Path::new(exe)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Game"),
+    )
 }
 
 fn epic_v2_data_root() -> Option<PathBuf> {
@@ -736,8 +727,69 @@ fn is_utility_directory(name: &str) -> bool {
     )
 }
 
+/// Turns a folder or file name into a readable title:
+/// `awesomeGameFirstVol` / `awesome_game-first-vol` become "Awesome Game First
+/// Vol". Names that already contain spaces are only tidied, not re-cased.
+fn humanize_name(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.contains(char::is_whitespace) {
+        return raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    let mut spaced = String::with_capacity(raw.len() + 8);
+    for (index, &c) in chars.iter().enumerate() {
+        let prev = index.checked_sub(1).map(|i| chars[i]);
+        let next = chars.get(index + 1).copied();
+        match c {
+            '_' | '-' => {
+                spaced.push(' ');
+                continue;
+            }
+            '.' if !(prev.is_some_and(|p| p.is_ascii_digit())
+                && next.is_some_and(|n| n.is_ascii_digit())) =>
+            {
+                spaced.push(' ');
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(p) = prev {
+            let boundary = (p.is_lowercase() && c.is_uppercase())
+                || (p.is_uppercase() && c.is_uppercase() && next.is_some_and(char::is_lowercase))
+                || (p.is_alphabetic() && c.is_ascii_digit())
+                || (p.is_ascii_digit() && c.is_uppercase());
+            if boundary {
+                spaced.push(' ');
+            }
+        }
+        spaced.push(c);
+    }
+    let title = spaced
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) if first.is_lowercase() => {
+                    first.to_uppercase().collect::<String>() + chars.as_str()
+                }
+                _ => word.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if title.is_empty() {
+        raw.to_string()
+    } else {
+        title
+    }
+}
+
+/// `games_root` is true for the folder that directly holds game folders (for
+/// example `D:\Games`). When a game folder under it yields exactly one program,
+/// that program is titled after the folder rather than the executable.
 fn scan_custom_directory(
     directory: &Path,
+    games_root: bool,
     existing_ids: &HashSet<String>,
     existing_links: &HashSet<String>,
     found: &mut Vec<ScannedGame>,
@@ -751,12 +803,20 @@ fn scan_custom_directory(
             continue;
         };
         if file_type.is_dir() {
-            let skip = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(is_utility_directory);
-            if !skip {
-                scan_custom_directory(&path, existing_ids, existing_links, found);
+            let name = path.file_name().and_then(|name| name.to_str());
+            if name.is_some_and(is_utility_directory) {
+                continue;
+            }
+            let before = found.len();
+            scan_custom_directory(&path, false, existing_ids, existing_links, found);
+            if games_root
+                && found.len() == before + 1
+                && let Some(name) = name
+            {
+                let title = humanize_name(name);
+                if !title.is_empty() {
+                    found[before].title = title.chars().take(80).collect();
+                }
             }
             continue;
         }
@@ -779,7 +839,7 @@ fn scan_custom_directory(
             existing_ids,
             existing_links,
             custom_game_id(&path),
-            title.to_string(),
+            humanize_name(title),
             exe,
         );
     }
@@ -806,6 +866,7 @@ pub fn scan_custom_games(
     for root in windows_drive_roots() {
         scan_custom_directory(
             &root.join("Games"),
+            true,
             existing_ids,
             existing_links,
             &mut found,
@@ -918,10 +979,34 @@ mod tests {
             fs::write(file, b"").unwrap();
         }
         let mut found = Vec::new();
-        scan_custom_directory(&root, &HashSet::new(), &HashSet::new(), &mut found);
+        scan_custom_directory(&root, true, &HashSet::new(), &HashSet::new(), &mut found);
         let _ = fs::remove_dir_all(&root);
         let titles: Vec<&str> = found.iter().map(|game| game.title.as_str()).collect();
         assert_eq!(titles, vec!["Hades"]);
+    }
+
+    #[test]
+    fn humanize_name_splits_and_capitalizes() {
+        assert_eq!(humanize_name("awesomeGameFirstVol"), "Awesome Game First Vol");
+        assert_eq!(humanize_name("awesome_game-first.vol"), "Awesome Game First Vol");
+        assert_eq!(humanize_name("XCOM2"), "XCOM 2");
+        assert_eq!(humanize_name("Half-Life 2"), "Half-Life 2");
+        assert_eq!(humanize_name("Orbit"), "Orbit");
+    }
+
+    #[test]
+    fn single_program_is_titled_after_its_game_folder() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("scan-folder-title-{}", std::process::id()));
+        let bin = root.join("awesomeGameFirstVol").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("run.exe"), b"").unwrap();
+        let mut found = Vec::new();
+        scan_custom_directory(&root, true, &HashSet::new(), &HashSet::new(), &mut found);
+        let _ = fs::remove_dir_all(&root);
+        let titles: Vec<&str> = found.iter().map(|game| game.title.as_str()).collect();
+        assert_eq!(titles, vec!["Awesome Game First Vol"]);
     }
 
     #[test]
