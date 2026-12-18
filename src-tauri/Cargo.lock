@@ -1064,6 +1064,7 @@ dependencies = [
  "base64 0.22.1",
  "gspot-browse",
  "gspot-discovery",
+ "gspot-downloads",
  "gspot-padmouse",
  "gspot-savesync",
  "image",
@@ -1335,6 +1336,14 @@ dependencies = [
  "serde_json",
  "windows 0.61.3",
  "winreg",
+]
+
+[[package]]
+name = "gspot-downloads"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
