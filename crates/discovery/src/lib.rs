@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 pub use classify::{Confidence, MAX_TIER, MIN_TIER, Tiered, classify_cpu, classify_gpu};
 pub use probe::{GpuInfo, Hardware, detect, detect_cached};
 
-/// Newest catalog schema this build understands.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Newest catalog schema this build understands. Schema 2 adds `fitgirlMagnet`.
+pub const SCHEMA_VERSION: u32 = 2;
 /// Largest catalog accepted, in bytes. Applies to bundled and downloaded files.
 pub const MAX_CATALOG_BYTES: usize = 1024 * 1024;
 const MAX_GAMES: usize = 2000;
@@ -59,6 +59,10 @@ pub struct CatalogGame {
     /// GOG store page slug (lowercase letters, digits, `_`, `-`), or empty.
     #[serde(default)]
     pub store_slug: String,
+    /// FitGirl repack magnet link, or empty. The download flow is the only
+    /// consumer; see `download_magnet`.
+    #[serde(default)]
+    pub fitgirl_magnet: String,
     /// Store genres, used by the setup screen's filter.
     #[serde(default)]
     pub genres: Vec<String>,
@@ -107,6 +111,30 @@ pub fn valid_store_slug(slug: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
+/// A FitGirl magnet link: `magnet:?xt=urn:btih:` followed by a 40-character
+/// hex or 32-character base32 info-hash, then any `&` parameters. Only the
+/// shape is checked; names and trackers pass through untouched.
+pub fn valid_magnet(magnet: &str) -> bool {
+    const PREFIX: &str = "magnet:?xt=urn:btih:";
+    if magnet.is_empty() || magnet.len() > 500 || !magnet.starts_with(PREFIX) {
+        return false;
+    }
+    let rest = &magnet[PREFIX.len()..];
+    let (hash, params) = match rest.find('&') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, ""),
+    };
+    let hash_ok = (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        || {
+            let lower = hash.to_ascii_lowercase();
+            lower.len() == 32
+                && lower
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
+        };
+    hash_ok && params.bytes().all(|b| (0x20..0x7f).contains(&b))
+}
+
 /// The game's GOG store page, built only from the validated slug. `None` when
 /// the catalog has no usable slug, so nothing unchecked ever reaches a browser.
 pub fn store_url(game: &CatalogGame) -> Option<String> {
@@ -121,6 +149,17 @@ pub fn store_url_for(catalog: &Catalog, id: &str) -> Option<String> {
         .iter()
         .find(|g| g.id == id)
         .and_then(store_url)
+}
+
+/// The catalog game's FitGirl magnet, when it carries a valid one. The
+/// download flow hands this to aria2; nothing else consumes it.
+pub fn download_magnet<'a>(catalog: &'a Catalog, id: &str) -> Option<&'a str> {
+    catalog
+        .games
+        .iter()
+        .find(|g| g.id == id)
+        .map(|g| g.fitgirl_magnet.as_str())
+        .filter(|magnet| valid_magnet(magnet))
 }
 
 /// The browser targets a Discovery game can be opened in.
@@ -235,6 +274,9 @@ impl Catalog {
             }
             if !game.store_slug.is_empty() && !valid_store_slug(&game.store_slug) {
                 return Err(format!("{} has an invalid store slug", game.id));
+            }
+            if !game.fitgirl_magnet.is_empty() && !valid_magnet(&game.fitgirl_magnet) {
+                return Err(format!("{label}: the magnet link is invalid."));
             }
             if !game.cover_url.is_empty() && !valid_cover_url(&game.cover_url) {
                 return Err(format!(
@@ -368,6 +410,8 @@ pub struct MatchedGame {
     pub cover_url: String,
     /// Whether the game has a store page to open.
     pub has_store_page: bool,
+    /// Whether the catalog carries a FitGirl magnet to download.
+    pub has_magnet: bool,
     pub genres: Vec<String>,
     pub controller: bool,
     pub level: MatchLevel,
@@ -608,6 +652,7 @@ pub fn evaluate_excluding(catalog: &Catalog, hardware: &Hardware, owned: &Owned)
             gog_id: game.gog_id.clone(),
             cover_url: game.cover_url.clone(),
             has_store_page: store_url(game).is_some(),
+            has_magnet: valid_magnet(&game.fitgirl_magnet),
             genres: game.genres.clone(),
             controller: game.controller,
             level,
@@ -784,6 +829,7 @@ mod tests {
             gog_id: String::new(),
             cover_url: String::new(),
             store_slug: String::new(),
+            fitgirl_magnet: String::new(),
             genres: Vec::new(),
             controller: false,
             minimum: min,
@@ -1108,7 +1154,7 @@ mod tests {
         for bad in ["", "A", "a/b", "a b", "a?x=1", "a.b", "../x", "é"] {
             assert!(!valid_store_slug(bad), "{bad:?}");
         }
-        let mut g = game("s", requirements(1, 1, 4), None);
+        let g = game("s", requirements(1, 1, 4), None);
         assert_eq!(store_url(&g), None);
         assert_eq!(search_term("Stardew Valley"), "stardew+valley");
         assert_eq!(
@@ -1148,6 +1194,41 @@ mod tests {
             "https://images.gog-statics.com/{}",
             "a".repeat(300)
         )));
+    }
+
+    #[test]
+    fn magnets_are_validated_and_reachable() {
+        let hex = "abcdef01".repeat(5);
+        assert_eq!(hex.len(), 40);
+        let good = format!("magnet:?xt=urn:btih:{hex}&dn=Game&tr=https%3A%2F%2Ftracker.example");
+        assert!(valid_magnet(&good));
+        // Base32 hashes are case-insensitive and use a-z and 2-7 only.
+        assert!(valid_magnet(&format!("magnet:?xt=urn:btih:{}", "z".repeat(32))));
+        assert!(valid_magnet(&format!("magnet:?xt=urn:btih:{}", "2".repeat(32))));
+        assert!(!valid_magnet(""));
+        assert!(!valid_magnet("magnet:?xt=ip4:1.2.3.4"));
+        assert!(!valid_magnet("magnet:?xt=urn:btih:short"));
+        assert!(!valid_magnet(&format!("magnet:?xt=urn:btih:{}", "g".repeat(40))));
+        // A newline in the parameters is not a printable magnet.
+        assert!(!valid_magnet(&format!("magnet:?xt=urn:btih:{hex}&dn=a\nb")));
+        assert!(!valid_magnet(&format!(
+            "magnet:?xt=urn:btih:{hex}&dn={}",
+            "x".repeat(500)
+        )));
+
+        let with = game("m", requirements(1, 1, 4), None);
+        let mut catalog = catalog(vec![with]);
+        assert!(catalog.validate().is_ok());
+        assert_eq!(download_magnet(&catalog, "m"), None);
+        catalog.games[0].fitgirl_magnet = good.clone();
+        assert!(catalog.validate().is_ok());
+        assert_eq!(
+            download_magnet(&catalog, "m").as_deref(),
+            Some(good.as_str())
+        );
+        assert_eq!(download_magnet(&catalog, "missing"), None);
+        catalog.games[0].fitgirl_magnet = "broken".into();
+        assert!(catalog.validate().is_err());
     }
 
     #[test]

@@ -617,6 +617,7 @@ mod tests {
             gog_id: String::new(),
             cover_url: String::new(),
             store_slug: String::new(),
+            fitgirl_magnet: String::new(),
             genres: Vec::new(),
             controller: false,
             minimum: gspot_discovery::Requirements {
@@ -783,6 +784,7 @@ mod tests {
             level: gspot_discovery::MatchLevel::Minimum,
             checks: Vec::new(),
             has_store_page: false,
+            has_magnet: false,
         }
     }
 
