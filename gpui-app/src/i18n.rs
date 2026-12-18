@@ -737,18 +737,12 @@ static EN: &[(&str, &str)] = &[
     ("discoveryRow", "Needs {need} · you have {have}"),
     ("discoveryRowRecommended", "Recommended {rec}"),
     ("discoveryRowEstimated", "estimated"),
-    (
-        "discoveryHardwareLine",
-        "{cpu} · {gpu} · {ram} GB memory",
-    ),
+    ("discoveryHardwareLine", "{cpu} · {gpu} · {ram} GB memory"),
     ("discoveryCount", "{count} games should run on this PC"),
     ("discoveryCountOne", "1 game should run on this PC"),
     ("discoveryPosition", "{position} of {count}"),
     ("discoveryLoading", "Reading this PC's hardware…"),
-    (
-        "discoveryLoadFailed",
-        "Couldn't read this PC's hardware.",
-    ),
+    ("discoveryLoadFailed", "Couldn't read this PC's hardware."),
     (
         "discoveryUnclassifiedTitle",
         "This PC's hardware isn't classified yet",
@@ -781,10 +775,7 @@ static EN: &[(&str, &str)] = &[
     ("discoverySetupSpec", "{name} · Tier {tier}"),
     ("discoverySetupSpecUnknown", "{name} · not classified"),
     ("discoverySetupGenres", "Which genres do you like?"),
-    (
-        "discoverySetupGenresHint",
-        "Pick none to see every genre.",
-    ),
+    ("discoverySetupGenresHint", "Pick none to see every genre."),
     ("discoverySetupNoGenres", "The catalog has no genres yet."),
     ("discoverySetupMatch", "{count} games match"),
     ("discoverySetupMatchOne", "1 game matches"),
@@ -803,6 +794,18 @@ static EN: &[(&str, &str)] = &[
         "From the store's controller-support tag. GOG doesn't say whether support is full or partial.",
     ),
     ("discoveryGenresButton", "Genres & help"),
+    ("discoveryOpenStore", "Open store page"),
+    ("discoverySearchAppnetica", "Search on Appnetica"),
+    ("discoverySearchFitgirl", "Search on FitGirl Repack"),
+    ("discoveryOpenLinks", "Open links"),
+    (
+        "discoveryOpenMenuKeyboard",
+        "↑ / ↓: choose · Enter: open · Esc: back",
+    ),
+    (
+        "discoveryOpenMenuGamepad",
+        "D-pad: choose · {confirm}: open · {cancel}: back",
+    ),
     ("discoveryHelpTitle", "How matching works"),
     (
         "discoveryHelpBody",
@@ -1493,18 +1496,15 @@ static VI: &[(&str, &str)] = &[
     ("discoveryRow", "Cần {need} · bạn có {have}"),
     ("discoveryRowRecommended", "Đề nghị {rec}"),
     ("discoveryRowEstimated", "ước tính"),
+    ("discoveryHardwareLine", "{cpu} · {gpu} · bộ nhớ {ram} GB"),
     (
-        "discoveryHardwareLine",
-        "{cpu} · {gpu} · bộ nhớ {ram} GB",
+        "discoveryCount",
+        "{count} trò chơi có thể chạy trên máy này",
     ),
-    ("discoveryCount", "{count} trò chơi có thể chạy trên máy này"),
     ("discoveryCountOne", "1 trò chơi có thể chạy trên máy này"),
     ("discoveryPosition", "{position} trên {count}"),
     ("discoveryLoading", "Đang đọc phần cứng của máy…"),
-    (
-        "discoveryLoadFailed",
-        "Không thể đọc phần cứng của máy.",
-    ),
+    ("discoveryLoadFailed", "Không thể đọc phần cứng của máy."),
     (
         "discoveryUnclassifiedTitle",
         "Phần cứng của máy chưa được phân loại",
@@ -1541,10 +1541,7 @@ static VI: &[(&str, &str)] = &[
         "discoverySetupGenresHint",
         "Không chọn thể loại nào để xem tất cả.",
     ),
-    (
-        "discoverySetupNoGenres",
-        "Danh mục chưa có thể loại nào.",
-    ),
+    ("discoverySetupNoGenres", "Danh mục chưa có thể loại nào."),
     ("discoverySetupMatch", "{count} trò chơi phù hợp"),
     ("discoverySetupMatchOne", "1 trò chơi phù hợp"),
     ("discoverySetupConfirm", "Xem trò chơi của tôi"),
@@ -1565,6 +1562,18 @@ static VI: &[(&str, &str)] = &[
         "Theo thẻ hỗ trợ tay cầm của cửa hàng. GOG không nói rõ hỗ trợ đầy đủ hay một phần.",
     ),
     ("discoveryGenresButton", "Thể loại & trợ giúp"),
+    ("discoveryOpenStore", "Mở trang cửa hàng"),
+    ("discoverySearchAppnetica", "Tìm trên Appnetica"),
+    ("discoverySearchFitgirl", "Tìm trên FitGirl Repack"),
+    ("discoveryOpenLinks", "Mở liên kết"),
+    (
+        "discoveryOpenMenuKeyboard",
+        "↑ / ↓: chọn · Enter: mở · Esc: quay lại",
+    ),
+    (
+        "discoveryOpenMenuGamepad",
+        "D-pad: chọn · {confirm}: mở · {cancel}: quay lại",
+    ),
     ("discoveryHelpTitle", "Cách so khớp hoạt động"),
     (
         "discoveryHelpBody",
@@ -1773,7 +1782,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 347 + 31 + 15 + 10 + 2);
+        assert_eq!(en.len(), 348 + 31 + 15 + 10 + 2 + 2 + 3);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

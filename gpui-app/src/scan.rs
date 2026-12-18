@@ -987,8 +987,14 @@ mod tests {
 
     #[test]
     fn humanize_name_splits_and_capitalizes() {
-        assert_eq!(humanize_name("awesomeGameFirstVol"), "Awesome Game First Vol");
-        assert_eq!(humanize_name("awesome_game-first.vol"), "Awesome Game First Vol");
+        assert_eq!(
+            humanize_name("awesomeGameFirstVol"),
+            "Awesome Game First Vol"
+        );
+        assert_eq!(
+            humanize_name("awesome_game-first.vol"),
+            "Awesome Game First Vol"
+        );
         assert_eq!(humanize_name("XCOM2"), "XCOM 2");
         assert_eq!(humanize_name("Half-Life 2"), "Half-Life 2");
         assert_eq!(humanize_name("Orbit"), "Orbit");

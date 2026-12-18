@@ -724,7 +724,11 @@ impl Shelf {
             .map(|g| scan::normalized(&g.exe))
             .collect();
         let mut removed = uninstall::manually_removed_game_ids(&self.state.extra);
-        removed.extend(ignored_programs(&self.state.extra).into_iter().map(|p| p.id));
+        removed.extend(
+            ignored_programs(&self.state.extra)
+                .into_iter()
+                .map(|p| p.id),
+        );
         let task = cx
             .background_executor()
             .spawn(async move { scan::scan_custom_games(&ids, &links, &removed) });
@@ -828,7 +832,10 @@ impl Shelf {
 
     pub fn open_ignored(&mut self, cx: &mut Context<Self>) {
         let items = ignored_programs(&self.state.extra);
-        self.set_screen(Screen::Ignored(Box::new(IgnoredList { items, focus: 0 })), cx);
+        self.set_screen(
+            Screen::Ignored(Box::new(IgnoredList { items, focus: 0 })),
+            cx,
+        );
     }
 
     pub fn ignored_cmd(&mut self, cmd: Cmd, cx: &mut Context<Self>) {

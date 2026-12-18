@@ -183,6 +183,69 @@ pub fn discovery_complete_setup(
 }
 
 /// A catalog game's portrait cover as a data URL, or `None` when it is not
+/// Which browser target a Discovery game opens in. The frontend names them;
+/// the address is always built from the bundled catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenTarget {
+    /// The GOG store page.
+    Store,
+    /// appnetica.com search.
+    Appnetica,
+    /// fitgirl-repacks.site search.
+    FitGirl,
+}
+
+impl OpenTarget {
+    fn shared(&self) -> gspot_discovery::OpenTarget {
+        match self {
+            OpenTarget::Store => gspot_discovery::OpenTarget::Store,
+            OpenTarget::Appnetica => gspot_discovery::OpenTarget::Appnetica,
+            OpenTarget::FitGirl => gspot_discovery::OpenTarget::FitGirl,
+        }
+    }
+
+    fn absent(self) -> &'static str {
+        match self {
+            OpenTarget::Store => "This game has no store page.",
+            OpenTarget::Appnetica | OpenTarget::FitGirl => "This game has no name to search for.",
+        }
+    }
+}
+
+/// Opens a Discovery game in the default browser: its GOG store page, or a
+/// search for its name on appnetica.com or fitgirl-repacks.site. Only the game
+/// id and the target are used; the address comes from the bundled catalog.
+#[tauri::command]
+pub fn discovery_open_link(id: String, target: OpenTarget) -> Result<(), String> {
+    let url = gspot_discovery::open_url_for(bundled_catalog(), &id, target.shared())
+        .ok_or_else(|| target.absent().to_string())?;
+    open_in_browser(&url)
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &str) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    if !url.starts_with("https://www.gog.com/") {
+        return Err("That address isn't allowed.".into());
+    }
+    let target = HSTRING::from(url);
+    // SAFETY: all pointers are valid for the call; ShellExecuteW returns a value above 32 on success.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
+    if result.0 as usize > 32 {
+        Ok(())
+    } else {
+        Err("Couldn't open the store page.".into())
+    }
+}
+
+#[cfg(not(windows))]
+fn open_in_browser(_url: &str) -> Result<(), String> {
+    Err("Opening browser links isn't supported on this system yet.".into())
+}
+
 /// available. Failures are quiet: the card falls back to its monogram.
 #[tauri::command]
 pub async fn discovery_artwork(app: AppHandle, id: String) -> Result<Option<String>, String> {

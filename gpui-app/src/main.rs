@@ -193,6 +193,9 @@ pub enum Screen {
     Ignored(Box<IgnoredList>),
     Sync(Box<savesync::SyncDialog>),
     Browse(Box<browse::Browse>),
+    /// Discovery: the browser-links menu for the focused game. The payload
+    /// picks the target; the shelf stays visible behind the overlay.
+    DiscoveryOpen(usize),
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
@@ -757,6 +760,7 @@ impl Shelf {
             Screen::Ignored(_) => self.ignored_cmd(cmd, cx),
             Screen::Sync(_) => self.sync_cmd(cmd, cx),
             Screen::Browse(_) => self.browse_cmd(cmd, cx),
+            Screen::DiscoveryOpen(choice) => self.discovery_open_cmd(cmd, choice, cx),
         }
     }
 
@@ -790,8 +794,14 @@ impl Shelf {
                 return;
             }
             // Browse-only: no launch, link, cover, rearrange, uninstall or save sync.
+            // Confirm opens the browser-links menu for the focused game.
             match cmd {
                 Cmd::Genres => self.open_genres(cx),
+                Cmd::Confirm => {
+                    if self.discovery.selected().is_some() {
+                        self.set_screen(Screen::DiscoveryOpen(0), cx);
+                    }
+                }
                 Cmd::Left => self.discovery_step(-1, cx),
                 Cmd::Right => self.discovery_step(1, cx),
                 Cmd::Settings => self.open_settings(cx),
@@ -812,6 +822,39 @@ impl Shelf {
             Cmd::Remove => self.open_manage(cx),
             Cmd::Info if self.pad.connected => self.open_controller(cx),
             Cmd::Back => self.set_screen(Screen::Exit(ExitChoice::Cancel), cx),
+            _ => {}
+        }
+    }
+
+    /// The Discovery open menu (A / Enter on the shelf): choose where the
+    /// focused game opens in the browser. Up/Down move the choice (wrapping),
+    /// Confirm opens it, and Back dismisses the menu without opening anything.
+    fn discovery_open_cmd(&mut self, cmd: Cmd, choice: usize, cx: &mut Context<Self>) {
+        let Some(targets) = self.discovery.selected().map(discovery::open_targets) else {
+            self.set_screen(Screen::Shelf, cx);
+            return;
+        };
+        if targets.is_empty() {
+            self.set_screen(Screen::Shelf, cx);
+            return;
+        }
+        let choice = choice.min(targets.len() - 1);
+        match cmd {
+            Cmd::Up | Cmd::Down => {
+                let delta = if matches!(cmd, Cmd::Down) { 1 } else { -1 };
+                let next = (choice as isize + delta).rem_euclid(targets.len() as isize) as usize;
+                if next != choice {
+                    self.audio.play_switch(self.theme.key(), &self.audio_prefs);
+                }
+                self.set_screen(Screen::DiscoveryOpen(next), cx);
+            }
+            Cmd::Confirm | Cmd::Space => {
+                if let Some(target) = targets.get(choice).copied() {
+                    self.set_screen(Screen::Shelf, cx);
+                    self.open_link(target, cx);
+                }
+            }
+            Cmd::Back => self.set_screen(Screen::Shelf, cx),
             _ => {}
         }
     }

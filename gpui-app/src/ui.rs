@@ -947,6 +947,21 @@ impl Shelf {
         }
     }
 
+    /// The hint line under the Discovery open menu.
+    pub(crate) fn open_menu_hint(&self) -> String {
+        if self.pad.connected {
+            self.tf(
+                "discoveryOpenMenuGamepad",
+                &[
+                    ("confirm", controller::label(0, self.scheme).to_string()),
+                    ("cancel", controller::label(1, self.scheme).to_string()),
+                ],
+            )
+        } else {
+            self.t("discoveryOpenMenuKeyboard")
+        }
+    }
+
     pub(crate) fn hint_line(&self, pal: &Palette, text: String) -> AnyElement {
         div()
             .text_size(px(19.0))
@@ -1972,6 +1987,9 @@ impl Render for Shelf {
             Screen::Ignored(list) => dialog = Some(self.ignored_dialog(list, &pal, cx)),
             Screen::Sync(d) => dialog = Some(self.sync_dialog(d, &pal, cx)),
             Screen::Browse(b) => dialog = Some(self.browse_dialog(b, &pal, cx)),
+            Screen::DiscoveryOpen(choice) => {
+                dialog = Some(self.discovery_open_dialog(*choice, &pal, cx))
+            }
             _ => {}
         }
 

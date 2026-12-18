@@ -103,18 +103,38 @@ import {
   onUpdateState,
   saveUpdateCheckOnLaunch,
   startUpdateInstall,
+  openDiscoveryLink,
 } from "./shelf";
 import DiscoveryShelf from "./DiscoveryShelf";
 import DiscoverySetup from "./DiscoverySetup";
 import { useDiscovery } from "./useDiscovery";
 import { canSwitchMode, isModeShortcut, nextByRect, otherMode, type Direction } from "./discoveryLogic";
 import { inkFor, markFor } from "./cardStyle";
-import type { AppMode, ArtCandidate, ControllerScheme, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
+import type { AppMode, ArtCandidate, ControllerScheme, DiscoveryLink, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
 import "./App.css";
 
 // The three choices on the exit dialog, in left-to-right order.
 type ExitChoice = "cancel" | "tray" | "exit";
 const EXIT_CHOICES: readonly ExitChoice[] = ["cancel", "tray", "exit"];
+
+/// Labels and accessible names for the Discovery open-menu options.
+const OPEN_MENU_LABELS: Record<DiscoveryLink, TranslationKey> = {
+  store: "discoveryOpenStore",
+  appnetica: "discoverySearchAppnetica",
+  fitgirl: "discoverySearchFitgirl",
+};
+const OPEN_MENU_ARIA: Record<DiscoveryLink, TranslationKey> = {
+  store: "discoveryOpenStoreLabel",
+  appnetica: "discoverySearchAppneticaLabel",
+  fitgirl: "discoverySearchFitgirlLabel",
+};
+
+/// The browser targets the Discovery open menu offers for a game: its store
+/// page when it has one, then the two searches.
+function openMenuTargets(game: { hasStorePage: boolean } | undefined): DiscoveryLink[] {
+  if (!game) return [];
+  return game.hasStorePage ? ["store", "appnetica", "fitgirl"] : ["appnetica", "fitgirl"];
+}
 
 const ADD_ACCENT = "#F0B429";
 const SOURCE_ICONS: Record<GameSource, string> = {
@@ -307,6 +327,12 @@ export default function App() {
   const trayExitRef = useRef<HTMLButtonElement>(null);
   const confirmExitRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  /// The Discovery open menu: the chosen option's index, or null when closed.
+  const [openMenu, setOpenMenu] = useState<number | null>(null);
+  const openMenuRef = useRef<number | null>(null);
+  openMenuRef.current = openMenu;
+  const openMenuButtonsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const openMenuPreviousFocusRef = useRef<HTMLElement | null>(null);
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [uninstallPlan, setUninstallPlan] = useState<UninstallPlan | null>(null);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
@@ -511,6 +537,53 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
 
+  // Discovery: open the focused game in the default browser (store page or search).
+  const openLink = useCallback(
+    (game: { id: string; hasStorePage: boolean } | undefined, target: DiscoveryLink) => {
+      if (!game || (target === "store" && !game.hasStorePage)) return;
+      openDiscoveryLink(game.id, target).catch((error) =>
+        showToast(error instanceof Error ? error.message : String(error)),
+      );
+    },
+    [showToast],
+  );
+  const openLinkRef = useRef<(target: DiscoveryLink) => void>(() => {});
+  openLinkRef.current = (target) => openLink(discovery.games[discovery.index], target);
+
+  // Discovery: A (or Enter) opens a menu of browser targets for the game.
+  const openTargetsRef = useRef<DiscoveryLink[]>([]);
+  openTargetsRef.current = openMenuTargets(discovery.games[discovery.index]);
+  const openOpenMenu = useCallback(() => {
+    if (openMenuRef.current === null && openTargetsRef.current.length > 0) {
+      openMenuPreviousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      openMenuRef.current = 0;
+      setOpenMenu(0);
+    }
+  }, []);
+  const closeOpenMenu = useCallback(() => {
+    openMenuRef.current = null;
+    setOpenMenu(null);
+  }, []);
+  const stepOpenMenu = useCallback((delta: number) => {
+    const current = openMenuRef.current;
+    if (current === null) return;
+    const count = openTargetsRef.current.length;
+    if (count === 0) return;
+    const next = (((current + delta) % count) + count) % count;
+    openMenuRef.current = next;
+    setOpenMenu(next);
+  }, []);
+  const confirmOpenMenu = useCallback(
+    (index?: number) => {
+      const target = openTargetsRef.current[index ?? openMenuRef.current ?? 0];
+      openMenuRef.current = null;
+      setOpenMenu(null);
+      if (target) openLinkRef.current(target);
+    },
+    [],
+  );
+
   const t = useCallback(
     (key: TranslationKey, values?: Record<string, string | number>) =>
       translate(languageRef.current, key, values),
@@ -566,6 +639,18 @@ export default function App() {
       previousFocusRef.current = null;
     }
   }, [exitOpen]);
+
+  // Keep DOM focus on the open menu's chosen button, so arrows and A/Enter
+  // and the pointer all agree on the selection. Restore the shelf's focus
+  // when the menu closes, like the exit dialog does.
+  useEffect(() => {
+    if (openMenu !== null) {
+      openMenuButtonsRef.current[openMenu]?.focus();
+    } else if (openMenuPreviousFocusRef.current) {
+      openMenuPreviousFocusRef.current.focus({ preventScroll: true });
+      openMenuPreviousFocusRef.current = null;
+    }
+  }, [openMenu]);
 
   const applyShelf = useCallback((nextGames: Game[], preferId?: string | null) => {
     gamesRef.current = nextGames;
@@ -1257,6 +1342,7 @@ export default function App() {
           ignoredOpenRef.current ||
           fileBrowserOpenRef.current ||
           pickerRef.current !== null ||
+          openMenuRef.current !== null ||
           customGameCandidatesRef.current !== null,
         reordering: reorderRef.current !== null,
       }),
@@ -2014,6 +2100,22 @@ export default function App() {
       ) {
         return;
       }
+      if (openMenuRef.current !== null) {
+        if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          closeOpenMenu();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          stepOpenMenu(-1);
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          stepOpenMenu(1);
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          confirmOpenMenu();
+        }
+        return;
+      }
       if (modeRef.current === "discovery" && modeSwitchAllowed()) {
         if (setupActiveRef.current) {
           const arrows: Record<string, Direction> = {
@@ -2041,6 +2143,9 @@ export default function App() {
         } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           discoveryMoveRef.current(event.key === "ArrowLeft" ? -1 : 1);
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          openOpenMenu();
         } else if (event.key === ",") {
           event.preventDefault();
           openSettings();
@@ -2200,7 +2305,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -2447,7 +2552,15 @@ export default function App() {
           }
         } else if (modeRef.current === "discovery") {
           // Browse-only: no launch, link, cover, rearrange, uninstall or save sync.
-          if (buttonB && !previousB) {
+          if (openMenuRef.current !== null) {
+            held.clear();
+            if (buttonB && !previousB) closeOpenMenu();
+            else if (buttonA && !previousA) confirmOpenMenu();
+            else {
+              if (up && !previousUp) stepOpenMenu(-1);
+              if (down && !previousDown) stepOpenMenu(1);
+            }
+          } else if (buttonB && !previousB) {
             held.clear();
             openExit();
           } else {
@@ -2455,6 +2568,7 @@ export default function App() {
             press(left && !right, "left", now, () => discoveryMoveRef.current(-1));
             press(right && !left, "right", now, () => discoveryMoveRef.current(1));
             if (buttonSelect && !previousSelect) switchMode();
+            if (buttonA && !previousA) openOpenMenu();
             if (buttonX && !previousX) openControllerDetails();
             if (start && !previousStart) openSettings();
           }
@@ -2517,7 +2631,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu]);
 
   useEffect(() => {
     const onKeyDown = () => markHandsOff("keys");
@@ -2701,8 +2815,9 @@ export default function App() {
           index={discovery.index}
           art={discovery.art}
           hideCoverLabels={hideCoverLabels}
-          inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
+          inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null || openMenu !== null}
           onSelect={(next) => discovery.setIndex(next)}
+          onActivate={openOpenMenu}
         />
       ) : (
       <>
@@ -3001,12 +3116,16 @@ export default function App() {
         ) : discoveryActive ? (
           <>
             <p>
-              <kbd>{controllerConnected ? "Y" : "G"}</kbd>
-              <span>{t("discoveryGenresButton")}</span>
+              <kbd>{controllerConnected ? "A" : "Enter"}</kbd>
+              <span>{t("discoveryOpenLinks")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
               <span>{t("browse")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "Y" : "G"}</kbd>
+              <span>{t("discoveryGenresButton")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "Select" : "Ctrl+Shift+D"}</kbd>
@@ -3257,6 +3376,48 @@ export default function App() {
                     cancel: gamepadButtonLabel(1, controllerScheme),
                   })
                 : t("chooseConfirmCancelKeyboard")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {openMenu !== null && discoverySelected && (
+        <div className="art-picker exit-overlay">
+          <div
+            className="exit-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discovery-open-title"
+          >
+            <p className="eyebrow">{t("modeDiscovery")}</p>
+            <h2 id="discovery-open-title">{discoverySelected.title}</h2>
+            <div className="exit-actions">
+              {openMenuTargets(discoverySelected).map((target, optionIndex) => (
+                <button
+                  key={target}
+                  ref={(element) => {
+                    openMenuButtonsRef.current[optionIndex] = element;
+                  }}
+                  type="button"
+                  className={openMenu === optionIndex ? "art-button is-focused" : "art-button"}
+                  aria-label={t(OPEN_MENU_ARIA[target], { title: discoverySelected.title })}
+                  onFocus={() => {
+                    openMenuRef.current = optionIndex;
+                    setOpenMenu(optionIndex);
+                  }}
+                  onClick={() => confirmOpenMenu(optionIndex)}
+                >
+                  {t(OPEN_MENU_LABELS[target])}
+                </button>
+              ))}
+            </div>
+            <p className="exit-hint">
+              {controllerConnected
+                ? t("discoveryOpenMenuGamepad", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("discoveryOpenMenuKeyboard")}
             </p>
           </div>
         </div>

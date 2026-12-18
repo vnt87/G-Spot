@@ -19,6 +19,8 @@ type Props = {
   hideCoverLabels: boolean;
   inert: boolean;
   onSelect: (index: number) => void;
+  /// Clicking the focused card: opens the browser-links menu.
+  onActivate: () => void;
 };
 
 const CHECK_LABELS: Record<DiscoveryCheck["kind"], TranslationKey> = {
@@ -130,6 +132,7 @@ export default function DiscoveryShelf({
   hideCoverLabels,
   inert,
   onSelect,
+  onActivate,
 }: Props) {
   const t = (key: TranslationKey, values?: Record<string, string | number>) => translate(language, key, values);
   const selected = games[index];
@@ -242,6 +245,7 @@ export default function DiscoveryShelf({
               onClick={(event) => {
                 event.stopPropagation();
                 if (gameIndex !== index) onSelect(gameIndex);
+                else onActivate();
               }}
             >
               <span className="card-index">{String(gameIndex + 1).padStart(2, "0")}</span>

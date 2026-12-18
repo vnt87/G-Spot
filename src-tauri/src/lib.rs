@@ -3684,6 +3684,7 @@ pub fn run() {
             discovery::discovery_state,
             discovery::discovery_complete_setup,
             discovery::discovery_artwork,
+            discovery::discovery_open_link,
             savesync::savesync_status,
             savesync::savesync_configure,
             savesync::savesync_refresh_manifest,

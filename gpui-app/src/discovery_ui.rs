@@ -479,6 +479,10 @@ impl Shelf {
                     if let Some(target) = crate::pointer_selection(this.discovery.index, index) {
                         let dir = if target > this.discovery.index { 1 } else { -1 };
                         this.discovery_select(target, dir, cx);
+                    } else if this.discovery.selected().is_some() {
+                        // Clicking the focused card opens the browser-links
+                        // menu, like activating it in Local mode.
+                        this.set_screen(crate::Screen::DiscoveryOpen(0), cx);
                     }
                 }),
             )
@@ -946,6 +950,77 @@ impl Shelf {
             .into_any_element()
     }
 
+    /// The Discovery open menu (A / Enter on the shelf): where the focused
+    /// game opens in the browser. The shelf stays visible behind the overlay;
+    /// `choice` is the highlighted target.
+    pub(crate) fn discovery_open_dialog(
+        &self,
+        choice: usize,
+        pal: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(game) = self.discovery.selected() else {
+            return self.overlay(pal, div().into_any_element());
+        };
+        let targets = crate::discovery::open_targets(game);
+        let choice = choice.min(targets.len().saturating_sub(1));
+        let buttons: Vec<AnyElement> = targets
+            .iter()
+            .enumerate()
+            .map(|(index, target)| {
+                let target = *target;
+                let label = match target {
+                    gspot_discovery::OpenTarget::Store => self.t("discoveryOpenStore"),
+                    gspot_discovery::OpenTarget::Appnetica => self.t("discoverySearchAppnetica"),
+                    gspot_discovery::OpenTarget::FitGirl => self.t("discoverySearchFitgirl"),
+                };
+                self.dialog_button(
+                    pal,
+                    format!("discovery-open-{index}"),
+                    label,
+                    choice == index,
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_screen(crate::Screen::Shelf, cx);
+                    this.open_link(target, cx);
+                }))
+                .into_any_element()
+            })
+            .collect();
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(pal.signal))
+                            .child(self.t("modeDiscovery")),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(1000.0))
+                            .text_size(px(34.0))
+                            .line_height(px(42.0))
+                            .font_weight(FontWeight::BLACK)
+                            .line_clamp(2)
+                            .child(game.title.clone()),
+                    ),
+            )
+            .child(div().flex().gap(px(24.0)).children(buttons))
+            .child(self.hint_line(pal, self.open_menu_hint()))
+            .into_any_element();
+        self.overlay(pal, body)
+    }
+
     /// Footer hints while Discovery is showing.
     pub(crate) fn discovery_hints(&self, pal: &Palette) -> Vec<AnyElement> {
         let pad = self.pad.connected;
@@ -975,7 +1050,13 @@ impl Shelf {
         } else {
             self.kbd(pal, "G")
         };
+        let open = if pad {
+            self.pad_button(pal, 0)
+        } else {
+            self.kbd(pal, "Enter")
+        };
         vec![
+            self.hint(open, self.t("discoveryOpenLinks"), pal),
             self.hint(
                 self.kbd(pal, if pad { "D-pad ← →" } else { "← →" }),
                 self.t("browse"),

@@ -74,7 +74,10 @@ test("Discovery copy exists in English and Vietnamese and fills placeholders", (
     "modeLocal", "modeDiscovery", "modeSwitcher", "browse", "discoveryEyebrow",
     "discoveryMeetsRecommended", "discoveryMeetsMinimum", "discoveryEstimate",
     "discoveryLoading", "discoveryUnclassifiedTitle", "discoveryUnsupportedTitle",
-    "discoveryGenresButton", "discoveryHelpTitle", "discoveryHelpBody", "discoveryBarLegend",
+    "discoveryGenresButton", "discoveryOpenStore", "discoveryOpenLinks",
+    "discoverySearchAppnetica", "discoverySearchFitgirl",
+    "discoveryOpenMenuKeyboard", "discoveryOpenMenuGamepad",
+    "discoveryHelpTitle", "discoveryHelpBody", "discoveryBarLegend",
     "discoveryTierLegend1", "discoveryTierLegend2", "discoveryTierLegend3",
     "discoveryTierLegend4", "discoveryTierLegend5", "discoveryTierLegend6",
   ] as const;
@@ -85,6 +88,18 @@ test("Discovery copy exists in English and Vietnamese and fills placeholders", (
     assert.match(translate(language, "modeShowing", { mode: "X" }), /X/);
     assert.match(translate(language, "discoveryPosition", { position: 2, count: 9 }), /2.*9/);
     assert.match(translate(language, "discoveryBarLabel", { label: "L", have: "Tier 3", need: "Tier 2" }), /Tier 3.*Tier 2/);
+    assert.match(
+      translate(language, "discoveryOpenMenuGamepad", { confirm: "A", cancel: "B" }),
+      /A.*B/,
+    );
+    assert.match(
+      translate(language, "discoverySearchAppneticaLabel", { title: "X" }),
+      /X/,
+    );
+    assert.match(
+      translate(language, "discoverySearchFitgirlLabel", { title: "X" }),
+      /X/,
+    );
   }
   for (let tier = 1; tier <= 6; tier += 1) {
     assert.ok(translate("en", `discoveryTierLegend${tier}` as "discoveryTierLegend1").startsWith(`${tier} `));

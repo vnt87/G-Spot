@@ -8,7 +8,7 @@ const cssSource = readFileSync(new URL("../src/App.css", import.meta.url), "utf8
 test("carousel recenters when the insertion gap changes", () => {
   assert.match(
     appSource,
-    /const place = \(\) => \{[\s\S]*?\n  \}, \[index, games, loaded, screen, reorderState\]\);/,
+    /const place = \(\) => \{[\s\S]*?\n  \}, \[index, games, loaded, screen, reorderState, mode\]\);/,
   );
 });
 

@@ -26,6 +26,9 @@ export type PlatformInfo = {
 
 export type DiscoveryStatus = "ready" | "noMatches" | "unclassified" | "unsupported";
 export type DiscoveryLevel = "minimum" | "recommended";
+/// Where a Discovery game can be opened: its GOG store page, or a search for
+/// its name on appnetica.com or fitgirl-repacks.site.
+export type DiscoveryLink = "store" | "appnetica" | "fitgirl";
 export type DiscoveryCheckKind = "os" | "cpu" | "gpu" | "ram";
 
 /// One checklist row. Values are a tier, GB or a Windows version by `kind`.
@@ -49,6 +52,8 @@ export type DiscoveryGame = {
   steamAppId: string;
   gogId: string;
   coverUrl: string;
+  /// The game has a GOG store page to open.
+  hasStorePage: boolean;
   genres: string[];
   /// The store lists controller support (GOG has one tag; full or partial is not stated).
   controller: boolean;

@@ -8,6 +8,7 @@ import type {
   ArtSearch,
   DiscoveryCheck,
   DiscoveryGame,
+  DiscoveryLink,
   DiscoverySnapshot,
   DiscoveryState,
   Game,
@@ -383,6 +384,7 @@ const previewDiscovery: DiscoverySnapshot = {
     steamAppId: "0",
     gogId: "",
     coverUrl: "",
+    hasStorePage: true,
     genres: [genre],
     controller: genre !== "Puzzle",
     level: level as DiscoveryGame["level"],
@@ -424,6 +426,16 @@ export async function completeDiscoverySetup(genres: string[], controllerOnly: b
 export async function discoveryArtwork(id: string): Promise<string | null> {
   if (!isDesktop()) return null;
   return invoke<string | null>("discovery_artwork", { id });
+}
+
+/// Opens a Discovery game in the default browser: its GOG store page or a
+/// search for its name. Only the catalog id and the target are sent; the
+/// address comes from the bundled catalog.
+export async function openDiscoveryLink(id: string, target: DiscoveryLink): Promise<void> {
+  if (!isDesktop()) {
+    throw new Error("Opening browser links needs the desktop app.");
+  }
+  await invoke<void>("discovery_open_link", { id, target });
 }
 
 export async function artworkImage(id: string): Promise<string | null> {

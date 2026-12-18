@@ -262,6 +262,74 @@ impl Discovery {
     }
 }
 
+const HTTPS_PREFIX: &str = "https://";
+
+/// The browser targets the open menu offers for `game`: its store page when
+/// the catalog has one, then the two name searches. Never empty.
+pub fn open_targets(game: &gspot_discovery::MatchedGame) -> Vec<gspot_discovery::OpenTarget> {
+    let mut targets = Vec::with_capacity(3);
+    if game.has_store_page {
+        targets.push(gspot_discovery::OpenTarget::Store);
+    }
+    targets.push(gspot_discovery::OpenTarget::Appnetica);
+    targets.push(gspot_discovery::OpenTarget::FitGirl);
+    targets
+}
+
+/// The URL to open a catalog game in `target`: looked up only in the bundled
+/// catalog and accepted only over https.
+pub fn open_target_url(id: &str, target: gspot_discovery::OpenTarget) -> Result<String, String> {
+    checked_open_url(
+        gspot_discovery::open_url_for(bundled_catalog(), id, target),
+        target,
+    )
+}
+
+fn checked_open_url(
+    url: Option<String>,
+    target: gspot_discovery::OpenTarget,
+) -> Result<String, String> {
+    match url {
+        Some(url) if url.starts_with(HTTPS_PREFIX) => Ok(url),
+        Some(_) => Err(match target {
+            gspot_discovery::OpenTarget::Store => "That store page is not on GOG.".to_string(),
+            _ => "That link is not an allowed address.".to_string(),
+        }),
+        None => Err(match target {
+            gspot_discovery::OpenTarget::Store => "This game has no store page.".to_string(),
+            _ => "This game has no name to search for.".to_string(),
+        }),
+    }
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &str) -> Result<(), String> {
+    use windows::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        core::{HSTRING, w},
+    };
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as usize > 32 {
+        Ok(())
+    } else {
+        Err("Could not open the browser.".to_string())
+    }
+}
+
+#[cfg(not(windows))]
+fn open_in_browser(_url: &str) -> Result<(), String> {
+    Err("Opening browser links is only supported on Windows.".to_string())
+}
+
 impl Shelf {
     pub fn discovery_cover_dir(&self) -> PathBuf {
         self.path.with_file_name("discovery").join("artwork")
@@ -308,6 +376,26 @@ impl Shelf {
             self.discovery.genres.clone(),
             self.discovery.controller_only,
         );
+        cx.notify();
+    }
+
+    /// Opens the focused game in `target` in the default browser: its GOG
+    /// store page, or a search for its name on appnetica.com or
+    /// fitgirl-repacks.site.
+    pub fn open_link(&mut self, target: gspot_discovery::OpenTarget, cx: &mut Context<Self>) {
+        if self.mode != Mode::Discovery
+            || !matches!(self.screen, crate::Screen::Shelf)
+            || self.discovery.setup
+        {
+            return;
+        }
+        let Some(game) = self.discovery.selected() else {
+            return;
+        };
+        let result = open_target_url(&game.id, target).and_then(|url| open_in_browser(&url));
+        if let Err(message) = result {
+            self.say(message);
+        }
         cx.notify();
     }
 
@@ -518,6 +606,113 @@ impl Shelf {
 mod tests {
     use super::*;
 
+    fn catalog_game(title: &str) -> gspot_discovery::CatalogGame {
+        gspot_discovery::CatalogGame {
+            id: "x".into(),
+            title: title.into(),
+            developer: String::new(),
+            blurb: String::new(),
+            accent: "#112233".into(),
+            steam_app_id: "10".into(),
+            gog_id: String::new(),
+            cover_url: String::new(),
+            store_slug: String::new(),
+            genres: Vec::new(),
+            controller: false,
+            minimum: gspot_discovery::Requirements {
+                cpu_tier: 1,
+                gpu_tier: 1,
+                ram_gb: 4,
+                windows: 10,
+            },
+            recommended: None,
+            source: String::new(),
+        }
+    }
+
+    #[test]
+    fn open_target_urls_come_from_the_catalog_and_stay_on_https() {
+        use gspot_discovery::OpenTarget;
+        let catalog = bundled_catalog();
+        let with_page = catalog
+            .games
+            .iter()
+            .find(|g| gspot_discovery::store_url(g).is_some())
+            .expect("a game with a store page");
+        assert!(
+            open_target_url(&with_page.id, OpenTarget::Store)
+                .unwrap()
+                .starts_with("https://www.gog.com/")
+        );
+        assert!(
+            open_target_url(&with_page.id, OpenTarget::Appnetica)
+                .unwrap()
+                .starts_with("https://appnetica.com/search?term=")
+        );
+        assert!(
+            open_target_url(&with_page.id, OpenTarget::FitGirl)
+                .unwrap()
+                .starts_with("https://fitgirl-repacks.site/?s=")
+        );
+        // An id outside the catalog fails for every target.
+        for target in [
+            OpenTarget::Store,
+            OpenTarget::Appnetica,
+            OpenTarget::FitGirl,
+        ] {
+            assert!(open_target_url("no-such-game-id", target).is_err());
+        }
+        // Only https addresses reach the browser.
+        assert!(
+            checked_open_url(Some("http://appnetica.com/x".into()), OpenTarget::Appnetica).is_err()
+        );
+        assert_eq!(
+            checked_open_url(
+                Some("https://www.gog.com/en/game/a".into()),
+                OpenTarget::Store
+            )
+            .unwrap(),
+            "https://www.gog.com/en/game/a"
+        );
+        assert_eq!(
+            checked_open_url(Some("http://www.gog.com/x".into()), OpenTarget::Store).unwrap_err(),
+            "That store page is not on GOG."
+        );
+        // The None cases: a missing store page and an empty search term.
+        assert_eq!(
+            checked_open_url(None, OpenTarget::Store).unwrap_err(),
+            "This game has no store page."
+        );
+        let termless = catalog_game("!!!");
+        for target in [OpenTarget::Appnetica, OpenTarget::FitGirl] {
+            let url = gspot_discovery::open_url(&termless, target);
+            assert_eq!(
+                checked_open_url(url, target).unwrap_err(),
+                "This game has no name to search for."
+            );
+        }
+    }
+
+    #[test]
+    fn the_open_menu_offers_the_store_page_only_when_there_is_one() {
+        use gspot_discovery::OpenTarget;
+        let mut with_page = matched("a", &["Action"]);
+        with_page.has_store_page = true;
+        let without = matched("b", &["Action"]);
+        assert_eq!(
+            open_targets(&with_page),
+            vec![
+                OpenTarget::Store,
+                OpenTarget::Appnetica,
+                OpenTarget::FitGirl
+            ]
+        );
+        assert_eq!(
+            open_targets(&without),
+            vec![OpenTarget::Appnetica, OpenTarget::FitGirl]
+        );
+    }
+
     #[test]
     fn mode_toggles_and_defaults_to_local() {
         assert_eq!(Mode::default(), Mode::Local);
@@ -587,6 +782,7 @@ mod tests {
             genres: genres.iter().map(|g| g.to_string()).collect(),
             level: gspot_discovery::MatchLevel::Minimum,
             checks: Vec::new(),
+            has_store_page: false,
         }
     }
 

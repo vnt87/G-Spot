@@ -9,7 +9,7 @@
 //! same code the app uses before it is written.
 
 use gspot_discovery::requirements_text::{ParsedRequirements, parse_requirements};
-use gspot_discovery::{Catalog, CatalogGame, Requirements, valid_cover_url};
+use gspot_discovery::{Catalog, CatalogGame, Requirements, valid_cover_url, valid_store_slug};
 use serde_json::Value;
 
 fn text<'a>(game: &'a Value, level: &str, key: &str) -> &'a str {
@@ -137,6 +137,11 @@ fn main() {
             } else {
                 String::new()
             },
+            store_slug: game["slug"]
+                .as_str()
+                .filter(|s| valid_store_slug(s))
+                .unwrap_or("")
+                .to_string(),
             genres,
             controller: game["features"]
                 .as_array()

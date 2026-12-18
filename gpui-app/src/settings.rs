@@ -27,7 +27,11 @@ pub const ROW_PAD_MOUSE: usize = 22;
 
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
 pub const TABS: [(Tab, &str, &[usize]); 5] = [
-    (Tab::General, "settingsGeneral", &[0, 1, 4, 9, 10, ROW_HOME, ROW_PAD_MOUSE]),
+    (
+        Tab::General,
+        "settingsGeneral",
+        &[0, 1, 4, 9, 10, ROW_HOME, ROW_PAD_MOUSE],
+    ),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
     (Tab::Library, "settingsLibrary", &[3, 8, 11]),
@@ -1413,7 +1417,10 @@ mod tests {
         assert_eq!(move_row(Tab::General, 0, 1, false), 1);
         assert_eq!(move_row(Tab::General, 1, 1, false), 4);
         assert_eq!(move_row(Tab::General, 10, 1, false), ROW_PAD_MOUSE);
-        assert_eq!(move_row(Tab::General, ROW_PAD_MOUSE, 1, false), ROW_PAD_MOUSE);
+        assert_eq!(
+            move_row(Tab::General, ROW_PAD_MOUSE, 1, false),
+            ROW_PAD_MOUSE
+        );
         assert_eq!(move_row(Tab::General, 0, -1, false), 0);
         assert_eq!(move_row(Tab::Controls, 2, 1, false), 2);
     }

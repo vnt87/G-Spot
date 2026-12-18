@@ -56,6 +56,9 @@ pub struct CatalogGame {
     /// Portrait cover on GOG's image host, or empty (then the Steam cover is used).
     #[serde(default)]
     pub cover_url: String,
+    /// GOG store page slug (lowercase letters, digits, `_`, `-`), or empty.
+    #[serde(default)]
+    pub store_slug: String,
     /// Store genres, used by the setup screen's filter.
     #[serde(default)]
     pub genres: Vec<String>,
@@ -93,6 +96,88 @@ pub fn valid_cover_url(url: &str) -> bool {
         && rest
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/._-{}".contains(&b))
+}
+
+/// A GOG store slug: short, lowercase ASCII letters, digits, `_` and `-` only.
+pub fn valid_store_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 120
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// The game's GOG store page, built only from the validated slug. `None` when
+/// the catalog has no usable slug, so nothing unchecked ever reaches a browser.
+pub fn store_url(game: &CatalogGame) -> Option<String> {
+    valid_store_slug(&game.store_slug)
+        .then(|| format!("https://www.gog.com/en/game/{}", game.store_slug))
+}
+
+/// Finds a catalog game by id and returns its store page.
+pub fn store_url_for(catalog: &Catalog, id: &str) -> Option<String> {
+    catalog
+        .games
+        .iter()
+        .find(|g| g.id == id)
+        .and_then(store_url)
+}
+
+/// The browser targets a Discovery game can be opened in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenTarget {
+    /// The GOG store page, or `None` when the catalog has no usable slug.
+    Store,
+    /// appnetica.com search.
+    Appnetica,
+    /// fitgirl-repacks.site search.
+    FitGirl,
+}
+
+/// The search term for a title: lowercase letters and digits, with every other
+/// character turned into a space and runs of spaces joined with ``+``.
+/// "Stardew Valley" becomes "stardew+valley".
+pub fn search_term(title: &str) -> String {
+    let mut term = String::with_capacity(title.len());
+    let mut pending_space = false;
+    for c in title.chars() {
+        if c.is_alphanumeric() {
+            if pending_space && !term.is_empty() {
+                term.push('+');
+            }
+            pending_space = false;
+            term.extend(c.to_lowercase());
+        } else {
+            pending_space = true;
+        }
+    }
+    term
+}
+
+/// The URL to open a catalog game in `target`. `None` for a store page the
+/// catalog cannot build. Titles are truncated to 120 characters, which keeps
+/// the search URLs short enough for every browser.
+pub fn open_url(game: &CatalogGame, target: OpenTarget) -> Option<String> {
+    match target {
+        OpenTarget::Store => store_url(game),
+        OpenTarget::Appnetica => {
+            let term = search_term(&game.title);
+            (!term.is_empty()).then(|| format!("https://appnetica.com/search?term={term}"))
+        }
+        OpenTarget::FitGirl => {
+            let term = search_term(&game.title);
+            (!term.is_empty()).then(|| format!("https://fitgirl-repacks.site/?s={term}"))
+        }
+    }
+}
+
+/// Finds a catalog game by id and opens it in `target`.
+pub fn open_url_for(catalog: &Catalog, id: &str, target: OpenTarget) -> Option<String> {
+    catalog
+        .games
+        .iter()
+        .find(|g| g.id == id)
+        .and_then(|g| open_url(g, target))
 }
 
 fn valid_accent(accent: &str) -> bool {
@@ -147,6 +232,9 @@ impl Catalog {
             }
             if game.steam_app_id.is_empty() && game.gog_id.is_empty() {
                 return Err(format!("{label}: it needs a Steam AppID or a GOG id."));
+            }
+            if !game.store_slug.is_empty() && !valid_store_slug(&game.store_slug) {
+                return Err(format!("{} has an invalid store slug", game.id));
             }
             if !game.cover_url.is_empty() && !valid_cover_url(&game.cover_url) {
                 return Err(format!(
@@ -278,6 +366,8 @@ pub struct MatchedGame {
     pub steam_app_id: String,
     pub gog_id: String,
     pub cover_url: String,
+    /// Whether the game has a store page to open.
+    pub has_store_page: bool,
     pub genres: Vec<String>,
     pub controller: bool,
     pub level: MatchLevel,
@@ -517,6 +607,7 @@ pub fn evaluate_excluding(catalog: &Catalog, hardware: &Hardware, owned: &Owned)
             steam_app_id: game.steam_app_id.clone(),
             gog_id: game.gog_id.clone(),
             cover_url: game.cover_url.clone(),
+            has_store_page: store_url(game).is_some(),
             genres: game.genres.clone(),
             controller: game.controller,
             level,
@@ -692,6 +783,7 @@ mod tests {
             steam_app_id: "10".into(),
             gog_id: String::new(),
             cover_url: String::new(),
+            store_slug: String::new(),
             genres: Vec::new(),
             controller: false,
             minimum: min,
@@ -1012,6 +1104,40 @@ mod tests {
     #[test]
     fn gog_covers_must_be_https_on_gogs_image_host() {
         assert!(valid_cover_url("https://images.gog-statics.com/abc123.jpg"));
+        assert!(valid_store_slug("baldurs_gate_iii") && valid_store_slug("a-b_9"));
+        for bad in ["", "A", "a/b", "a b", "a?x=1", "a.b", "../x", "é"] {
+            assert!(!valid_store_slug(bad), "{bad:?}");
+        }
+        let mut g = game("s", requirements(1, 1, 4), None);
+        assert_eq!(store_url(&g), None);
+        assert_eq!(search_term("Stardew Valley"), "stardew+valley");
+        assert_eq!(
+            search_term("  Age of Empires II: Definitive  Edition "),
+            "age+of+empires+ii+definitive+edition"
+        );
+        // Non-ASCII letters are kept and encoded by the browser; ® is dropped.
+        assert_eq!(search_term("Café ®"), "café");
+        assert_eq!(search_term(""), "");
+        assert_eq!(search_term("!!!"), "");
+        let mut g = game("s", requirements(1, 1, 4), None);
+        g.title = "Stardew Valley".into();
+        assert_eq!(
+            open_url(&g, OpenTarget::Appnetica).as_deref(),
+            Some("https://appnetica.com/search?term=stardew+valley")
+        );
+        assert_eq!(
+            open_url(&g, OpenTarget::FitGirl).as_deref(),
+            Some("https://fitgirl-repacks.site/?s=stardew+valley")
+        );
+        g.title = "!!!".into();
+        assert_eq!(open_url(&g, OpenTarget::FitGirl), None);
+        g.store_slug = "baldurs_gate_iii".into();
+        assert_eq!(
+            store_url(&g).as_deref(),
+            Some("https://www.gog.com/en/game/baldurs_gate_iii")
+        );
+        g.store_slug = "x/../y".into();
+        assert_eq!(store_url(&g), None);
         assert!(!valid_cover_url("http://images.gog-statics.com/abc.jpg"));
         assert!(!valid_cover_url("https://evil.example/abc.jpg"));
         assert!(!valid_cover_url(
