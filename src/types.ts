@@ -22,13 +22,15 @@ export type PlatformInfo = {
   keepDisplayAwake: boolean;
   padMouse: boolean;
   discovery: boolean;
+  downloads: boolean;
 };
 
 export type DiscoveryStatus = "ready" | "noMatches" | "unclassified" | "unsupported";
 export type DiscoveryLevel = "minimum" | "recommended";
-/// Where a Discovery game can be opened: its GOG store page, or a search for
-/// its name on appnetica.com or fitgirl-repacks.site.
-export type DiscoveryLink = "store" | "appnetica" | "fitgirl";
+/// Where a Discovery game can be opened: its GOG store page, a search for its
+/// name on appnetica.com or fitgirl-repacks.site, or the FitGirl repack
+/// download (which replaces the FitGirl search when the catalog has a magnet).
+export type DiscoveryLink = "store" | "appnetica" | "fitgirl" | "download";
 export type DiscoveryCheckKind = "os" | "cpu" | "gpu" | "ram";
 
 /// One checklist row. Values are a tier, GB or a Windows version by `kind`.
@@ -54,6 +56,8 @@ export type DiscoveryGame = {
   coverUrl: string;
   /// The game has a GOG store page to open.
   hasStorePage: boolean;
+  /// The bundled catalog carries a FitGirl repack magnet for this game.
+  hasMagnet: boolean;
   genres: string[];
   /// The store lists controller support (GOG has one tag; full or partial is not stated).
   controller: boolean;
@@ -169,4 +173,43 @@ export type UninstallPlan = {
 export type UninstallOutcome = {
   shelf: Shelf;
   message: string;
+};
+
+/// A download job's lifecycle state. The keys are the Rust `JobState` keys,
+/// which double as the i18n keys.
+export type DownloadJobState =
+  | "queued"
+  | "fetchingMetadata"
+  | "downloading"
+  | "paused"
+  | "stalled"
+  | "installing"
+  | "installed"
+  | "error";
+
+/// One repack download, as `downloads.rs` sees it.
+export type DownloadJob = {
+  gameId: string;
+  title: string;
+  state: DownloadJobState;
+  /// 0–1; 0 while the total size is unknown.
+  progress: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBytes: number;
+  error: string | null;
+  installDir: string;
+  stagingDir: string;
+  installedExe: string | null;
+};
+
+export type DownloadsStatus = {
+  jobs: DownloadJob[];
+};
+
+/// One executable in an installed game's folder, for re-picking.
+export type ExeChoice = {
+  name: string;
+  path: string;
+  size: number;
 };

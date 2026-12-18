@@ -145,6 +145,32 @@ pub(crate) fn wait_for_exit(tracking: LaunchTracking) -> Option<u32> {
     }
 }
 
+/// Runs a program through the shell (ShellExecute), which keeps the UAC
+/// elevation prompt working for the repack installer. `track` hands back a
+/// handle the host can wait on so the installer's exit code decides.
+#[cfg(windows)]
+pub(crate) fn shell_execute(
+    file: &Path,
+    parameters: Option<&str>,
+    directory: Option<&Path>,
+    track: bool,
+) -> Result<LaunchTracking, String> {
+    windows::shell_run(file, parameters, directory, track).map(|handle| match handle {
+        Some(raw) => LaunchTracking::WindowsHandle(raw),
+        None => LaunchTracking::Detached,
+    })
+}
+
+#[cfg(not(windows))]
+pub(crate) fn shell_execute(
+    _file: &std::path::Path,
+    _parameters: Option<&str>,
+    _directory: Option<&std::path::Path>,
+    _track: bool,
+) -> Result<LaunchTracking, String> {
+    Err("Opening it needs Windows.".into())
+}
+
 pub(crate) fn uninstall_plan_for(game: &super::Game) -> Result<super::UninstallPlan, String> {
     #[cfg(windows)]
     {

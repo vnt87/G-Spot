@@ -3288,3 +3288,342 @@ html[data-theme="famicom"] .discovery-bar-mark:not(.is-rec) {
 
 .discovery-controller-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; }
 .discovery-controller-row .discovery-setup-hint { margin: 0; }
+
+/* ---------------------------------------------------------------------------
+   Downloads screen: replaces the shelf like Settings does, but keeps the
+   header visible so the Downloads toggle stays reachable.
+   --------------------------------------------------------------------------- */
+
+.shell.is-downloads .hero {
+  align-items: center;
+  min-height: 0;
+  padding-top: clamp(12px, 2vh, 24px);
+  padding-bottom: clamp(12px, 2.2vh, 28px);
+  cursor: default;
+}
+
+.shell.is-downloads .shelf {
+  display: none;
+}
+
+.shell.is-downloads .hints {
+  position: fixed;
+  z-index: 4;
+  left: clamp(28px, 5vw, 96px);
+  bottom: clamp(12px, 2.2vh, 28px);
+}
+
+.downloads-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  margin-left: 0.5em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  background: var(--signal);
+  color: #0b0d12;
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloads-screen {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 1.5vh, 20px);
+  width: min(1120px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(18px, 2.3vw, 30px);
+  border: 1px solid rgba(244, 241, 234, 0.16);
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 24%),
+    rgba(15, 17, 21, 0.96);
+  box-shadow:
+    0 22px 52px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: rise 340ms var(--ease);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 241, 234, 0.34) transparent;
+}
+
+.downloads-screen::-webkit-scrollbar {
+  width: 10px;
+}
+
+.downloads-screen::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.downloads-screen::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(244, 241, 234, 0.34);
+  background-clip: padding-box;
+}
+
+.downloads-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.downloads-screen h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(36px, 3.4vw, 58px);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.downloads-intro {
+  margin: 0.35em 0 0;
+  color: var(--muted);
+  font-size: clamp(16px, 1.2vw, 21px);
+  line-height: 1.4;
+}
+
+.downloads-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(17px, 1.3vw, 23px);
+  line-height: 1.4;
+}
+
+.downloads-list {
+  display: grid;
+  gap: clamp(10px, 1.1vh, 15px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.download-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(14px, 1.5vw, 20px);
+  border: 1px solid rgba(244, 241, 234, 0.14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.download-card.is-focused {
+  border-color: color-mix(in srgb, var(--signal) 72%, transparent);
+  background: color-mix(in srgb, var(--signal) 7%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal) 32%, transparent);
+}
+
+.download-card.is-focused:focus {
+  outline: none;
+}
+
+.download-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.download-card-title {
+  font-family: var(--display);
+  font-size: clamp(20px, 1.7vw, 30px);
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.download-state {
+  flex: 0 0 auto;
+  padding: 0.2em 0.7em;
+  border: 1px solid rgba(244, 241, 234, 0.3);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: clamp(13px, 0.9vw, 16px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.download-state.is-downloading,
+.download-state.is-installing {
+  border-color: color-mix(in srgb, var(--signal) 70%, transparent);
+  color: var(--signal);
+}
+
+.download-state.is-installed {
+  border-color: rgba(142, 215, 155, 0.55);
+  color: #8ed79b;
+}
+
+.download-state.is-error {
+  border-color: rgba(232, 136, 122, 0.6);
+  color: #e8887a;
+}
+
+.download-progress {
+  position: relative;
+  height: 1.7em;
+  overflow: hidden;
+  border: 1px solid rgba(244, 241, 234, 0.18);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.download-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--signal) 65%, transparent), var(--signal));
+  transition: width 400ms var(--ease);
+}
+
+.download-progress-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 0.8em;
+  color: var(--paper);
+  font-size: clamp(13px, 0.95vw, 16px);
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.download-error {
+  margin: 0;
+  color: #e8887a;
+  font-size: clamp(15px, 1.05vw, 18px);
+  line-height: 1.35;
+}
+
+.download-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.download-repick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(244, 241, 234, 0.14);
+}
+
+.download-repick p {
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(14px, 1vw, 17px);
+}
+
+.download-repick ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.download-repick .key-button {
+  width: 100%;
+  text-align: left;
+}
+
+.download-repick .key-button.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+.download-current-tag {
+  color: var(--quiet);
+  font-weight: 600;
+}
+
+html[data-theme="skeu"] .downloads-screen {
+  padding: 0.85em 1.15em 1em;
+  border-radius: 22px;
+  color: #d7ecb4;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 22%),
+    linear-gradient(180deg, #1c2616, #10160e);
+  box-shadow:
+    inset 0 10px 18px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 3px #2c261e,
+    0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+html[data-theme="skeu"] .downloads-screen h1,
+html[data-theme="skeu"] .download-card-title {
+  color: #d7ecb4;
+}
+
+html[data-theme="skeu"] .downloads-intro,
+html[data-theme="skeu"] .downloads-empty {
+  color: #c5d7ae;
+}
+
+html[data-theme="skeu"] .download-card {
+  border-color: rgba(215, 236, 180, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+html[data-theme="skeu"] .download-repick {
+  border-top-color: rgba(215, 236, 180, 0.2);
+}
+
+html[data-theme="famicom"] .downloads-screen {
+  padding: 0.85em 1.15em 1em;
+  border: 2px solid rgba(111, 77, 60, 0.32);
+  border-radius: 20px;
+  color: #49312d;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.68), transparent 24%),
+    linear-gradient(180deg, #efe4cf, #d8c7a8);
+  box-shadow:
+    inset 0 2px 0 #fff9eb,
+    inset 0 -4px 7px rgba(101, 67, 48, 0.16),
+    0 7px 0 rgba(105, 75, 58, 0.45),
+    0 14px 22px rgba(47, 28, 24, 0.2);
+}
+
+html[data-theme="famicom"] .downloads-screen h1,
+html[data-theme="famicom"] .download-card-title {
+  color: #49312d;
+}
+
+html[data-theme="famicom"] .downloads-intro,
+html[data-theme="famicom"] .downloads-empty {
+  color: #74584c;
+}
+
+html[data-theme="famicom"] .download-card {
+  border-color: rgba(92, 61, 49, 0.24);
+  background: rgba(255, 250, 239, 0.4);
+}
+
+html[data-theme="famicom"] .download-progress {
+  border-color: rgba(92, 61, 49, 0.3);
+  background: rgba(92, 61, 49, 0.14);
+}
+
+html[data-theme="famicom"] .download-progress-label {
+  color: #49312d;
+}
+
+html[data-theme="famicom"] .download-repick {
+  border-top-color: rgba(92, 61, 49, 0.24);
+}

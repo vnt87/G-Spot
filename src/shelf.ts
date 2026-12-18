@@ -11,6 +11,9 @@ import type {
   DiscoveryLink,
   DiscoverySnapshot,
   DiscoveryState,
+  DownloadJob,
+  DownloadsStatus,
+  ExeChoice,
   Game,
   GameDraft,
   ControllerScheme,
@@ -340,7 +343,7 @@ export async function pickProgram(): Promise<string | null> {
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isDesktop()) {
-    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false, padMouse: false, discovery: true };
+    return { os: "windows", targetTypes: ["exe", "lnk"], keepDisplayAwake: false, padMouse: false, discovery: true, downloads: true };
   }
   return invoke<PlatformInfo>("platform_info");
 }
@@ -385,6 +388,7 @@ const previewDiscovery: DiscoverySnapshot = {
     gogId: "",
     coverUrl: "",
     hasStorePage: true,
+    hasMagnet: true,
     genres: [genre],
     controller: genre !== "Puzzle",
     level: level as DiscoveryGame["level"],
@@ -436,6 +440,102 @@ export async function openDiscoveryLink(id: string, target: DiscoveryLink): Prom
     throw new Error("Opening browser links needs the desktop app.");
   }
   await invoke<void>("discovery_open_link", { id, target });
+}
+
+// ---------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------
+
+/// Browser preview keeps its download queue in memory only.
+let previewDownloads: DownloadJob[] = [];
+
+function previewJob(gameId: string, title: string): DownloadJob {
+  return {
+    gameId,
+    title,
+    state: "queued",
+    progress: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    speedBytes: 0,
+    error: null,
+    installDir: "C:\\Games",
+    stagingDir: "C:\\data\\downloads",
+    installedExe: null,
+  };
+}
+
+function setPreviewJob(gameId: string, patch: Partial<DownloadJob>): DownloadsStatus {
+  const job = previewDownloads.find((candidate) => candidate.gameId === gameId);
+  if (!job) throw new Error("That download is no longer in the queue.");
+  Object.assign(job, patch);
+  return { jobs: previewDownloads.map((candidate) => ({ ...candidate })) };
+}
+
+export async function getDownloadsStatus(): Promise<DownloadsStatus> {
+  if (!isDesktop()) return { jobs: previewDownloads.map((job) => ({ ...job })) };
+  return invoke<DownloadsStatus>("downloads_status");
+}
+
+/// Queues a repack download. `title` is only used by the browser preview; the
+/// desktop app reads both the magnet and the title from its bundled catalog.
+export async function startDownload(gameId: string, title: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) {
+    if (previewDownloads.some((job) => job.gameId === gameId)) {
+      throw new Error("This game is already in your downloads.");
+    }
+    previewDownloads = [...previewDownloads, previewJob(gameId, title)];
+    return { jobs: previewDownloads.map((job) => ({ ...job })) };
+  }
+  return invoke<DownloadsStatus>("downloads_start", { gameId });
+}
+
+export async function pauseDownload(gameId: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) return setPreviewJob(gameId, { state: "paused" });
+  return invoke<DownloadsStatus>("downloads_pause", { gameId });
+}
+
+export async function resumeDownload(gameId: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) return setPreviewJob(gameId, { state: "downloading" });
+  return invoke<DownloadsStatus>("downloads_resume", { gameId });
+}
+
+export async function cancelDownload(gameId: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) {
+    previewDownloads = previewDownloads.filter((job) => job.gameId !== gameId);
+    return { jobs: previewDownloads.map((job) => ({ ...job })) };
+  }
+  return invoke<DownloadsStatus>("downloads_cancel", { gameId });
+}
+
+export async function retryDownload(gameId: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) return setPreviewJob(gameId, { state: "queued", error: null });
+  return invoke<DownloadsStatus>("downloads_retry", { gameId });
+}
+
+export async function openDownloadFolder(gameId: string): Promise<void> {
+  if (!isDesktop()) return;
+  await invoke<void>("downloads_open_folder", { gameId });
+}
+
+export async function removeDownloadFiles(gameId: string): Promise<void> {
+  if (!isDesktop()) return;
+  await invoke<void>("downloads_remove_files", { gameId });
+}
+
+export async function getDownloadExeChoices(gameId: string): Promise<ExeChoice[]> {
+  if (!isDesktop()) return [];
+  return invoke<ExeChoice[]>("downloads_exe_choices", { gameId });
+}
+
+export async function repickDownloadExe(gameId: string, exe: string): Promise<DownloadsStatus> {
+  if (!isDesktop()) return setPreviewJob(gameId, { installedExe: exe });
+  return invoke<DownloadsStatus>("downloads_repick_exe", { gameId, exe });
+}
+
+export async function onDownloadsState(handler: (status: DownloadsStatus) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  return listen<DownloadsStatus>("downloads://state", (event) => handler(event.payload));
 }
 
 export async function artworkImage(id: string): Promise<string | null> {

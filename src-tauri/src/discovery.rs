@@ -223,12 +223,21 @@ pub fn discovery_open_link(id: String, target: OpenTarget) -> Result<(), String>
     open_in_browser(&url)
 }
 
+/// The address prefixes Discovery may open: GOG store pages, appnetica
+/// searches, and fitgirl-repacks.site searches — exactly the three URLs the
+/// shared crate builds from validated catalog data.
+fn allowed_browser_url(url: &str) -> bool {
+    url.starts_with("https://www.gog.com/")
+        || url.starts_with("https://appnetica.com/")
+        || url.starts_with("https://fitgirl-repacks.site/")
+}
+
 #[cfg(windows)]
 fn open_in_browser(url: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, w};
-    if !url.starts_with("https://www.gog.com/") {
+    if !allowed_browser_url(url) {
         return Err("That address isn't allowed.".into());
     }
     let target = HSTRING::from(url);
@@ -237,7 +246,7 @@ fn open_in_browser(url: &str) -> Result<(), String> {
     if result.0 as usize > 32 {
         Ok(())
     } else {
-        Err("Couldn't open the store page.".into())
+        Err("Couldn't open the page.".into())
     }
 }
 
@@ -331,6 +340,22 @@ mod tests {
         let off: super::super::StateFile =
             serde_json::from_str(r#"{"discovery_controller_only":false}"#).unwrap();
         assert!(!off.discovery_controller_only);
+    }
+
+    #[test]
+    fn browser_allowlist_covers_every_target_the_crate_builds() {
+        assert!(allowed_browser_url(
+            "https://www.gog.com/en/game/stardew_valley"
+        ));
+        assert!(allowed_browser_url(
+            "https://appnetica.com/search?term=stardew+valley"
+        ));
+        assert!(allowed_browser_url(
+            "https://fitgirl-repacks.site/?s=stardew+valley"
+        ));
+        assert!(!allowed_browser_url("http://www.gog.com/en/game/x"));
+        assert!(!allowed_browser_url("https://example.com/"));
+        assert!(!allowed_browser_url("javascript:alert(1)"));
     }
 
     #[test]

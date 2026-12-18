@@ -52,6 +52,9 @@ type SettingsProps = {
   onUpdateAction: () => void;
   onUpdateCancel: () => void;
   onUpdateCheckOnLaunch: (enabled: boolean) => void;
+  downloadsSupported: boolean;
+  downloadsActive: number;
+  onOpenDownloads: () => void;
 };
 
 const THEMES: { id: ThemeName; label: "night" | "physical" | "famicom"; detail: "nightDetail" | "physicalDetail" | "famicomDetail" }[] = [
@@ -141,6 +144,9 @@ export default function Settings({
   onUpdateAction,
   onUpdateCancel,
   onUpdateCheckOnLaunch,
+  downloadsSupported,
+  downloadsActive,
+  onOpenDownloads,
 }: SettingsProps) {
   const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
     translate(language, key, values);
@@ -885,6 +891,41 @@ export default function Settings({
               <span id="update-launch-label">
                 {t("updateCheckOnLaunch")}: {update.checkOnLaunch ? t("audioOn") : t("audioOff")}
               </span>
+            </button>
+          </div>
+        </section>}
+
+        {downloadsSupported && <section
+          className={row === 23 ? "setting is-focused" : "setting"}
+          data-row="23"
+          aria-labelledby="downloads-title"
+          aria-describedby="downloads-description"
+        >
+          <div className="setting-copy">
+            <div>
+              <h2 id="downloads-title">{t("downloads")}</h2>
+              <p id="downloads-description">{t("downloadsDescription")}</p>
+              {downloadsActive > 0 && (
+                <p className="setting-status" role="status" aria-live="polite">
+                  {t("downloadsActiveCount", { count: downloadsActive })}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="setting-content">
+            <button
+              id="open-downloads"
+              type="button"
+              className="key-button"
+              aria-describedby="downloads-description"
+              onFocus={() => onRow(23)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRow(23);
+                onOpenDownloads();
+              }}
+            >
+              {t("downloadsOpen")}
             </button>
           </div>
         </section>}

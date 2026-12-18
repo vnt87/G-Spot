@@ -1075,6 +1075,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
+ "tokio",
  "windows 0.61.3",
  "winreg",
 ]

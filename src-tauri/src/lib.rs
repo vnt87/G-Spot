@@ -14,6 +14,7 @@ use windows::Win32::System::Power::{EXECUTION_STATE, SetThreadExecutionState};
 
 mod browse;
 mod discovery;
+mod downloads;
 mod home_button;
 mod platform;
 mod savesync;
@@ -1375,6 +1376,7 @@ struct PlatformInfo {
     keep_display_awake: bool,
     pad_mouse: bool,
     discovery: bool,
+    downloads: bool,
 }
 
 #[cfg(windows)]
@@ -2801,6 +2803,7 @@ fn platform_info() -> PlatformInfo {
             keep_display_awake: true,
             pad_mouse: padmouse::SUPPORTED,
             discovery: discovery::SUPPORTED,
+            downloads: downloads::SUPPORTED,
         }
     }
     #[cfg(target_os = "linux")]
@@ -2811,6 +2814,7 @@ fn platform_info() -> PlatformInfo {
             keep_display_awake: false,
             pad_mouse: padmouse::SUPPORTED,
             discovery: discovery::SUPPORTED,
+            downloads: downloads::SUPPORTED,
         }
     }
     #[cfg(target_os = "macos")]
@@ -2821,6 +2825,7 @@ fn platform_info() -> PlatformInfo {
             keep_display_awake: false,
             pad_mouse: padmouse::SUPPORTED,
             discovery: discovery::SUPPORTED,
+            downloads: downloads::SUPPORTED,
         }
     }
 }
@@ -3610,7 +3615,7 @@ async fn uninstall_game(app: AppHandle, game_id: String) -> Result<UninstallOutc
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -3631,6 +3636,7 @@ pub fn run() {
             tray::setup(app.handle(), vietnamese)?;
             app.manage(update::UpdateController::new(app.handle()));
             update::schedule_launch_check(app.handle());
+            downloads::start_polling(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -3685,6 +3691,16 @@ pub fn run() {
             discovery::discovery_complete_setup,
             discovery::discovery_artwork,
             discovery::discovery_open_link,
+            downloads::downloads_status,
+            downloads::downloads_start,
+            downloads::downloads_pause,
+            downloads::downloads_resume,
+            downloads::downloads_cancel,
+            downloads::downloads_retry,
+            downloads::downloads_open_folder,
+            downloads::downloads_remove_files,
+            downloads::downloads_exe_choices,
+            downloads::downloads_repick_exe,
             savesync::savesync_status,
             savesync::savesync_configure,
             savesync::savesync_refresh_manifest,
@@ -3703,8 +3719,15 @@ pub fn run() {
             browse::browse_places,
             browse::browse_directory
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    // The aria2 child is tracked, not detached (the mingw build's --daemon is
+    // broken), so the app kills it on the way out.
+    app.run(|_, event| {
+        if let tauri::RunEvent::Exit = event {
+            downloads::shutdown_daemon();
+        }
+    });
 }
 
 #[cfg(test)]

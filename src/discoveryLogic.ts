@@ -18,7 +18,7 @@ export function otherMode(mode: AppMode): AppMode {
 /// What blocks a mode switch. Anything but the plain shelf blocks it.
 export type ModeSwitchBlockers = {
   supported: boolean;
-  screen: "shelf" | "settings";
+  screen: "shelf" | "settings" | "downloads";
   dialogOpen: boolean;
   reordering: boolean;
 };

@@ -104,13 +104,25 @@ import {
   saveUpdateCheckOnLaunch,
   startUpdateInstall,
   openDiscoveryLink,
+  cancelDownload,
+  getDownloadExeChoices,
+  getDownloadsStatus,
+  onDownloadsState,
+  openDownloadFolder,
+  pauseDownload,
+  removeDownloadFiles,
+  repickDownloadExe,
+  resumeDownload,
+  retryDownload,
+  startDownload,
 } from "./shelf";
 import DiscoveryShelf from "./DiscoveryShelf";
 import DiscoverySetup from "./DiscoverySetup";
+import DownloadsScreen, { type DownloadsRepick } from "./DownloadsScreen";
 import { useDiscovery } from "./useDiscovery";
 import { canSwitchMode, isModeShortcut, nextByRect, otherMode, type Direction } from "./discoveryLogic";
 import { inkFor, markFor } from "./cardStyle";
-import type { AppMode, ArtCandidate, ControllerScheme, DiscoveryLink, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
+import type { AppMode, ArtCandidate, ControllerScheme, DiscoveryLink, DownloadJob, DownloadsStatus, Game, GameDraft, GameSource, HomeButtonStatus, Language, ThemeName, UninstallPlan, UpdateStatus } from "./types";
 import "./App.css";
 
 // The three choices on the exit dialog, in left-to-right order.
@@ -122,18 +134,22 @@ const OPEN_MENU_LABELS: Record<DiscoveryLink, TranslationKey> = {
   store: "discoveryOpenStore",
   appnetica: "discoverySearchAppnetica",
   fitgirl: "discoverySearchFitgirl",
+  download: "discoveryDownload",
 };
 const OPEN_MENU_ARIA: Record<DiscoveryLink, TranslationKey> = {
   store: "discoveryOpenStoreLabel",
   appnetica: "discoverySearchAppneticaLabel",
   fitgirl: "discoverySearchFitgirlLabel",
+  download: "discoveryDownloadLabel",
 };
 
-/// The browser targets the Discovery open menu offers for a game: its store
-/// page when it has one, then the two searches.
-function openMenuTargets(game: { hasStorePage: boolean } | undefined): DiscoveryLink[] {
+/// The targets the Discovery open menu offers for a game: its store page when
+/// it has one, then the searches, and the FitGirl repack download instead of
+/// the FitGirl search when the catalog carries a magnet for it.
+function openMenuTargets(game: { hasStorePage: boolean; hasMagnet?: boolean } | undefined): DiscoveryLink[] {
   if (!game) return [];
-  return game.hasStorePage ? ["store", "appnetica", "fitgirl"] : ["appnetica", "fitgirl"];
+  const browser: DiscoveryLink[] = game.hasStorePage ? ["store", "appnetica"] : ["appnetica"];
+  return [...browser, game.hasMagnet ? "download" : "fitgirl"];
 }
 
 const ADD_ACCENT = "#F0B429";
@@ -247,7 +263,20 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const [screen, setScreen] = useState<"shelf" | "settings">("shelf");
+  const [screen, setScreen] = useState<"shelf" | "settings" | "downloads">("shelf");
+  const [downloads, setDownloads] = useState<DownloadJob[]>([]);
+  const [downloadsFocus, setDownloadsFocus] = useState(0);
+  const downloadsFocusRef = useRef(0);
+  const downloadsJobsRef = useRef<DownloadJob[]>([]);
+  const downloadsPreviousFocusRef = useRef<HTMLElement | null>(null);
+  const downloadsButtonRef = useRef<HTMLButtonElement>(null);
+  /// openLink (declared earlier) reaches openDownloads through this ref.
+  const openDownloadsRef = useRef<() => void>(() => {});
+  /// Settings remembers whether it was opened over the Downloads screen, so
+  /// closing it returns there instead of the shelf.
+  const settingsReturnRef = useRef<"shelf" | "downloads">("shelf");
+  const [downloadsSupported, setDownloadsSupported] = useState(false);
+  const downloadsSupportedRef = useRef(false);
   const [theme, setTheme] = useState<ThemeName>("night");
   const [language, setLanguage] = useState<Language>("en");
   const [controllerScheme, setControllerScheme] = useState<ControllerScheme>("playstation");
@@ -447,6 +476,8 @@ export default function App() {
   reorderRef.current = reorderState;
   reorderPhaseRef.current = reorderPhase;
   screenRef.current = screen;
+  downloadsJobsRef.current = downloads;
+  downloadsSupportedRef.current = downloadsSupported;
   themeRef.current = theme;
   languageRef.current = language;
   controllerSchemeRef.current = controllerScheme;
@@ -537,10 +568,23 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
 
-  // Discovery: open the focused game in the default browser (store page or search).
+  // Discovery: open the focused game in the default browser (store page or
+  // search), or queue its FitGirl repack download and open the Downloads
+  // screen. A job that already exists just re-opens the screen.
   const openLink = useCallback(
-    (game: { id: string; hasStorePage: boolean } | undefined, target: DiscoveryLink) => {
+    (game: { id: string; title: string; hasStorePage: boolean } | undefined, target: DiscoveryLink) => {
       if (!game || (target === "store" && !game.hasStorePage)) return;
+      if (target === "download") {
+        if (downloadsJobsRef.current.some((job) => job.gameId === game.id)) {
+          openDownloadsRef.current();
+          return;
+        }
+        void startDownload(game.id, game.title)
+          .then((status) => setDownloads(status.jobs))
+          .catch((error: unknown) => showToast(messageFor(error)));
+        openDownloadsRef.current();
+        return;
+      }
       openDiscoveryLink(game.id, target).catch((error) =>
         showToast(error instanceof Error ? error.message : String(error)),
       );
@@ -1131,11 +1175,13 @@ export default function App() {
         if (!cancelled) setKeepDisplayAwakeSupported(info.keepDisplayAwake);
         if (!cancelled) setPadMouseSupported(info.padMouse);
         if (!cancelled) setDiscoverySupported(info.discovery);
+        if (!cancelled) setDownloadsSupported(info.downloads);
       })
       .catch(() => {
         if (!cancelled) setKeepDisplayAwakeSupported(false);
         if (!cancelled) setPadMouseSupported(false);
         if (!cancelled) setDiscoverySupported(false);
+        if (!cancelled) setDownloadsSupported(false);
       });
     return () => {
       cancelled = true;
@@ -1285,9 +1331,50 @@ export default function App() {
     }
     if (settingsWasOpen.current) {
       settingsWasOpen.current = false;
-      settingsButtonRef.current?.focus({ preventScroll: true });
+      // Only steal focus back when landing on the shelf; the Downloads
+      // screen focuses its own first card.
+      if (screen === "shelf") settingsButtonRef.current?.focus({ preventScroll: true });
     }
   }, [screen]);
+
+  // Downloads: keep the job list fresh from the backend's event, load the
+  // persisted queue on start, and refresh the shelf when a job finishes
+  // installing so the new game appears without a restart.
+  useEffect(() => {
+    if (!desktop) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void onDownloadsState((status) => {
+      if (disposed) return;
+      const previous = downloadsJobsRef.current;
+      setDownloads(status.jobs);
+      const becameInstalled = status.jobs.some(
+        (job) =>
+          job.state === "installed" &&
+          previous.some((old) => old.gameId === job.gameId && old.state !== "installed"),
+      );
+      if (becameInstalled) {
+        void loadShelf()
+          .then((shelf) => {
+            if (disposed) return;
+            applyShelf(shelf.games, gamesRef.current[indexRef.current]?.id);
+          })
+          .catch(() => {});
+      }
+    }).then((dispose) => {
+      if (disposed) dispose();
+      else unlisten = dispose;
+    });
+    void getDownloadsStatus()
+      .then((status) => {
+        if (!disposed) setDownloads(status.jobs);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [desktop, applyShelf]);
 
   useEffect(() => {
     if (!loaded || screen !== "shelf") {
@@ -1366,6 +1453,7 @@ export default function App() {
   );
 
   const openSettings = useCallback(() => {
+    settingsReturnRef.current = screenRef.current === "downloads" ? "downloads" : "shelf";
     screenRef.current = "settings";
     rowRef.current = 0;
     setScreen("settings");
@@ -1391,10 +1479,154 @@ export default function App() {
   );
 
   const closeSettings = useCallback(() => {
-    screenRef.current = "shelf";
-    setScreen("shelf");
+    const target = settingsReturnRef.current;
+    settingsReturnRef.current = "shelf";
+    screenRef.current = target;
+    setScreen(target);
     setUpdateConfirming(false);
   }, []);
+
+  const openDownloads = useCallback(() => {
+    downloadsPreviousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    downloadsFocusRef.current = 0;
+    setDownloadsFocus(0);
+    screenRef.current = "downloads";
+    setScreen("downloads");
+    void getDownloadsStatus()
+      .then((status) => setDownloads(status.jobs))
+      .catch(() => {});
+  }, []);
+  openDownloadsRef.current = openDownloads;
+
+  const closeDownloads = useCallback(() => {
+    screenRef.current = "shelf";
+    setScreen("shelf");
+    setRepick(null);
+    const previous = downloadsPreviousFocusRef.current;
+    downloadsPreviousFocusRef.current = null;
+    requestAnimationFrame(() => {
+      if (previous && previous.isConnected) previous.focus({ preventScroll: true });
+      else downloadsButtonRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  /// Up/down steps between download cards, wrapping at both ends like the
+  /// Settings rows. DOM focus follows the index.
+  const moveDownloadsCard = useCallback((delta: number) => {
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(".downloads-screen .download-card"),
+    );
+    if (cards.length === 0) return;
+    const current = cards.indexOf(document.activeElement as HTMLElement);
+    const next =
+      ((((current < 0 ? downloadsFocusRef.current : current) + delta) % cards.length) + cards.length) %
+      cards.length;
+    downloadsFocusRef.current = next;
+    setDownloadsFocus(next);
+    cards[next]?.focus({ preventScroll: true });
+  }, []);
+
+  /// Left/right steps between the controls inside the focused download card,
+  /// the same pattern Settings uses for a row's buttons.
+  const moveDownloadsControl = useCallback((delta: number) => {
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(".downloads-screen .download-card"),
+    );
+    const card =
+      (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".download-card") ??
+      cards[downloadsFocusRef.current];
+    if (!card) return;
+    const controls = Array.from(card.querySelectorAll<HTMLElement>("button:not(:disabled)"));
+    if (controls.length === 0) return;
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    controls[(Math.max(0, index) + delta + controls.length) % controls.length]?.focus();
+  }, []);
+
+  /// A and Enter press the focused control; on a card itself they press its
+  /// first action, or focus the card when it has none.
+  const activateDownloads = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && active.closest(".download-card") && !active.disabled) {
+      active.click();
+      return;
+    }
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(".downloads-screen .download-card"),
+    );
+    const card = cards[downloadsFocusRef.current];
+    if (!card) return;
+    const first = card.querySelector<HTMLElement>("button:not(:disabled)");
+    if (first) first.click();
+    else card.focus({ preventScroll: true });
+  }, []);
+
+  /// The inline exe re-pick for one installed job, owned here so the screen
+  /// stays presentational. `null` closes it.
+  const [repick, setRepick] = useState<DownloadsRepick | null>(null);
+  const repickRef = useRef<DownloadsRepick | null>(null);
+  repickRef.current = repick;
+
+  const toggleRepick = useCallback(
+    (job: DownloadJob) => {
+      const current = repickRef.current;
+      if (current !== null && current.gameId === job.gameId) {
+        setRepick(null);
+        return;
+      }
+      setRepick({ gameId: job.gameId, current: job.installedExe, choices: null });
+      void getDownloadExeChoices(job.gameId)
+        .then((choices) =>
+          setRepick((live) =>
+            live !== null && live.gameId === job.gameId ? { ...live, choices } : live,
+          ),
+        )
+        .catch((error: unknown) => {
+          showToast(messageFor(error));
+          setRepick(null);
+        });
+    },
+    [showToast],
+  );
+
+  const selectRepickExe = useCallback(
+    (jobId: string, exe: string) => {
+      void repickDownloadExe(jobId, exe)
+        .then((status) => {
+          setDownloads(status.jobs);
+          setRepick(null);
+        })
+        .catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
+
+  /// One job action: run the wrapper, refresh the queue, toast on failure.
+  const runDownloadAction = useCallback(
+    (action: (jobId: string) => Promise<DownloadsStatus>, jobId: string) => {
+      void action(jobId)
+        .then((status) => setDownloads(status.jobs))
+        .catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
+
+  const removeJobFiles = useCallback(
+    (jobId: string) => {
+      void removeDownloadFiles(jobId)
+        .then(() => getDownloadsStatus())
+        .then((status) => setDownloads(status.jobs))
+        .catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
+
+  const openJobFolder = useCallback(
+    (jobId: string) => {
+      void openDownloadFolder(jobId).catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
 
   const applyTheme = useCallback(
     (next: ThemeName) => {
@@ -1559,7 +1791,9 @@ export default function App() {
                               ? "manage-ignored"
                               : row === 22
                                 ? "pad-mouse"
-                                : SAVE_SYNC_ROW_IDS[row] ?? "settings-done";
+                                : row === 23
+                                  ? "open-downloads"
+                                  : SAVE_SYNC_ROW_IDS[row] ?? "settings-done";
     document.getElementById(target)?.focus();
   }, []);
 
@@ -1604,6 +1838,7 @@ export default function App() {
         saveSyncRef.current?.enabled ? [] : DEPENDENT_SAVE_SYNC_ROWS,
         updateAvailableRef.current,
         padMouseSupportedRef.current,
+        downloadsSupportedRef.current,
       ),
     );
   }, [focusSettingsRow]);
@@ -2149,6 +2384,9 @@ export default function App() {
         } else if (event.key === ",") {
           event.preventDefault();
           openSettings();
+        } else if ((event.key === "d" || event.key === "D") && downloadsSupportedRef.current) {
+          event.preventDefault();
+          openDownloads();
         } else if ((event.key === "i" || event.key === "I") && navigator.getGamepads().some((pad) => pad?.connected)) {
           event.preventDefault();
           openControllerDetails();
@@ -2245,6 +2483,7 @@ export default function App() {
           else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
           else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
           else if (rowRef.current === 22) document.getElementById("pad-mouse")?.click();
+          else if (rowRef.current === 23) document.getElementById("open-downloads")?.click();
           else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
           else if (rowRef.current === 21) activateUpdateRow();
           else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
@@ -2252,6 +2491,27 @@ export default function App() {
         } else if (event.key === "Escape" || event.key === "Backspace") {
           event.preventDefault();
           cancelOrCloseSettings();
+        }
+        return;
+      }
+
+      if (screenRef.current === "downloads") {
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          moveDownloadsCard(-1);
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          moveDownloadsCard(1);
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          moveDownloadsControl(event.key === "ArrowLeft" ? -1 : 1);
+        } else if (event.key === "Enter" || event.key === " ") {
+          if (target?.tagName === "BUTTON") return;
+          event.preventDefault();
+          activateDownloads();
+        } else if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          closeDownloads();
         }
         return;
       }
@@ -2295,6 +2555,9 @@ export default function App() {
       } else if (event.key === "s" || event.key === "S") {
         event.preventDefault();
         openSaveSync();
+      } else if ((event.key === "d" || event.key === "D") && downloadsSupportedRef.current) {
+        event.preventDefault();
+        openDownloads();
       } else if ((event.key === "i" || event.key === "I") && navigator.getGamepads().some((pad) => pad?.connected)) {
         event.preventDefault();
         openControllerDetails();
@@ -2305,7 +2568,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
 
   useEffect(() => {
     const held = new Map<string, number>();
@@ -2395,8 +2658,9 @@ export default function App() {
           controllerSignature = signature;
           setControllers(availableControllers);
         }
-        if (screenRef.current === "settings") resetGamepadHolds(gamepadHoldsRef.current);
-        else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
+        if (screenRef.current === "settings" || screenRef.current === "downloads") {
+          resetGamepadHolds(gamepadHoldsRef.current);
+        } else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
         if (fileBrowserOpenRef.current) {
           const send = fileBrowserInputRef.current;
           if (send) {
@@ -2493,6 +2757,15 @@ export default function App() {
             if ((down && !previousDown) || (buttonA && !previousA)) void commitReorder();
             if (buttonB && !previousB) cancelReorder();
           }
+        } else if (screenRef.current === "downloads") {
+          held.clear();
+          if (up && !previousUp) moveDownloadsCard(-1);
+          if (down && !previousDown) moveDownloadsCard(1);
+          if (left && !previousLeft) moveDownloadsControl(-1);
+          if (right && !previousRight) moveDownloadsControl(1);
+          if (buttonB && !previousB) closeDownloads();
+          if (start && !previousStart) closeDownloads();
+          if (buttonA && !previousA) activateDownloads();
         } else if (screenRef.current === "settings") {
           held.clear();
           if (leftBumper && !previousLeftBumper) stepSettingsTab(-1);
@@ -2535,6 +2808,7 @@ export default function App() {
             else if (rowRef.current === 9) document.getElementById("always-animate")?.click();
             else if (rowRef.current === 10) document.getElementById("keep-display-awake")?.click();
             else if (rowRef.current === 22) document.getElementById("pad-mouse")?.click();
+            else if (rowRef.current === 23) document.getElementById("open-downloads")?.click();
             else if (rowRef.current === 12) document.getElementById("manage-ignored")?.click();
             else if (rowRef.current === 21) activateUpdateRow();
             else if (activateSaveSyncRow(rowRef.current)) { /* handled */ }
@@ -2631,7 +2905,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
 
   useEffect(() => {
     const onKeyDown = () => markHandsOff("keys");
@@ -2698,11 +2972,14 @@ export default function App() {
   const activeOptionId = reorderState ? "reorder-gap" : selected ? `game-${selected.id}` : "game-add";
 
   const settingsOpen = screen === "settings";
+  const downloadsOpen = screen === "downloads";
+  /// Jobs still needing attention: everything except finished installs.
+  const downloadsActiveCount = downloads.filter((job) => job.state !== "installed").length;
   const pickerGame = picker ? games.find((game) => game.id === picker.gameId) ?? null : null;
   const pickerHasArt = pickerGame ? Boolean(art[pickerGame.id] ?? pickerGame.artworkPath) : false;
 
   return (
-    <main className={settingsOpen ? "shell is-settings" : "shell"} style={{ "--glow": accent } as CSSProperties}>
+    <main className={settingsOpen ? "shell is-settings" : downloadsOpen ? "shell is-downloads" : "shell"} style={{ "--glow": accent } as CSSProperties}>
       <ArtworkBackdrop
         src={discoveryActive
           ? discoverySelected ? discovery.art[discoverySelected.id] ?? null : null
@@ -2727,7 +3004,7 @@ export default function App() {
                   id={`mode-tab-${tab}`}
                   aria-selected={mode === tab}
                   className={mode === tab ? "mode-tab menu-button is-open is-active" : "mode-tab menu-button"}
-                  disabled={settingsOpen}
+                  disabled={settingsOpen || downloadsOpen}
                   onClick={() => switchMode(tab)}
                 >
                   {t(tab === "local" ? "modeLocal" : "modeDiscovery")}
@@ -2735,7 +3012,7 @@ export default function App() {
               ))}
             </div>
           )}
-          {discoveryActive && discoverySupported && !setupActive && !settingsOpen && (
+          {discoveryActive && discoverySupported && !setupActive && !settingsOpen && !downloadsOpen && (
             <button
               type="button"
               className="menu-button discovery-genres-button"
@@ -2776,6 +3053,24 @@ export default function App() {
             </span>
             </button>
           </div>
+          {downloadsSupported && (
+            <button
+              ref={downloadsButtonRef}
+              type="button"
+              className={downloadsOpen ? "menu-button is-open" : "menu-button"}
+              aria-expanded={downloadsOpen}
+              aria-controls={downloadsOpen ? "downloads-panel" : undefined}
+              aria-label={t("downloads")}
+              onClick={() => (downloadsOpen ? closeDownloads() : openDownloads())}
+            >
+              {t("downloads")}
+              {downloadsActiveCount > 0 && (
+                <span className="downloads-badge" aria-hidden="true">
+                  {downloadsActiveCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             ref={settingsButtonRef}
             type="button"
@@ -2791,7 +3086,7 @@ export default function App() {
         </div>
       </header>
 
-      {discoveryActive && !settingsOpen && setupActive ? (
+      {discoveryActive && !settingsOpen && !downloadsOpen && setupActive ? (
         <DiscoverySetup
           language={language}
           state={discovery.data}
@@ -2803,7 +3098,7 @@ export default function App() {
           }}
           onBack={() => setupUiRef.current.leave()}
         />
-      ) : discoveryActive && !settingsOpen ? (
+      ) : discoveryActive && !settingsOpen && !downloadsOpen ? (
         <DiscoveryShelf
           language={language}
           snapshot={discovery.snapshot}
@@ -2823,8 +3118,9 @@ export default function App() {
       <>
       <section
         className="hero"
+        id={downloadsOpen ? "downloads-panel" : undefined}
         inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
-        aria-live={settingsOpen ? undefined : "polite"}
+        aria-live={settingsOpen || downloadsOpen ? undefined : "polite"}
       >
         {settingsOpen ? (
           <Settings
@@ -2892,6 +3188,29 @@ export default function App() {
               ignoredOpenRef.current = true;
               setIgnoredOpen(true);
             }}
+            downloadsSupported={downloadsSupported}
+            downloadsActive={downloadsActiveCount}
+            onOpenDownloads={openDownloads}
+          />
+        ) : downloadsOpen ? (
+          <DownloadsScreen
+            jobs={downloads}
+            language={language}
+            focusIndex={downloadsFocus}
+            repick={repick}
+            onFocus={(next) => {
+              downloadsFocusRef.current = next;
+              setDownloadsFocus(next);
+            }}
+            onCancel={(jobId) => runDownloadAction(cancelDownload, jobId)}
+            onRetry={(jobId) => runDownloadAction(retryDownload, jobId)}
+            onPause={(jobId) => runDownloadAction(pauseDownload, jobId)}
+            onResume={(jobId) => runDownloadAction(resumeDownload, jobId)}
+            onOpenFolder={openJobFolder}
+            onRemoveFiles={removeJobFiles}
+            onRepick={toggleRepick}
+            onRepickSelect={selectRepickExe}
+            onClose={closeDownloads}
           />
         ) : (
           loaded && (
@@ -2926,7 +3245,7 @@ export default function App() {
         )}
       </section>
 
-      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} inert={settingsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
+      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} inert={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
         {liftedGame && reorderState && reorderPhase && (
           <article
             className={`card reorder-lifted is-${reorderPhase}`}
@@ -3063,7 +3382,7 @@ export default function App() {
       </>
       )}
 
-      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : t("shelfControls")}>
+      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : downloadsOpen ? t("downloadsControls") : t("shelfControls")}>
         {reorderState ? (
           <>
             <p>
@@ -3092,6 +3411,25 @@ export default function App() {
             <p>
               <kbd>{controllerConnected ? "D-pad ↑ ↓" : "↑ ↓"}</kbd>
               <span>{t("move")}</span>
+            </p>
+            <p>
+              {controllerConnected ? <GamepadButtonHint index={1} scheme={controllerScheme} /> : <kbd>Esc</kbd>}
+              <span>{t("back")}</span>
+            </p>
+          </>
+        ) : downloadsOpen ? (
+          <>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ↑ ↓" : "↑ ↓"}</kbd>
+              <span>{t("move")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "D-pad ← →" : "← →"}</kbd>
+              <span>{t("choose")}</span>
+            </p>
+            <p>
+              {controllerConnected ? <GamepadButtonHint index={0} scheme={controllerScheme} /> : <kbd>Enter</kbd>}
+              <span>{t("downloadActivate")}</span>
             </p>
             <p>
               {controllerConnected ? <GamepadButtonHint index={1} scheme={controllerScheme} /> : <kbd>Esc</kbd>}
