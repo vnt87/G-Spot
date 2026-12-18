@@ -14,6 +14,7 @@ if (-not $env:LOCALAPPDATA) {
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Join-Path $root "gpui-app\Cargo.toml"
 $source = Join-Path $root "gpui-app\target\release\g-spot-gpui.exe"
+$sidecarSource = Join-Path $root "sidecar\aria2c.exe"
 
 # A separate folder and file name, so the Tauri build at %LOCALAPPDATA%\G-Spot is never touched.
 $destinationDirectory = Join-Path $env:LOCALAPPDATA "G-Spot-GPUI"
@@ -29,10 +30,15 @@ if (-not $NoBuild) {
 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
   throw "There is no $source. Run without -NoBuild to build it. The existing deployed executable was not changed."
 }
+if (-not (Test-Path -LiteralPath $sidecarSource -PathType Leaf)) {
+  throw "There is no $sidecarSource. The existing deployed executable was not changed."
+}
 
 New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
 try {
   Copy-Item -LiteralPath $source -Destination $destination -Force -ErrorAction Stop
+  # The aria2 sidecar lives beside the app exe; the runtime resolves it there.
+  Copy-Item -LiteralPath $sidecarSource -Destination (Join-Path $destinationDirectory "aria2c.exe") -Force -ErrorAction Stop
 } catch {
   throw "Could not update $destination. Close G-Spot (GPUI) if it is running, then run this script again. $($_.Exception.Message)"
 }

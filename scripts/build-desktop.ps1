@@ -6,6 +6,7 @@ if (-not $env:LOCALAPPDATA) {
 
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root "src-tauri\target\release\g-spot.exe"
+$sidecarSource = Join-Path $root "sidecar\aria2c.exe"
 $destinationDirectory = Join-Path $env:LOCALAPPDATA "G-Spot"
 $destination = Join-Path $destinationDirectory "g-spot.exe"
 
@@ -18,9 +19,14 @@ try {
   if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
     throw "The build did not produce $source. The existing deployed executable was not changed."
   }
+  if (-not (Test-Path -LiteralPath $sidecarSource -PathType Leaf)) {
+    throw "There is no $sidecarSource. The existing deployed executable was not changed."
+  }
   New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
   try {
     Copy-Item -LiteralPath $source -Destination $destination -Force -ErrorAction Stop
+    # The aria2 sidecar lives beside the app exe; the runtime resolves it there.
+    Copy-Item -LiteralPath $sidecarSource -Destination (Join-Path $destinationDirectory "aria2c.exe") -Force -ErrorAction Stop
   } catch {
     throw "Could not update $destination. Close G-Spot if it is running, then run npm run desktop:build again. $($_.Exception.Message)"
   }

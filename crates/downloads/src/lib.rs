@@ -5,7 +5,8 @@
 //! the repack's Inno Setup installer silently, and registers the game on the
 //! shelf. This crate is UI-free and network-free. It owns the job model and
 //! state machine ([`job`]), the `downloads.json` queue ([`queue`]), the aria2
-//! command line, JSON-RPC protocol and status mapping ([`aria2`]), and the disk,
+//! command line, sidecar location, JSON-RPC protocol and status mapping
+//! ([`aria2`]), and the disk,
 //! exe and installer heuristics ([`heuristics`]). The host owns spawning
 //! aria2c, polling it over HTTP, the filesystem, and the shelf.
 
@@ -15,7 +16,8 @@ pub mod job;
 pub mod queue;
 
 pub use aria2::{
-    RemoteStatus, apply_status, daemon_args, parse_gid, parse_status, probe_port, tell_status,
+    RemoteStatus, apply_status, daemon_args, parse_gid, parse_status, probe_port, sidecar_path,
+    tell_status,
 };
 pub use heuristics::{
     ExeCandidate, download_space_needed, has_room, install_command, install_space_needed, pick_exe,

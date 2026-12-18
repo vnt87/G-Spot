@@ -6,6 +6,7 @@
 
 use crate::job::{Job, JobState};
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 /// The first port the daemon probe tries.
 pub const PORT_START: u16 = 6800;
@@ -46,6 +47,49 @@ pub fn probe_port(start: u16, count: u16, is_free: impl Fn(u16) -> bool) -> Opti
             return Some(port);
         }
     }
+    None
+}
+
+/// The sidecar's file name. Downloads is Windows-only in both editions, so
+/// this is a plain `.exe`.
+const SIDECAR_NAME: &str = "aria2c.exe";
+
+/// Resolves the bundled downloader: the copy beside the running executable
+/// first — both build scripts place one there for deployed builds — then the
+/// repo copy. `exe` and `repo_fallback` are injected so tests do not depend
+/// on the deployment layout.
+pub fn resolve_sidecar(exe: Option<&Path>, repo_fallback: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = exe.and_then(Path::parent) {
+        let candidate = dir.join(SIDECAR_NAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    repo_fallback
+        .filter(|path| path.is_file())
+        .map(Path::to_path_buf)
+}
+
+/// Where the bundled `aria2c.exe` lives, or `None` when neither the deployed
+/// copy beside the executable nor the repo copy exists.
+pub fn sidecar_path() -> Option<PathBuf> {
+    resolve_sidecar(
+        std::env::current_exe().ok().as_deref(),
+        repo_sidecar().as_deref(),
+    )
+}
+
+/// The repo copy of the sidecar, baked in at compile time from this crate's
+/// manifest directory. Only debug builds fall back to it: a deployed release
+/// exe carries its own copy beside it.
+#[cfg(debug_assertions)]
+fn repo_sidecar() -> Option<PathBuf> {
+    let candidate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecar/aria2c.exe");
+    candidate.is_file().then_some(candidate)
+}
+
+#[cfg(not(debug_assertions))]
+fn repo_sidecar() -> Option<PathBuf> {
     None
 }
 
@@ -383,5 +427,38 @@ mod tests {
         assert!(!apply_status(&mut job, &status, 3));
         assert_eq!(job.state, JobState::Installing);
         assert_eq!(job.downloaded_bytes, 0);
+    }
+
+    #[test]
+    fn sidecar_prefers_the_copy_beside_the_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("g-spot.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        let beside = dir.path().join(SIDECAR_NAME);
+        std::fs::write(&beside, b"sidecar").unwrap();
+        let repo = dir.path().join("repo").join(SIDECAR_NAME);
+        std::fs::create_dir(repo.parent().unwrap()).unwrap();
+        std::fs::write(&repo, b"repo copy").unwrap();
+        assert_eq!(resolve_sidecar(Some(&exe), Some(&repo)), Some(beside));
+    }
+
+    #[test]
+    fn sidecar_falls_back_to_the_repo_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("g-spot.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        let repo = dir.path().join(SIDECAR_NAME);
+        std::fs::write(&repo, b"repo copy").unwrap();
+        assert_eq!(resolve_sidecar(Some(&exe), Some(&repo)), Some(repo));
+    }
+
+    #[test]
+    fn sidecar_is_none_when_no_copy_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("g-spot.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        let missing = dir.path().join("gone.exe");
+        assert_eq!(resolve_sidecar(Some(&exe), Some(&missing)), None);
+        assert_eq!(resolve_sidecar(None, None), None);
     }
 }
