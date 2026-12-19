@@ -969,10 +969,15 @@ impl Shelf {
             .enumerate()
             .map(|(index, target)| {
                 let target = *target;
+                use crate::discovery::MenuTarget;
+                use gspot_discovery::OpenTarget;
                 let label = match target {
-                    gspot_discovery::OpenTarget::Store => self.t("discoveryOpenStore"),
-                    gspot_discovery::OpenTarget::Appnetica => self.t("discoverySearchAppnetica"),
-                    gspot_discovery::OpenTarget::FitGirl => self.t("discoverySearchFitgirl"),
+                    MenuTarget::Browser(OpenTarget::Store) => self.t("discoveryOpenStore"),
+                    MenuTarget::Browser(OpenTarget::Appnetica) => {
+                        self.t("discoverySearchAppnetica")
+                    }
+                    MenuTarget::Browser(OpenTarget::FitGirl) => self.t("discoverySearchFitgirl"),
+                    MenuTarget::Download => self.t("discoveryDownload"),
                 };
                 self.dialog_button(
                     pal,

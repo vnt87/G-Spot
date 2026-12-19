@@ -25,12 +25,15 @@ pub const ROW_HOME: usize = 20;
 /// Controller cursor while the launcher is minimized (same row id as the Tauri edition).
 pub const ROW_PAD_MOUSE: usize = 22;
 
+/// The Downloads queue (same row id as the Tauri edition).
+pub const ROW_DOWNLOADS: usize = 23;
+
 /// Rows each tab shows, in order (row numbers match the old Settings screen).
 pub const TABS: [(Tab, &str, &[usize]); 5] = [
     (
         Tab::General,
         "settingsGeneral",
-        &[0, 1, 4, 9, 10, ROW_HOME, ROW_PAD_MOUSE],
+        &[0, 1, 4, 9, 10, ROW_HOME, ROW_PAD_MOUSE, ROW_DOWNLOADS],
     ),
     (Tab::Audio, "settingsAudio", &[5, 6, 7]),
     (Tab::Controls, "settingsControlsTab", &[2]),
@@ -111,6 +114,9 @@ pub struct Settings {
     pub home_owner: home::Owner,
     /// Whether the Home button row is listed (see `rows_of`).
     pub home_shown: bool,
+    /// Where closing Settings returns to: the Downloads screen when it was
+    /// opened from there, the shelf otherwise (see `open_settings`).
+    pub return_to_downloads: bool,
 }
 
 impl Default for Settings {
@@ -126,6 +132,7 @@ impl Default for Settings {
             git_control: 0,
             home_owner: home::Owner::default(),
             home_shown: false,
+            return_to_downloads: false,
         }
     }
 }
@@ -147,6 +154,7 @@ fn valid_key(key: &str) -> bool {
 
 impl Shelf {
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings.return_to_downloads = matches!(self.screen, Screen::Downloads);
         self.refresh_home();
         self.settings.tab = Tab::General;
         self.settings.row = rows_of(Tab::General, self.settings.home_shown)[0];
@@ -163,7 +171,12 @@ impl Shelf {
 
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.settings.key_draft.clear();
-        self.set_screen(Screen::Shelf, cx);
+        let screen = if std::mem::take(&mut self.settings.return_to_downloads) {
+            Screen::Downloads
+        } else {
+            Screen::Shelf
+        };
+        self.set_screen(screen, cx);
     }
 
     fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -335,6 +348,7 @@ impl Shelf {
                 crate::padmouse::set_enabled(next);
                 cx.notify();
             }
+            ROW_DOWNLOADS => self.open_downloads(cx),
             _ => self.close_settings(cx),
         }
     }
@@ -1375,6 +1389,44 @@ impl Shelf {
                     cx,
                 )
             }
+            ROW_DOWNLOADS => {
+                let active = self
+                    .download_jobs
+                    .iter()
+                    .filter(|job| job.state != "installed")
+                    .count();
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(18.0))
+                    .child(div().text_size(px(19.0)).text_color(rgb(pal.muted)).child(
+                        if active > 0 {
+                            self.tf("downloadsActiveCount", &[("count", active.to_string())])
+                        } else {
+                            String::new()
+                        },
+                    ))
+                    .child(
+                        self.chip(
+                            pal,
+                            "open-downloads".into(),
+                            self.t("downloadsOpen"),
+                            self.settings.row == ROW_DOWNLOADS,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.activate_row(ROW_DOWNLOADS, cx)),
+                        ),
+                    )
+                    .into_any_element();
+                self.row_shell(
+                    ROW_DOWNLOADS,
+                    pal,
+                    self.t("downloads"),
+                    self.t("downloadsDescription"),
+                    control,
+                    cx,
+                )
+            }
             _ => {
                 let on = self.keep_awake();
                 let control =
@@ -1419,7 +1471,11 @@ mod tests {
         assert_eq!(move_row(Tab::General, 10, 1, false), ROW_PAD_MOUSE);
         assert_eq!(
             move_row(Tab::General, ROW_PAD_MOUSE, 1, false),
-            ROW_PAD_MOUSE
+            ROW_DOWNLOADS
+        );
+        assert_eq!(
+            move_row(Tab::General, ROW_DOWNLOADS, 1, false),
+            ROW_DOWNLOADS
         );
         assert_eq!(move_row(Tab::General, 0, -1, false), 0);
         assert_eq!(move_row(Tab::Controls, 2, 1, false), 2);
@@ -1428,7 +1484,7 @@ mod tests {
     #[test]
     fn home_row_is_listed_only_when_shown() {
         assert!(!rows_of(Tab::General, false).contains(&ROW_HOME));
-        assert_eq!(rows_of(Tab::General, true).last(), Some(&ROW_PAD_MOUSE));
+        assert_eq!(rows_of(Tab::General, true).last(), Some(&ROW_DOWNLOADS));
         // Hidden: Down from the row before it skips straight to the pad mouse row.
         assert_eq!(move_row(Tab::General, 10, 1, false), ROW_PAD_MOUSE);
         assert_eq!(move_row(Tab::General, 10, 1, true), ROW_HOME);
@@ -1451,6 +1507,7 @@ mod tests {
         let mut expected: Vec<usize> = (0..=11).collect();
         expected.extend(13..=20);
         expected.push(ROW_PAD_MOUSE);
+        expected.push(ROW_DOWNLOADS);
         assert_eq!(seen, expected);
         assert_eq!(
             rows_of(Tab::SaveSync, false),

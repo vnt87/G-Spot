@@ -840,6 +840,52 @@ static EN: &[(&str, &str)] = &[
         "Filled bar: your PC. Marks: the game's minimum and recommended.",
     ),
     ("saveSyncSyncing", "Syncing saves…"),
+    ("discoveryDownload", "Download"),
+    ("discoveryDownloadLabel", "Download {title}"),
+    ("downloads", "Downloads"),
+    ("downloadsOpen", "Open downloads"),
+    ("downloadsClose", "Close downloads"),
+    ("downloadsControls", "Download controls"),
+    (
+        "downloadsDescription",
+        "FitGirl repacks from Discovery download here and install themselves.",
+    ),
+    ("downloadsActiveCount", "{count} downloads in progress"),
+    (
+        "downloadsEmpty",
+        "No downloads yet. Open a game in Discovery and pick Download.",
+    ),
+    (
+        "downloadsIntro",
+        "Repacks download in the background. Finished games install themselves and land on your shelf.",
+    ),
+    ("downloadStateQueued", "Queued"),
+    ("downloadStateFetchingMetadata", "Preparing"),
+    ("downloadStateDownloading", "Downloading"),
+    ("downloadStatePaused", "Paused"),
+    ("downloadStateStalled", "Stalled"),
+    ("downloadStateInstalling", "Installing"),
+    ("downloadStateInstalled", "Installed"),
+    ("downloadStateError", "Failed"),
+    ("downloadProgress", "Download progress"),
+    ("downloadBytesOf", "{done} of {total}"),
+    ("downloadSpeed", "{speed}/s"),
+    ("downloadUnknownSize", "Size unknown"),
+    ("downloadPause", "Pause"),
+    ("downloadResume", "Resume"),
+    ("downloadCancel", "Cancel"),
+    ("downloadRetry", "Retry"),
+    ("downloadOpenFolder", "Open folder"),
+    ("downloadRemoveFiles", "Delete repack files"),
+    ("downloadRepick", "Choose another game file"),
+    ("downloadRepickLabel", "Game files in the install folder"),
+    ("downloadRepickLoading", "Looking for game files…"),
+    (
+        "downloadRepickNone",
+        "No game files were found in the install folder.",
+    ),
+    ("downloadCurrentFile", "Current file"),
+    ("downloadActivate", "Activate"),
 ];
 
 static VI: &[(&str, &str)] = &[
@@ -1608,6 +1654,52 @@ static VI: &[(&str, &str)] = &[
         "Thanh đầy: máy của bạn. Vạch đánh dấu: mức tối thiểu và đề nghị của trò chơi.",
     ),
     ("saveSyncSyncing", "Đang đồng bộ save…"),
+    ("discoveryDownload", "Tải xuống"),
+    ("discoveryDownloadLabel", "Tải {title} về"),
+    ("downloads", "Tải xuống"),
+    ("downloadsOpen", "Mở danh sách tải xuống"),
+    ("downloadsClose", "Đóng danh sách tải xuống"),
+    ("downloadsControls", "Điều khiển tải xuống"),
+    (
+        "downloadsDescription",
+        "Bản repack FitGirl từ Discovery tải về đây và tự cài đặt.",
+    ),
+    ("downloadsActiveCount", "{count} lượt tải đang tiến hành"),
+    (
+        "downloadsEmpty",
+        "Chưa có lượt tải nào. Hãy mở trò chơi trong Discovery và chọn Tải xuống.",
+    ),
+    (
+        "downloadsIntro",
+        "Bản repack tải nền phía sau. Trò chơi cài xong sẽ tự lên kệ của bạn.",
+    ),
+    ("downloadStateQueued", "Trong hàng đợi"),
+    ("downloadStateFetchingMetadata", "Đang chuẩn bị"),
+    ("downloadStateDownloading", "Đang tải"),
+    ("downloadStatePaused", "Tạm dừng"),
+    ("downloadStateStalled", "Bị nghẽn"),
+    ("downloadStateInstalling", "Đang cài đặt"),
+    ("downloadStateInstalled", "Đã cài đặt"),
+    ("downloadStateError", "Thất bại"),
+    ("downloadProgress", "Tiến trình tải xuống"),
+    ("downloadBytesOf", "{done} / {total}"),
+    ("downloadSpeed", "{speed}/s"),
+    ("downloadUnknownSize", "Chưa rõ dung lượng"),
+    ("downloadPause", "Tạm dừng"),
+    ("downloadResume", "Tiếp tục"),
+    ("downloadCancel", "Hủy"),
+    ("downloadRetry", "Thử lại"),
+    ("downloadOpenFolder", "Mở thư mục"),
+    ("downloadRemoveFiles", "Xóa tệp repack"),
+    ("downloadRepick", "Chọn tệp trò chơi khác"),
+    ("downloadRepickLabel", "Tệp trò chơi trong thư mục cài đặt"),
+    ("downloadRepickLoading", "Đang tìm tệp trò chơi…"),
+    (
+        "downloadRepickNone",
+        "Không tìm thấy tệp trò chơi nào trong thư mục cài đặt.",
+    ),
+    ("downloadCurrentFile", "Tệp hiện tại"),
+    ("downloadActivate", "Kích hoạt"),
 ];
 
 static ERRORS_VI: &[(&str, &str)] = &[
@@ -1782,7 +1874,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 348 + 31 + 15 + 10 + 2 + 2 + 3);
+        assert_eq!(en.len(), 348 + 34 + 31 + 15 + 10 + 2 + 2 + 3);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

@@ -231,6 +231,30 @@ impl Shelf {
                 };
                 hints.push(self.hint(back, self.t("back"), pal));
             }
+            Screen::Downloads => {
+                hints.push(self.hint(
+                    self.kbd(pal, if pad { "D-pad ↑ ↓" } else { "↑ ↓" }),
+                    self.t("move"),
+                    pal,
+                ));
+                hints.push(self.hint(
+                    self.kbd(pal, if pad { "D-pad ← →" } else { "← →" }),
+                    self.t("choose"),
+                    pal,
+                ));
+                let activate = if pad {
+                    self.pad_button(pal, 0)
+                } else {
+                    self.kbd(pal, "Enter")
+                };
+                hints.push(self.hint(activate, self.t("downloadActivate"), pal));
+                let back = if pad {
+                    self.pad_button(pal, 1)
+                } else {
+                    self.kbd(pal, "Esc")
+                };
+                hints.push(self.hint(back, self.t("back"), pal));
+            }
             _ if self.mode == crate::discovery::Mode::Discovery => {
                 hints.extend(self.discovery_hints(pal));
             }
@@ -329,6 +353,12 @@ impl Shelf {
 
     fn header(&self, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let in_settings = matches!(self.screen, Screen::Settings);
+        let in_downloads = matches!(self.screen, Screen::Downloads);
+        let active_downloads = self
+            .download_jobs
+            .iter()
+            .filter(|job| job.state != "installed")
+            .count();
         let (h, m) = platform::local_time();
         let pad = self.pad.connected;
         div()
@@ -370,6 +400,44 @@ impl Shelf {
                     )
                     .child(
                         div()
+                            .id("downloads-button")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .px(px(22.0))
+                            .py(px(8.0))
+                            .rounded(px(999.0))
+                            .border_2()
+                            .border_color(rgb(if in_downloads {
+                                pal.signal
+                            } else {
+                                pal.panel_edge
+                            }))
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::BOLD)
+                            .cursor_pointer()
+                            .child(self.t("downloads"))
+                            .when(active_downloads > 0, |d| {
+                                d.child(
+                                    div()
+                                        .min_w(px(30.0))
+                                        .h(px(30.0))
+                                        .px(px(8.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(px(999.0))
+                                        .bg(rgb(pal.signal))
+                                        .text_color(rgb(0x0B0D12))
+                                        .text_size(px(16.0))
+                                        .font_weight(FontWeight::BLACK)
+                                        .child(active_downloads.to_string()),
+                                )
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_downloads(cx))),
+                    )
+                    .child(
+                        div()
                             .id("menu-button")
                             .px(px(22.0))
                             .py(px(8.0))
@@ -386,7 +454,9 @@ impl Shelf {
                             .child(self.t("settings"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let cmd = Cmd::Settings;
-                                if matches!(this.screen, Screen::Shelf | Screen::Settings) {
+                                if matches!(this.screen, Screen::Downloads) {
+                                    this.open_settings(cx);
+                                } else if matches!(this.screen, Screen::Shelf | Screen::Settings) {
                                     this.command(cmd, window, cx);
                                 }
                             })),
@@ -1936,6 +2006,7 @@ impl Render for Shelf {
             self.selected().map(|g| color(&g.accent))
         };
         let in_settings = matches!(self.screen, Screen::Settings | Screen::Ignored(_));
+        let in_downloads = matches!(self.screen, Screen::Downloads);
         let backdrop = if discovering {
             self.discovery.selected().and_then(|g| {
                 self.discovery
@@ -1948,10 +2019,12 @@ impl Render for Shelf {
                 .and_then(|g| self.backdrops.get(&g.id).or_else(|| self.covers.get(&g.id)))
         }
         .cloned()
-        .filter(|_| !in_settings);
+        .filter(|_| !in_settings && !in_downloads);
         let backdrop_missing = backdrop.is_none();
 
-        let body: AnyElement = if in_settings {
+        let body: AnyElement = if in_downloads {
+            self.render_downloads(&pal, cx)
+        } else if in_settings {
             self.render_settings(&pal, cx)
         } else if discovering && self.discovery.setup {
             self.discovery_setup(&pal, cx)
@@ -2077,7 +2150,7 @@ impl Render for Shelf {
             })
             // Accent glow behind the hero.
             .when_some(
-                accent.filter(|_| !in_settings && backdrop_missing),
+                accent.filter(|_| !in_settings && !in_downloads && backdrop_missing),
                 |d, accent| {
                     d.child(div().absolute().top_0().left_0().right_0().h(px(620.0)).bg(
                         linear_gradient(

@@ -28,6 +28,8 @@ dist-ssr
 # Save sync (per-machine: device id, folder, baselines, backups, manifest cache)
 data/savesync.json
 data/savesync/
+data/downloads.json
+data/downloads/
 crates/*/target/
 iced-app/target/
 

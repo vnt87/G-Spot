@@ -8,6 +8,7 @@ mod controller;
 mod cursor;
 mod discovery;
 mod discovery_ui;
+mod downloads;
 mod extras;
 mod flows;
 mod gamepad;
@@ -86,6 +87,8 @@ pub enum Cmd {
     ToggleMode,
     /// Discovery: reopen the genre setup screen.
     Genres,
+    /// Open the Downloads screen, or close it again.
+    Download,
 }
 
 pub struct Reorder {
@@ -196,6 +199,8 @@ pub enum Screen {
     /// Discovery: the browser-links menu for the focused game. The payload
     /// picks the target; the shelf stays visible behind the overlay.
     DiscoveryOpen(usize),
+    /// Downloads: FitGirl repacks being fetched and installed.
+    Downloads,
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
@@ -259,6 +264,14 @@ pub struct Shelf {
     hands_off: bool,
     /// Whether the app is hiding the pointer, and where it last was.
     pointer: PointerMode,
+    /// The Downloads queue as the screen shows it.
+    pub download_jobs: Vec<downloads::DownloadJobView>,
+    /// Focused card, and the focused control inside it (-1 = the card itself).
+    pub download_focus: usize,
+    pub download_action: isize,
+    /// The open exe re-pick section, if any.
+    pub repick: Option<downloads::Repick>,
+    pub download_scroll: gpui::ScrollHandle,
 }
 
 /// The OS pointer in physical screen pixels.
@@ -346,6 +359,11 @@ impl Shelf {
         })
         .detach();
 
+        let downloads_paths = downloads::DownloadsPaths::from_library(&path).ok();
+        let download_jobs = downloads_paths
+            .as_ref()
+            .map(|paths| downloads::load_view(&paths.downloads_path))
+            .unwrap_or_default();
         let sync = savesync::SyncState::load(&path);
         let mut settings = settings::Settings::default();
         settings.device_draft = sync.config.device_name.clone();
@@ -389,6 +407,11 @@ impl Shelf {
             remember_at: None,
             hands_off: false,
             pointer: PointerMode::default(),
+            download_jobs,
+            download_focus: 0,
+            download_action: -1,
+            repick: None,
+            download_scroll: downloads::new_scroll(),
         };
         this.refresh_motion();
         this.load_covers();
@@ -415,6 +438,14 @@ impl Shelf {
         this.start_scan(false, true, cx);
         // Retry any save push that failed last time.
         this.sync_retry_pending(cx);
+        // Downloads: poll aria2 in the background and stop the sidecar on quit.
+        if let Some(paths) = downloads_paths {
+            downloads::start_polling(cx, paths);
+        }
+        cx.on_app_quit(|_this, _cx| async {
+            downloads::shutdown_daemon();
+        })
+        .detach();
         this
     }
 
@@ -593,6 +624,8 @@ impl Shelf {
         }
 
         let was_connected = self.pad.connected;
+        // Downloads steps once per press, so movement doesn't repeat there.
+        self.pad.repeat_movement = !matches!(self.screen, Screen::Downloads);
         let events = self.pad.poll();
         if was_connected != self.pad.connected {
             cx.notify();
@@ -615,6 +648,7 @@ impl Shelf {
 
     fn handle_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) {
         let in_settings = matches!(self.screen, Screen::Settings);
+        let in_downloads = matches!(self.screen, Screen::Downloads);
         let in_picker = matches!(self.screen, Screen::Cover(_));
         let in_browse = matches!(self.screen, Screen::Browse(_));
         let in_discovery_shelf =
@@ -640,7 +674,7 @@ impl Shelf {
             Pad::Next => Cmd::Remove,
             Pad::Prev => return,
             Pad::MuteHold => {
-                if !in_settings {
+                if !in_settings && !in_downloads {
                     self.toggle_bgm(cx);
                 }
                 return;
@@ -654,6 +688,10 @@ impl Shelf {
         let key = event.keystroke.key.as_str();
         // Hold-to-repeat for movement: 380 ms first delay, then 160 ms.
         let movement = matches!(key, "left" | "right" | "up" | "down");
+        // Downloads steps once per press: no hold-to-repeat.
+        if movement && event.is_held && matches!(self.screen, Screen::Downloads) {
+            return;
+        }
         if movement && event.is_held {
             let wait = if self.moved_once {
                 REPEAT
@@ -707,6 +745,7 @@ impl Shelf {
             "up" => Cmd::Up,
             "down" => Cmd::Down,
             "d" if !event.is_held && ctrl && event.keystroke.modifiers.shift => Cmd::ToggleMode,
+            "d" if !event.is_held && !ctrl => Cmd::Download,
             "enter" if !event.is_held && searching => Cmd::Search,
             "enter" if !event.is_held => Cmd::Confirm,
             "space" if !event.is_held => Cmd::Space,
@@ -744,6 +783,10 @@ impl Shelf {
             self.toggle_bgm(cx);
             return;
         }
+        if cmd == Cmd::Download {
+            self.toggle_downloads(cx);
+            return;
+        }
         match self.screen {
             Screen::Shelf => self.shelf_cmd(cmd, window, cx),
             Screen::Settings => self.settings_cmd(cmd, window, cx),
@@ -761,6 +804,7 @@ impl Shelf {
             Screen::Sync(_) => self.sync_cmd(cmd, cx),
             Screen::Browse(_) => self.browse_cmd(cmd, cx),
             Screen::DiscoveryOpen(choice) => self.discovery_open_cmd(cmd, choice, cx),
+            Screen::Downloads => self.downloads_cmd(cmd, window, cx),
         }
     }
 
@@ -909,7 +953,11 @@ impl Shelf {
     }
 
     pub fn open_controller(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.screen, Screen::Shelf | Screen::Settings) || !self.pad.connected {
+        if !matches!(
+            self.screen,
+            Screen::Shelf | Screen::Settings | Screen::Downloads
+        ) || !self.pad.connected
+        {
             return;
         }
         self.controllers = controller::connected();

@@ -51,6 +51,8 @@ pub struct Gamepad {
     pub connected: bool,
     /// True when the last poll saw a pressed button or a moved stick on any pad.
     pub touched: bool,
+    /// Whether held movement repeats. Set by the caller before each poll.
+    pub repeat_movement: bool,
 }
 
 impl Gamepad {
@@ -119,7 +121,8 @@ impl Gamepad {
                 }
                 (true, Some(i)) => {
                     // Only movement repeats; buttons fire once per press.
-                    if matches!(pad, Pad::Left | Pad::Right | Pad::Up | Pad::Down)
+                    if self.repeat_movement
+                        && matches!(pad, Pad::Left | Pad::Right | Pad::Up | Pad::Down)
                         && now >= self.held[i].1
                     {
                         fired.push(pad);

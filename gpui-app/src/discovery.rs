@@ -264,15 +264,28 @@ impl Discovery {
 
 const HTTPS_PREFIX: &str = "https://";
 
-/// The browser targets the open menu offers for `game`: its store page when
-/// the catalog has one, then the two name searches. Never empty.
-pub fn open_targets(game: &gspot_discovery::MatchedGame) -> Vec<gspot_discovery::OpenTarget> {
+/// One entry of the open menu: a browser link, or the in-app download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuTarget {
+    Browser(gspot_discovery::OpenTarget),
+    Download,
+}
+
+/// The targets the open menu offers for `game`: its store page when the
+/// catalog has one, the Appnetica search, then the in-app Download when the
+/// catalog has a repack magnet, otherwise the FitGirl search. Never empty.
+pub fn open_targets(game: &gspot_discovery::MatchedGame) -> Vec<MenuTarget> {
+    use gspot_discovery::OpenTarget;
     let mut targets = Vec::with_capacity(3);
     if game.has_store_page {
-        targets.push(gspot_discovery::OpenTarget::Store);
+        targets.push(MenuTarget::Browser(OpenTarget::Store));
     }
-    targets.push(gspot_discovery::OpenTarget::Appnetica);
-    targets.push(gspot_discovery::OpenTarget::FitGirl);
+    targets.push(MenuTarget::Browser(OpenTarget::Appnetica));
+    targets.push(if game.has_magnet {
+        MenuTarget::Download
+    } else {
+        MenuTarget::Browser(OpenTarget::FitGirl)
+    });
     targets
 }
 
@@ -382,7 +395,7 @@ impl Shelf {
     /// Opens the focused game in `target` in the default browser: its GOG
     /// store page, or a search for its name on appnetica.com or
     /// fitgirl-repacks.site.
-    pub fn open_link(&mut self, target: gspot_discovery::OpenTarget, cx: &mut Context<Self>) {
+    pub fn open_link(&mut self, target: MenuTarget, cx: &mut Context<Self>) {
         if self.mode != Mode::Discovery
             || !matches!(self.screen, crate::Screen::Shelf)
             || self.discovery.setup
@@ -391,6 +404,22 @@ impl Shelf {
         }
         let Some(game) = self.discovery.selected() else {
             return;
+        };
+        let target = match target {
+            MenuTarget::Browser(target) => target,
+            MenuTarget::Download => {
+                // A game already in the queue just opens the screen; otherwise
+                // queue it first (a refusal shows as a toast).
+                let id = game.id.clone();
+                if !self.download_jobs.iter().any(|job| job.game_id == id)
+                    && let Err(message) = self.downloads_start(&id, cx)
+                {
+                    self.say(message);
+                }
+                self.open_downloads(cx);
+                cx.notify();
+                return;
+            }
         };
         let result = open_target_url(&game.id, target).and_then(|url| open_in_browser(&url));
         if let Err(message) = result {
@@ -703,14 +732,31 @@ mod tests {
         assert_eq!(
             open_targets(&with_page),
             vec![
-                OpenTarget::Store,
-                OpenTarget::Appnetica,
-                OpenTarget::FitGirl
+                MenuTarget::Browser(OpenTarget::Store),
+                MenuTarget::Browser(OpenTarget::Appnetica),
+                MenuTarget::Browser(OpenTarget::FitGirl)
             ]
         );
         assert_eq!(
             open_targets(&without),
-            vec![OpenTarget::Appnetica, OpenTarget::FitGirl]
+            vec![
+                MenuTarget::Browser(OpenTarget::Appnetica),
+                MenuTarget::Browser(OpenTarget::FitGirl)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_game_with_a_repack_offers_download_instead_of_the_fitgirl_search() {
+        use gspot_discovery::OpenTarget;
+        let mut game = matched("a", &["Action"]);
+        game.has_magnet = true;
+        assert_eq!(
+            open_targets(&game),
+            vec![
+                MenuTarget::Browser(OpenTarget::Appnetica),
+                MenuTarget::Download
+            ]
         );
     }
 
