@@ -1,8 +1,8 @@
 # Downloads: fetch a FitGirl repack and install it without leaving the app
 
-Status: phases 0–5 shipped (catalog, crate, sidecar, Tauri and GPUI
-integration). Phase 6 is partly open: the metadata-fetch timeout with a search
-fallback, reduced-motion handling and the Tauri-side docs. Decisions below are
+Status: phases 0–6 shipped. A job with no progress for 120 s shows as stalled
+(crate), and stalled or failed jobs offer "Search on FitGirl" as the fallback.
+Still to do by hand: the manual end-to-end check below. Decisions below are
 locked; the plan is phased so each phase ships on its own.
 
 ## Goal

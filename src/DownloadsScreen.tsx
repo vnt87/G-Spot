@@ -20,6 +20,7 @@ type DownloadsScreenProps = {
   onRetry: (jobId: string) => void;
   onPause: (jobId: string) => void;
   onResume: (jobId: string) => void;
+  onSearch: (jobId: string) => void;
   onOpenFolder: (jobId: string) => void;
   onRemoveFiles: (jobId: string) => void;
   onRepick: (job: DownloadJob) => void;
@@ -59,6 +60,7 @@ export default function DownloadsScreen(props: DownloadsScreenProps) {
     onFocus,
     onCancel,
     onRetry,
+    onSearch,
     onPause,
     onResume,
     onOpenFolder,
@@ -173,6 +175,11 @@ export default function DownloadsScreen(props: DownloadsScreenProps) {
                     {job.state === "error" && (
                       <button type="button" className="key-button" onClick={() => onRetry(job.gameId)}>
                         {t("downloadRetry")}
+                      </button>
+                    )}
+                    {(job.state === "stalled" || job.state === "error") && (
+                      <button type="button" className="key-button" onClick={() => onSearch(job.gameId)}>
+                        {t("downloadSearchFitgirl")}
                       </button>
                     )}
                     {canRemove && (

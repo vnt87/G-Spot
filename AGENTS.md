@@ -47,6 +47,7 @@ src-tauri/
   src/savesync.rs     Save sync commands and launch hooks (logic lives in crates/savesync)
   src/discovery.rs    Discovery commands: hardware snapshot, setup, covers (logic lives in crates/discovery)
   src/padmouse.rs     Controller cursor and Alt+Tab while minimized: window-state glue (logic lives in crates/padmouse)
+  src/downloads.rs    Downloads: FitGirl repacks via the bundled aria2 sidecar, silent install, shelf registration; commands `downloads_*`, event `downloads://state` (logic lives in crates/downloads)
   src/update.rs       In-app updates from GitHub Releases: opt-in check, install gates, updater plugin
 crates/
   savesync/           gspot-savesync: manifest, snapshots, conflict engine, folder transport (no Tokio, no network)
@@ -108,6 +109,11 @@ Called from `src/shelf.ts` with `invoke`:
 | `update_install` | — | `void`; starts download, verify, and install in the background. Progress arrives on `update://state`. Errors are `update:*` codes (`game-running`, `none`, `unsupported`) |
 | `update_cancel` | — | `void`; cancels only while downloading |
 | `set_update_check_on_launch` | `{ enabled: boolean }` | `void` |
+| `downloads_status` | — | `DownloadsStatus` (the whole queue; `downloads.json` beside `library.json`, shared with the GPUI edition) |
+| `downloads_start` | `{ gameId }` | `DownloadsStatus`; queues the catalog game's FitGirl magnet (errors if no repack or already queued) |
+| `downloads_pause` / `downloads_resume` / `downloads_cancel` / `downloads_retry` | `{ gameId }` | `DownloadsStatus` |
+| `downloads_open_folder` / `downloads_remove_files` | `{ gameId }` | `void` (remove refused while downloading or installing) |
+| `downloads_exe_choices` / `downloads_repick_exe` | `{ gameId[, exe] }` | `ExeChoice[]` / `DownloadsStatus` (re-pick the installed game's exe) |
 | `steamgriddb_status` | — | `boolean` |
 | `set_steamgriddb_key` | `{ key: string \| null }` | `boolean` |
 | `search_artwork` | `{ gameId: string }` | `ArtSearch` |

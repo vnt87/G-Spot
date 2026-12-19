@@ -1621,6 +1621,14 @@ export default function App() {
     [showToast],
   );
 
+  /// The fallback for a dead or stuck magnet: the FitGirl search page.
+  const searchJobOnFitgirl = useCallback(
+    (jobId: string) => {
+      openDiscoveryLink(jobId, "fitgirl").catch((error: unknown) => showToast(messageFor(error)));
+    },
+    [showToast],
+  );
+
   const openJobFolder = useCallback(
     (jobId: string) => {
       void openDownloadFolder(jobId).catch((error: unknown) => showToast(messageFor(error)));
@@ -3206,6 +3214,7 @@ export default function App() {
             onRetry={(jobId) => runDownloadAction(retryDownload, jobId)}
             onPause={(jobId) => runDownloadAction(pauseDownload, jobId)}
             onResume={(jobId) => runDownloadAction(resumeDownload, jobId)}
+            onSearch={searchJobOnFitgirl}
             onOpenFolder={openJobFolder}
             onRemoveFiles={removeJobFiles}
             onRepick={toggleRepick}

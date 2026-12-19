@@ -316,7 +316,7 @@ fn checked_open_url(
 }
 
 #[cfg(windows)]
-fn open_in_browser(url: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(url: &str) -> Result<(), String> {
     use windows::{
         Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
         core::{HSTRING, w},

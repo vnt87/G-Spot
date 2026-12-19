@@ -911,6 +911,7 @@ kbd {
   .led,
   .hero-copy,
   .settings,
+  .downloads-screen,
   .backdrop-image,
   .shelf {
     animation: none;
@@ -936,7 +937,9 @@ kbd {
   .preference-toggle-indicator,
   .preference-toggle-indicator::after,
   .card.has-art .card-copy,
-  .battery-meter-fill {
+  .battery-meter-fill,
+  .download-card,
+  .download-progress-bar {
     transition: none;
   }
 

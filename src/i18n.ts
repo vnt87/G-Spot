@@ -471,6 +471,7 @@ const en = {
   downloadRepickNone: "No game files were found in the install folder.",
   downloadCurrentFile: "Current file",
   downloadActivate: "Activate",
+  downloadSearchFitgirl: "Search on FitGirl",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -946,6 +947,7 @@ const vi: Record<TranslationKey, string> = {
   downloadRepickNone: "Không tìm thấy tệp trò chơi nào trong thư mục cài đặt.",
   downloadCurrentFile: "Tệp hiện tại",
   downloadActivate: "Kích hoạt",
+  downloadSearchFitgirl: "Tìm trên FitGirl",
 };
 
 export function translate(

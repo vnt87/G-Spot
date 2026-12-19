@@ -886,6 +886,7 @@ static EN: &[(&str, &str)] = &[
     ),
     ("downloadCurrentFile", "Current file"),
     ("downloadActivate", "Activate"),
+    ("downloadSearchFitgirl", "Search on FitGirl"),
 ];
 
 static VI: &[(&str, &str)] = &[
@@ -1700,6 +1701,7 @@ static VI: &[(&str, &str)] = &[
     ),
     ("downloadCurrentFile", "Tệp hiện tại"),
     ("downloadActivate", "Kích hoạt"),
+    ("downloadSearchFitgirl", "Tìm trên FitGirl"),
 ];
 
 static ERRORS_VI: &[(&str, &str)] = &[
@@ -1874,7 +1876,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 348 + 34 + 31 + 15 + 10 + 2 + 2 + 3);
+        assert_eq!(en.len(), 348 + 35 + 31 + 15 + 10 + 2 + 2 + 3);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

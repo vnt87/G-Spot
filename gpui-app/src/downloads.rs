@@ -162,6 +162,8 @@ pub enum Control {
     Resume,
     Cancel,
     Retry,
+    /// Fallback for a stuck or dead magnet: the FitGirl search page.
+    SearchFitgirl,
     RemoveFiles,
     OpenFolder,
     Repick,
@@ -184,6 +186,9 @@ pub fn job_controls(job: &DownloadJobView) -> Vec<Control> {
     if job.state == "error" {
         controls.push(Control::Retry);
     }
+    if matches!(job.state, "stalled" | "error") {
+        controls.push(Control::SearchFitgirl);
+    }
     if matches!(job.state, "installed" | "error" | "paused" | "stalled") {
         controls.push(Control::RemoveFiles);
     }
@@ -203,6 +208,7 @@ impl Control {
             Control::Resume => t("downloadResume"),
             Control::Cancel => t("downloadCancel"),
             Control::Retry => t("downloadRetry"),
+            Control::SearchFitgirl => t("downloadSearchFitgirl"),
             Control::RemoveFiles => t("downloadRemoveFiles"),
             Control::OpenFolder => t("downloadOpenFolder"),
             Control::Repick => t("downloadRepick"),
@@ -1618,6 +1624,16 @@ impl Shelf {
             Control::Resume => self.downloads_resume(&game_id, cx),
             Control::Cancel => self.downloads_cancel(&game_id, cx),
             Control::Retry => self.downloads_retry(&game_id, cx),
+            Control::SearchFitgirl => {
+                let result = crate::discovery::open_target_url(
+                    &game_id,
+                    gspot_discovery::OpenTarget::FitGirl,
+                )
+                .and_then(|url| crate::discovery::open_in_browser(&url));
+                if let Err(error) = result {
+                    self.say(error);
+                }
+            }
             Control::RemoveFiles => self.downloads_remove_files(&game_id, cx),
             Control::OpenFolder => self.downloads_open_folder(&game_id, cx),
             Control::Repick => self.toggle_repick(&game_id, cx),
@@ -2146,6 +2162,18 @@ mod tests {
             vec![
                 Control::Cancel,
                 Control::Retry,
+                Control::SearchFitgirl,
+                Control::RemoveFiles,
+                Control::OpenFolder
+            ]
+        );
+        job.state = "stalled";
+        assert_eq!(
+            job_controls(&job),
+            vec![
+                Control::Resume,
+                Control::Cancel,
+                Control::SearchFitgirl,
                 Control::RemoveFiles,
                 Control::OpenFolder
             ]
