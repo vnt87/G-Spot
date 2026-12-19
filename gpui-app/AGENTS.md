@@ -55,6 +55,7 @@ gpui-app/
     platform.rs   animations setting, display wake lock, clock
     tray.rs       minimize to tray: hidden window, notification icon, Home watcher (XInputGetStateEx ordinal 100)
     home.rs       Home button owner (Game Bar / Steam) and the Game Bar takeover in HKCU
+    downloads.rs  Downloads screen (`Screen::Downloads`): FitGirl repacks via the bundled aria2 sidecar, silent install, shelf registration; logic is the shared crates/downloads crate, state in `downloads.json` beside `library.json`
     padmouse.rs   glue for the shared crates/padmouse (controller cursor and Alt+Tab while minimized): own 100 ms watcher thread, setting, toast language
 ../scripts/build-gpui.ps1        build + deploy + desktop shortcut
 ../data/                         shared dev library and state
@@ -93,6 +94,7 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 - Exit (Esc / B) offers Cancel, Minimize to tray and Quit. Minimize to tray hides the window (`ShowWindow SW_HIDE`) and adds a notification icon; `Shelf::tick` pauses while hidden. Tray click, its menu, or a Home press restores it. `tray::quit` removes the icon before `cx.quit()`.
 - Settings > General shows a Home button row only while Steam or Game Bar owns Home (or the takeover is on). The takeover writes `HKCU\Software\Microsoft\GameBar\UseNexusForGameBarEnabled` = 0 and stores the old value (-1 when absent) in `state.json` as `gamebar_home_original`, which the Tauri edition also reads.
 - Settings > General > Controller cursor (row 22, `pad_mouse` in `state.json`, shared with the Tauri edition) turns on the shared `crates/padmouse` mode: while the window is minimized or hidden to the tray and no tracked game runs, the right stick moves the cursor, A/B click, the left stick scrolls and holding Select opens Alt+Tab. `padmouse.rs` runs its own thread because the UI tick may not run for a hidden window. Home also restores a plain-minimized window unless a tracked game is running (see ADR 0003).
+- Downloads (`D` toggles it, the header Downloads button with an active-count badge, or Settings > General row 23). A Discovery game with a FitGirl magnet shows **Download** in its open menu instead of the FitGirl search. `downloads::start_polling` is one detached `cx.spawn` loop (not a second tick): each round (aria2 spawn, RPC, queue update) runs on the background executor and is delivered with `this.update`; installers run detached per finished download. Up/Down move cards, Left/Right move the card's controls, Enter/A press, Esc/B/Start close, and there is no hold-to-repeat (`Gamepad::repeat_movement` is off there). Games install to `<drive>:\Games\<Game>`; the exe is picked by heuristic and can be re-picked. The aria2 child is killed from `cx.on_app_quit`; a force-killed app leaves it running until the next launch.
 - Errors become a 4.2 s toast, localized when a Vietnamese translation exists.
 
 ### Input map

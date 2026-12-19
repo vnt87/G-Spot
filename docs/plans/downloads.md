@@ -1,7 +1,9 @@
 # Downloads: fetch a FitGirl repack and install it without leaving the app
 
-Status: planned. Decisions below are locked; the plan is phased so each phase
-ships on its own.
+Status: phases 0–5 shipped (catalog, crate, sidecar, Tauri and GPUI
+integration). Phase 6 is partly open: the metadata-fetch timeout with a search
+fallback, reduced-motion handling and the Tauri-side docs. Decisions below are
+locked; the plan is phased so each phase ships on its own.
 
 ## Goal
 
