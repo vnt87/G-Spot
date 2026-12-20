@@ -38,12 +38,7 @@ import {
   nativeTelemetryIsTrustworthyFor,
   type NativeControllerDetails,
 } from "./controllerDetails";
-import {
-  resetGamepadHolds,
-  shouldToggleBgm,
-  updateGamepadHolds,
-  type LongPressState,
-} from "./audioShortcuts";
+import { shouldToggleBgm } from "./audioShortcuts";
 import {
   beginReorder,
   buildReorderItems,
@@ -128,6 +123,15 @@ import "./App.css";
 // The three choices on the exit dialog, in left-to-right order.
 type ExitChoice = "cancel" | "tray" | "exit";
 const EXIT_CHOICES: readonly ExitChoice[] = ["cancel", "tray", "exit"];
+
+type ShelfMenuEntry = "play" | "move" | "remove" | "uninstall";
+
+const SHELF_MENU_LABELS: Record<ShelfMenuEntry, TranslationKey> = {
+  play: "menuPlay",
+  move: "menuMove",
+  remove: "menuRemove",
+  uninstall: "menuUninstall",
+};
 
 /// Labels and accessible names for the Discovery open-menu options.
 const OPEN_MENU_LABELS: Record<DiscoveryLink, TranslationKey> = {
@@ -362,6 +366,14 @@ export default function App() {
   openMenuRef.current = openMenu;
   const openMenuButtonsRef = useRef<(HTMLButtonElement | null)[]>([]);
   const openMenuPreviousFocusRef = useRef<HTMLElement | null>(null);
+  /// The shelf game menu: the chosen entry's index, or null when closed.
+  const [shelfMenu, setShelfMenu] = useState<number | null>(null);
+  const shelfMenuRef = useRef<number | null>(null);
+  shelfMenuRef.current = shelfMenu;
+  const shelfMenuEntriesRef = useRef<ShelfMenuEntry[]>([]);
+  const shelfMenuButtonsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const shelfMenuPreviousFocusRef = useRef<HTMLElement | null>(null);
+  const [platformOs, setPlatformOs] = useState<string | null>(null);
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [uninstallPlan, setUninstallPlan] = useState<UninstallPlan | null>(null);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
@@ -399,7 +411,6 @@ export default function App() {
   const languageRef = useRef(language);
   const controllerSchemeRef = useRef(controllerScheme);
   const audioPreferencesRef = useRef(audioPreferences);
-  const gamepadHoldsRef = useRef(new Map<number, LongPressState>());
   const gameTrackedRef = useRef<boolean | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsWasOpen = useRef(false);
@@ -1172,6 +1183,7 @@ export default function App() {
     let cancelled = false;
     getPlatformInfo()
       .then((info) => {
+        if (!cancelled) setPlatformOs(info.os);
         if (!cancelled) setKeepDisplayAwakeSupported(info.keepDisplayAwake);
         if (!cancelled) setPadMouseSupported(info.padMouse);
         if (!cancelled) setDiscoverySupported(info.discovery);
@@ -1430,6 +1442,7 @@ export default function App() {
           fileBrowserOpenRef.current ||
           pickerRef.current !== null ||
           openMenuRef.current !== null ||
+          shelfMenuRef.current !== null ||
           customGameCandidatesRef.current !== null,
         reordering: reorderRef.current !== null,
       }),
@@ -2136,6 +2149,85 @@ export default function App() {
     };
   }, [activate]);
 
+  // The shelf's game menu: Play, Move, Remove from G-Spot, Uninstall. Each
+  // entry only calls the handler the old dedicated shortcut used.
+  const shelfMenuGame = games[index];
+  const shelfMenuEntries: ShelfMenuEntry[] = shelfMenuGame
+    ? [
+        ...(shelfMenuGame.ready ? (["play"] as const) : []),
+        "move" as const,
+        "remove" as const,
+        ...(platformOs === "windows" || (platformOs === "linux" && shelfMenuGame.source === "steam")
+          ? (["uninstall"] as const)
+          : []),
+      ]
+    : [];
+  shelfMenuEntriesRef.current = shelfMenuEntries;
+
+  const openShelfMenu = useCallback(() => {
+    if (
+      shelfMenuRef.current !== null ||
+      modeRef.current !== "local" ||
+      screenRef.current !== "shelf" ||
+      !gamesRef.current[indexRef.current] ||
+      shelfMenuEntriesRef.current.length === 0 ||
+      controllerDetailsRef.current ||
+      exitOpenRef.current ||
+      uninstallOpenRef.current ||
+      saveSyncOpenRef.current ||
+      ignoredOpenRef.current ||
+      fileBrowserOpenRef.current ||
+      pickerRef.current !== null ||
+      reorderRef.current !== null ||
+      customGameCandidatesRef.current !== null
+    ) {
+      return;
+    }
+    shelfMenuPreviousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    shelfMenuRef.current = 0;
+    setShelfMenu(0);
+  }, []);
+
+  const closeShelfMenu = useCallback(() => {
+    shelfMenuRef.current = null;
+    setShelfMenu(null);
+    shelfMenuPreviousFocusRef.current?.focus({ preventScroll: true });
+    shelfMenuPreviousFocusRef.current = null;
+  }, []);
+
+  /// Left/Right and Up/Down stop at the ends: the menu does not wrap.
+  const stepShelfMenu = useCallback((delta: number) => {
+    const current = shelfMenuRef.current;
+    const count = shelfMenuEntriesRef.current.length;
+    if (current === null || count === 0) return;
+    const next = Math.max(0, Math.min(count - 1, current + delta));
+    shelfMenuRef.current = next;
+    setShelfMenu(next);
+  }, []);
+
+  const confirmShelfMenu = useCallback(
+    (chosen?: number) => {
+      const entry = shelfMenuEntriesRef.current[chosen ?? shelfMenuRef.current ?? 0];
+      shelfMenuRef.current = null;
+      setShelfMenu(null);
+      // Hand focus back first, so the next dialog remembers the shelf, not the menu button.
+      shelfMenuPreviousFocusRef.current?.focus({ preventScroll: true });
+      shelfMenuPreviousFocusRef.current = null;
+      if (entry === "play") activateRef.current();
+      else if (entry === "move") startReorder();
+      else if (entry === "remove") {
+        void openUninstall();
+        openRemoveConfirmation();
+      } else if (entry === "uninstall") void openUninstall();
+    },
+    [openRemoveConfirmation, openUninstall, startReorder],
+  );
+
+  useEffect(() => {
+    if (shelfMenu !== null) shelfMenuButtonsRef.current[shelfMenu]?.focus();
+  }, [shelfMenu]);
+
   const openArtPicker = useCallback(async () => {
     const game = gamesRef.current[indexRef.current];
     if (!game || uninstallOpenRef.current) return;
@@ -2323,6 +2415,25 @@ export default function App() {
         }
         return;
       }
+      if (shelfMenuRef.current !== null) {
+        if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          closeShelfMenu();
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+          event.preventDefault();
+          stepShelfMenu(-1);
+        } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+          event.preventDefault();
+          stepShelfMenu(1);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          stepShelfMenu(event.shiftKey ? -1 : 1);
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          confirmShelfMenu();
+        }
+        return;
+      }
       if (event.key === "F11" && isDesktop()) {
         event.preventDefault();
         void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
@@ -2386,9 +2497,12 @@ export default function App() {
         } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           discoveryMoveRef.current(event.key === "ArrowLeft" ? -1 : 1);
-        } else if (event.key === "Enter") {
+        } else if (event.key === "Enter" || event.key === "`") {
           event.preventDefault();
           openOpenMenu();
+        } else if (event.key === "PageUp" || event.key === "PageDown") {
+          event.preventDefault();
+          switchMode(event.key === "PageUp" ? "local" : "discovery");
         } else if (event.key === ",") {
           event.preventDefault();
           openSettings();
@@ -2557,9 +2671,12 @@ export default function App() {
       } else if (event.key === "c" || event.key === "C") {
         event.preventDefault();
         void openArtPicker();
-      } else if (event.key === "u" || event.key === "U" || event.key === "Delete") {
+      } else if (event.key === "`") {
         event.preventDefault();
-        void openUninstall();
+        openShelfMenu();
+      } else if (event.key === "PageUp" || event.key === "PageDown") {
+        event.preventDefault();
+        switchMode(event.key === "PageUp" ? "local" : "discovery");
       } else if (event.key === "s" || event.key === "S") {
         event.preventDefault();
         openSaveSync();
@@ -2576,15 +2693,12 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, dismissCustomGamesReview, moveCustomGamesFocus, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeShelfMenu, confirmShelfMenu, openShelfMenu, stepShelfMenu, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
 
   useEffect(() => {
     const held = new Map<string, number>();
     let frame = 0;
     let previousA = false;
-    const resetGamepadHoldsOnHide = () => resetGamepadHolds(gamepadHoldsRef.current);
-    document.addEventListener("visibilitychange", resetGamepadHoldsOnHide);
-
     const press = (active: boolean, key: string, now: number, fire: () => void) => {
       if (!active) {
         held.delete(key);
@@ -2614,6 +2728,7 @@ export default function App() {
     let previousLeftBumper = false;
     let previousSelect = false;
     let previousR3 = false;
+    let previousL3 = false;
     let wasConnected = false;
     let controllerSignature = "";
 
@@ -2632,8 +2747,8 @@ export default function App() {
         let start = false;
         let buttonSelect = false;
         let buttonR3 = false;
+        let buttonL3 = false;
         let connected = false;
-        const leftBumperInputs: Array<{ index: number; leftBumper: boolean }> = [];
         const pads = navigator.getGamepads();
         const availableControllers: ControllerInfo[] = [];
         for (const pad of pads) {
@@ -2649,12 +2764,12 @@ export default function App() {
           buttonB = buttonB || Boolean(pad.buttons[1]?.pressed);
           buttonY = buttonY || Boolean(pad.buttons[3]?.pressed);
           buttonX = buttonX || Boolean(pad.buttons[2]?.pressed);
-          leftBumperInputs.push({ index: pad.index, leftBumper: Boolean(pad.buttons[4]?.pressed) });
           leftBumper = leftBumper || Boolean(pad.buttons[4]?.pressed);
           rightBumper = rightBumper || Boolean(pad.buttons[5]?.pressed);
           start = start || Boolean(pad.buttons[9]?.pressed);
           buttonSelect = buttonSelect || Boolean(pad.buttons[8]?.pressed);
           buttonR3 = buttonR3 || Boolean(pad.buttons[11]?.pressed);
+          buttonL3 = buttonL3 || Boolean(pad.buttons[10]?.pressed);
         }
         if (padInputActive(pads)) markHandsOff("pad");
         if (connected !== wasConnected) {
@@ -2666,9 +2781,10 @@ export default function App() {
           controllerSignature = signature;
           setControllers(availableControllers);
         }
-        if (screenRef.current === "settings" || screenRef.current === "downloads") {
-          resetGamepadHolds(gamepadHoldsRef.current);
-        } else if (updateGamepadHolds(gamepadHoldsRef.current, leftBumperInputs, now)) toggleBgm();
+        // L3 mutes the background music everywhere except Settings and Downloads.
+        if (buttonL3 && !previousL3 && screenRef.current !== "settings" && screenRef.current !== "downloads") {
+          toggleBgm();
+        }
         if (fileBrowserOpenRef.current) {
           const send = fileBrowserInputRef.current;
           if (send) {
@@ -2750,6 +2866,12 @@ export default function App() {
             else if (uninstallChoiceRef.current === "remove") openRemoveConfirmation();
             else closeUninstall();
           }
+        } else if (shelfMenuRef.current !== null) {
+          held.clear();
+          if ((left && !previousLeft) || (up && !previousUp)) stepShelfMenu(-1);
+          if ((right && !previousRight) || (down && !previousDown)) stepShelfMenu(1);
+          if (buttonB && !previousB) closeShelfMenu();
+          else if (buttonA && !previousA) confirmShelfMenu();
         } else if (pickerRef.current) {
           held.clear();
           if ((left && !previousLeft) || (up && !previousUp)) movePicker(-1);
@@ -2849,7 +2971,9 @@ export default function App() {
             if (buttonY && !previousY) setupUiRef.current.reopen();
             press(left && !right, "left", now, () => discoveryMoveRef.current(-1));
             press(right && !left, "right", now, () => discoveryMoveRef.current(1));
-            if (buttonSelect && !previousSelect) switchMode();
+            if (leftBumper && !previousLeftBumper) switchMode("local");
+            if (rightBumper && !previousRightBumper) switchMode("discovery");
+            if (buttonSelect && !previousSelect) openOpenMenu();
             if (buttonA && !previousA) openOpenMenu();
             if (buttonX && !previousX) openControllerDetails();
             if (start && !previousStart) openSettings();
@@ -2866,8 +2990,9 @@ export default function App() {
             if (buttonA && !previousA) activateRef.current();
             if (buttonY && !previousY) void openArtPicker();
             if (buttonX && !previousX) openControllerDetails();
-            if (rightBumper && !previousRightBumper) void openUninstall();
-            if (buttonSelect && !previousSelect) switchMode();
+            if (leftBumper && !previousLeftBumper) switchMode("local");
+            if (rightBumper && !previousRightBumper) switchMode("discovery");
+            if (buttonSelect && !previousSelect) openShelfMenu();
             if (buttonR3 && !previousR3) openSaveSync();
             if (up && !previousUp) startReorder();
             if (start && !previousStart) openSettings();
@@ -2888,9 +3013,9 @@ export default function App() {
         previousLeftBumper = leftBumper;
         previousSelect = buttonSelect;
         previousR3 = buttonR3;
+        previousL3 = buttonL3;
       } else {
         held.clear();
-        resetGamepadHolds(gamepadHoldsRef.current);
         previousA = false;
         previousB = false;
         previousStart = false;
@@ -2904,16 +3029,16 @@ export default function App() {
         previousLeftBumper = false;
         previousSelect = false;
         previousR3 = false;
+        previousL3 = false;
       }
       frame = window.requestAnimationFrame(loop);
     };
 
     frame = window.requestAnimationFrame(loop);
     return () => {
-      document.removeEventListener("visibilitychange", resetGamepadHoldsOnHide);
       window.cancelAnimationFrame(frame);
     };
-  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
+  }, [cancelExit, cancelReorder, cancelRemoveConfirmation, chooseArt, chooseExit, moveExit, sendToTray, chooseUninstall, closeControllerDetails, closeSettings, closeUninstall, commitReorder, confirmExit, confirmRemoveFromShelf, confirmUninstall, moveSettingsControl, moveSettingsFocus, stepSettingsTab, move, movePicker, nudgeControllerScheme, nudgeLanguage, nudgeTheme, openArtPicker, openControllerDetails, openExit, openRemoveConfirmation, openSaveSync, openSettings, openUninstall, removeArt, shiftReorder, startReorder, switchMode, modeSwitchAllowed, toggleBgm, closeShelfMenu, confirmShelfMenu, openShelfMenu, stepShelfMenu, closeOpenMenu, confirmOpenMenu, openOpenMenu, stepOpenMenu, activateDownloads, closeDownloads, moveDownloadsCard, moveDownloadsControl, openDownloads]);
 
   useEffect(() => {
     const onKeyDown = () => markHandsOff("keys");
@@ -2995,7 +3120,7 @@ export default function App() {
       />
       <div className="glow" />
       {reorderState && <div className="reorder-dim" aria-hidden="true" />}
-      <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
+      <header className="top" inert={exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null}>
         <div className="brand">
           <img className="brand-logo" src="/g-spot-logo.svg" alt="" aria-hidden="true" />
           <span className="wordmark">G-Spot</span>
@@ -3118,7 +3243,7 @@ export default function App() {
           index={discovery.index}
           art={discovery.art}
           hideCoverLabels={hideCoverLabels}
-          inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null || openMenu !== null}
+          inert={exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null || openMenu !== null}
           onSelect={(next) => discovery.setIndex(next)}
           onActivate={openOpenMenu}
         />
@@ -3127,7 +3252,7 @@ export default function App() {
       <section
         className="hero"
         id={downloadsOpen ? "downloads-panel" : undefined}
-        inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}
+        inert={exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null}
         aria-live={settingsOpen || downloadsOpen ? undefined : "polite"}
       >
         {settingsOpen ? (
@@ -3254,7 +3379,7 @@ export default function App() {
         )}
       </section>
 
-      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} inert={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null}>
+      <div className={reorderState ? "shelf is-rearranging" : "shelf"} ref={shelfRef} aria-hidden={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null} inert={settingsOpen || downloadsOpen || exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null}>
         {liftedGame && reorderState && reorderPhase && (
           <article
             className={`card reorder-lifted is-${reorderPhase}`}
@@ -3391,7 +3516,7 @@ export default function App() {
       </>
       )}
 
-      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : downloadsOpen ? t("downloadsControls") : t("shelfControls")}>
+      <footer className="hints" inert={exitOpen || controllerDetailsOpen || uninstallOpen || shelfMenu !== null || saveSyncDialog !== null} aria-label={settingsOpen ? t("settingsControls") : downloadsOpen ? t("downloadsControls") : t("shelfControls")}>
         {reorderState ? (
           <>
             <p>
@@ -3475,8 +3600,12 @@ export default function App() {
               <span>{t("discoveryGenresButton")}</span>
             </p>
             <p>
-              <kbd>{controllerConnected ? "Select" : "Ctrl+Shift+D"}</kbd>
-              <span>{t("modeLocal")}</span>
+              <kbd>{controllerConnected ? "Select" : "`"}</kbd>
+              <span>{t("shelfMenuHint")}</span>
+            </p>
+            <p>
+              <kbd>{controllerConnected ? "LB / RB" : "PgUp / PgDn"}</kbd>
+              <span>{t("switchModeHint")}</span>
             </p>
             <p>
               <kbd>{controllerConnected ? "Start" : ","}</kbd>
@@ -3501,8 +3630,8 @@ export default function App() {
             )}
             {selected && (
               <p>
-                {controllerConnected ? <GamepadButtonHint index={5} scheme={controllerScheme} /> : <kbd>U</kbd>}
-                <span>{t("uninstall")}</span>
+                <kbd>{controllerConnected ? "Select" : "`"}</kbd>
+                <span>{t("shelfMenuHint")}</span>
               </p>
             )}
             {selected && saveSync?.enabled && saveSync.games.some((entry) => entry.id === selected.id && entry.eligible) && (
@@ -3517,8 +3646,8 @@ export default function App() {
             </p>
             {discoverySupported && (
               <p>
-                <kbd>{controllerConnected ? "Select" : "Ctrl+Shift+D"}</kbd>
-                <span>{t("modeDiscovery")}</span>
+                <kbd>{controllerConnected ? "LB / RB" : "PgUp / PgDn"}</kbd>
+                <span>{t("switchModeHint")}</span>
               </p>
             )}
             <p>
@@ -3532,7 +3661,7 @@ export default function App() {
           </>
         )}
         <p className="hint-quiet">
-          <kbd>{controllerConnected ? t("holdLbForMute") : "M"}</kbd>
+          <kbd>{controllerConnected ? t("pressL3ForMute") : "M"}</kbd>
           <span>{t(audioPreferences.bgmEnabled ? "muteBgmHint" : "unmuteBgmHint")}</span>
         </p>
         {controllerConnected && (
@@ -3723,6 +3852,55 @@ export default function App() {
                     cancel: gamepadButtonLabel(1, controllerScheme),
                   })
                 : t("chooseConfirmCancelKeyboard")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {shelfMenu !== null && selected && (
+        <div className="art-picker exit-overlay">
+          <div
+            className="exit-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="shelf-menu-title"
+          >
+            <p className="eyebrow">{t("shelfMenuTitle")}</p>
+            <h2 id="shelf-menu-title">{selected.title}</h2>
+            <div className="exit-actions">
+              {shelfMenuEntries.map((entry, entryIndex) => (
+                <button
+                  key={entry}
+                  ref={(element) => {
+                    shelfMenuButtonsRef.current[entryIndex] = element;
+                  }}
+                  type="button"
+                  className={
+                    shelfMenu === entryIndex
+                      ? entry === "uninstall"
+                        ? "art-button is-danger is-focused"
+                        : "art-button is-focused"
+                      : entry === "uninstall"
+                        ? "art-button is-danger"
+                        : "art-button"
+                  }
+                  onFocus={() => {
+                    shelfMenuRef.current = entryIndex;
+                    setShelfMenu(entryIndex);
+                  }}
+                  onClick={() => confirmShelfMenu(entryIndex)}
+                >
+                  {t(SHELF_MENU_LABELS[entry])}
+                </button>
+              ))}
+            </div>
+            <p className="exit-hint">
+              {controllerConnected
+                ? t("shelfMenuGamepad", {
+                    confirm: gamepadButtonLabel(0, controllerScheme),
+                    cancel: gamepadButtonLabel(1, controllerScheme),
+                  })
+                : t("shelfMenuKeyboard")}
             </p>
           </div>
         </div>

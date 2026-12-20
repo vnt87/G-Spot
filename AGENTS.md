@@ -38,7 +38,7 @@ src/
   types.ts            Game, GameDraft, Shelf, ThemeName
   sampleLibrary.ts    preview games + accent palette
   saveSync.ts         Save sync IPC wrappers, types, and settings-row helpers
-  SaveSyncDialog.tsx  per-game Save sync dialog (S / Select)
+  SaveSyncDialog.tsx  per-game Save sync dialog (S / R3)
   App.css             all styling; Night base + Physical/Famicom overrides under theme selectors
 src-tauri/
   src/main.rs         binary entry
@@ -170,7 +170,8 @@ Rust structs use `#[serde(rename_all = "camelCase")]`; command failures are `Res
 
 | Context | Keyboard | Gamepad (standard mapping) |
 | --- | --- | --- |
-| Shelf | Ctrl+Shift+D toggles Local/Discovery (gamepad Select; browse-only, ←/→ only), S Save sync (gamepad R3), ←/→ move, Enter activate, C cover art, U/Delete uninstall, I controller details, ↑ settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, RB (5) uninstall, Start (9) settings, B (1) exit confirmation |
+| Shelf | `` ` `` game menu (Local: Play, Move, Remove from G-Spot, Uninstall; Discovery: the same open menu as Enter), PageUp/PageDown Local/Discovery (Ctrl+Shift+D also toggles; Discovery is browse-only, ←/→ only), S Save sync, M mute BGM, ←/→ move, Enter activate, C cover art, I controller details, ↑ rearrange, `,` settings, Esc/Backspace exit confirmation, F11 fullscreen | D-pad 12–15 or left stick move, A (0) activate, X (2) controller details, Y (3) cover art, Select (8) game menu (Discovery: open menu), LB (4)/RB (5) Local/Discovery, R3 (11) Save sync, L3 (10) mute BGM, Start (9) settings, D-pad up rearrange, B (1) exit confirmation |
+| Shelf game menu | ←/→ or ↑/↓ choose (no wrap, first entry selected), Enter confirm, Esc/Backspace cancel | D-pad / stick choose, A confirm, B cancel |
 | Controller details | Enter/Esc/Backspace close | A (0) or B (1) close |
 | Exit confirmation | ←/→ choose (Cancel, Minimize to tray, Quit; no wrap), Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |
 | Uninstall | ←/→ choose, Enter confirm, Esc/Backspace cancel | D-pad / stick left/right choose, A confirm, B cancel |

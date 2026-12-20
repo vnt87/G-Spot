@@ -37,12 +37,13 @@ gpui-app/
     main.rs       Shelf state, screens, input → Cmd dispatch, tick loop, window setup
     ui.rs         rendering: header, hero, card row, footer hints, all dialogs
     settings.rs   settings tabs/rows, key entry, settings rendering
+    game_menu.rs  the per-game menu (Select / backtick): Play, Move, Remove from G-Spot, Uninstall; each entry reuses an existing flow
     flows.rs      rearranging, cover picker, uninstall/remove, custom-games review
     extras.rs     launcher autoscan, cover loading, background artwork queue
     library.rs    Game model, library.json (v1/v2) load/save/validate, steam:// rules
     state.rs      state.json (snake_case; unknown keys preserved)
     theme.rs      Night / Physical / Famicom palettes
-    gamepad.rs    XInput polling → Pad events (repeat, LB long press)
+    gamepad.rs    XInput polling → Pad events (repeat; L3 press = mute)
     controller.rs label schemes (PlayStation/Xbox/Nintendo), battery info
     launch.rs     start programs, detect exit
     scan.rs       Steam / Epic / GOG / custom-folder discovery
@@ -101,7 +102,8 @@ Assets are shared with the Tauri app and embedded with `include_bytes!`: `public
 
 | Context | Keyboard | Gamepad (XInput) |
 | --- | --- | --- |
-| Shelf | Ctrl+Shift+D toggles Local/Discovery (gamepad Select; browse-only), S Save sync (gamepad R3), ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, U/Delete uninstall or remove, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, RB uninstall/remove, X controller info, hold LB 1 s mute music, B exit |
+| Shelf | PgUp/PgDn (gamepad LB/RB) switch Local/Discovery (Ctrl+Shift+D also toggles; Discovery is browse-only), backtick (gamepad Select) opens the game menu, S Save sync (gamepad R3), ←/→ move, Enter activate/link, ↑ rearrange, `,` settings, C cover art, I controller info (pad connected), M mute music, F11 fullscreen, Esc/Backspace exit | D-pad or left stick move, A activate, Up rearrange, Start settings, Y cover art, X controller info, L3 mute music, B exit |
+| Game menu | Up/Down choose, Enter confirm, Esc/backtick close | D-pad choose, A confirm, B/Select close |
 | Rearranging | ←/→ move gap, ↓/Enter drop, Esc cancel | D-pad/stick, Down or A drop, B cancel |
 | Settings | PgUp/PgDn tabs, ↑/↓ rows, ←/→ choose, Enter/Space toggle, Esc close | LB/RB tabs, D-pad rows/choose, A toggle, X controller info, B/Start close |
 | Cover picker | Arrows browse, Enter apply, S search by name, Delete remove, Esc/C back | D-pad/stick browse, A apply, RB search by name, X remove, B/Y back |

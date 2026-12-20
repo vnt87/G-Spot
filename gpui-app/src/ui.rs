@@ -281,12 +281,6 @@ impl Shelf {
                         self.kbd(pal, "C")
                     };
                     hints.push(self.hint(cover, self.t("cover"), pal));
-                    let un = if pad {
-                        self.pad_button(pal, 5)
-                    } else {
-                        self.kbd(pal, "U")
-                    };
-                    hints.push(self.hint(un, self.t("uninstall"), pal));
                 }
                 if let Some(game) = self.selected()
                     && self.sync.config.enabled
@@ -304,7 +298,12 @@ impl Shelf {
                     pal,
                 ));
                 hints.push(self.hint(
-                    self.kbd(pal, if pad { "Select" } else { "Ctrl+Shift+D" }),
+                    self.kbd(pal, if pad { "Select" } else { "`" }),
+                    self.t("menuTitle"),
+                    pal,
+                ));
+                hints.push(self.hint(
+                    self.kbd(pal, if pad { "RB" } else { "PgDn" }),
                     self.t("modeDiscovery"),
                     pal,
                 ));
@@ -329,7 +328,7 @@ impl Shelf {
             self.kbd(
                 pal,
                 if pad {
-                    self.t("holdLbForMute")
+                    self.t("muteButton")
                 } else {
                     "M".to_string()
                 },
@@ -2060,6 +2059,7 @@ impl Render for Shelf {
             Screen::Ignored(list) => dialog = Some(self.ignored_dialog(list, &pal, cx)),
             Screen::Sync(d) => dialog = Some(self.sync_dialog(d, &pal, cx)),
             Screen::Browse(b) => dialog = Some(self.browse_dialog(b, &pal, cx)),
+            Screen::GameMenu(choice) => dialog = Some(self.game_menu_dialog(*choice, &pal, cx)),
             Screen::DiscoveryOpen(choice) => {
                 dialog = Some(self.discovery_open_dialog(*choice, &pal, cx))
             }

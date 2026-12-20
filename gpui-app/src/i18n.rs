@@ -289,7 +289,7 @@ static EN: &[(&str, &str)] = &[
     ("unmuteBgm", "Unmute background music"),
     ("muteBgmHint", "Mute BGM"),
     ("unmuteBgmHint", "Unmute BGM"),
-    ("holdLbForMute", "Hold LB · 1s"),
+    ("muteButton", "L3"),
     ("rearrange", "Move"),
     ("drop", "Drop"),
     ("reorderStarted", "Rearranging {title}. Choose a position."),
@@ -887,6 +887,10 @@ static EN: &[(&str, &str)] = &[
     ("downloadCurrentFile", "Current file"),
     ("downloadActivate", "Activate"),
     ("downloadSearchFitgirl", "Search on FitGirl"),
+    ("menuTitle", "Game menu"),
+    ("menuPlay", "Play"),
+    ("menuMove", "Move"),
+    ("menuRemove", "Remove from G-Spot"),
 ];
 
 static VI: &[(&str, &str)] = &[
@@ -1083,7 +1087,7 @@ static VI: &[(&str, &str)] = &[
     ("unmuteBgm", "Bật nhạc nền"),
     ("muteBgmHint", "Tắt BGM"),
     ("unmuteBgmHint", "Bật BGM"),
-    ("holdLbForMute", "Giữ LB · 1 giây"),
+    ("muteButton", "L3"),
     ("rearrange", "Di chuyển"),
     ("drop", "Đặt"),
     ("reorderStarted", "Đang sắp xếp {title}. Hãy chọn vị trí."),
@@ -1702,6 +1706,10 @@ static VI: &[(&str, &str)] = &[
     ("downloadCurrentFile", "Tệp hiện tại"),
     ("downloadActivate", "Kích hoạt"),
     ("downloadSearchFitgirl", "Tìm trên FitGirl"),
+    ("menuTitle", "Menu trò chơi"),
+    ("menuPlay", "Chơi"),
+    ("menuMove", "Di chuyển"),
+    ("menuRemove", "Gỡ khỏi G-Spot"),
 ];
 
 static ERRORS_VI: &[(&str, &str)] = &[
@@ -1876,7 +1884,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 348 + 35 + 31 + 15 + 10 + 2 + 2 + 3);
+        assert_eq!(en.len(), 348 + 39 + 31 + 15 + 10 + 2 + 2 + 3);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",

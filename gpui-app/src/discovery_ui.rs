@@ -1069,7 +1069,7 @@ impl Shelf {
             ),
             self.hint(genres, self.t("discoveryGenresButton"), pal),
             self.hint(
-                self.kbd(pal, if pad { "Select" } else { "Ctrl+Shift+D" }),
+                self.kbd(pal, if pad { "LB" } else { "PgUp" }),
                 self.t("modeLocal"),
                 pal,
             ),

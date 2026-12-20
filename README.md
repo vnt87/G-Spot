@@ -187,7 +187,7 @@ To attach or replace a program later:
 
 ### Uninstall a game
 
-Select a game and press **U** / **Delete** (gamepad **RB**). G-Spot finds the game's real uninstaller and shows the source, executable, and mode before you confirm. **Cancel** is the default choice, and the entry stays on the shelf unless the uninstaller finishes and the game is verified gone.
+Select a game, open the game menu with `` ` `` (gamepad **Select**), and choose **Uninstall**. G-Spot finds the game's real uninstaller and shows the source, executable, and mode before you confirm. **Cancel** is the default choice, and the entry stays on the shelf unless the uninstaller finishes and the game is verified gone.
 
 - **GOG (Windows)** runs the uninstaller in quiet mode (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), so it uses GOG's default choices without keyboard prompts. Installed DLC records for that game are removed with it. Uninstallers normally leave saved games in place.
 - **Steam** opens Steam's own uninstall confirmation and waits for the app manifest to disappear on Windows and Linux.
@@ -220,7 +220,7 @@ Open Settings with the header button, **,** on the shelf, or gamepad **Start**.
 - Toggle **Keep display awake** to prevent the display from turning off while G-Spot is visible. It releases the request when minimized or closed and does not prevent system sleep.
 - Toggle **Controller cursor while minimized** (Windows) to drive the mouse and Alt+Tab from the controller while G-Spot is minimized and no tracked game is running. It is off by default.
 - On Windows, **Home button** (shown only while Steam or Game Bar owns it) can take the button over from Game Bar and restores the original setting when turned off.
-- Configure **Save sync** (and Git sync) in its own tab; open it from the shelf with **S** or gamepad **R3** (right stick press). Gamepad **Select** (or **Ctrl+Shift+D**) switches to Discovery, a browse-only shelf of games that should run on this PC (Windows).
+- Configure **Save sync** (and Git sync) in its own tab; open it from the shelf with **S** or gamepad **R3** (right stick press). Gamepad **RB** (or **PageDown** / **Ctrl+Shift+D**) switches to Discovery (**LB** / **PageUp** returns), a browse-only shelf of games that should run on this PC (Windows).
 - Check for updates, or turn on the launch-time check, under **Updates** (Tauri edition; off by default).
 - Add, replace, or remove the SteamGridDB API key.
 - Review installed-launcher scanning and run **Scan now**.
@@ -245,6 +245,9 @@ Press **F11** in the desktop app to toggle fullscreen. The window starts fullscr
 | Shelf | `Enter` | Launch, link, or activate the focused card |
 | Shelf | `C` | Open cover art for the focused game |
 | Shelf | `↑` | Rearrange the focused game |
+| Shelf | `` ` `` | Open the game menu: Play, Move, Remove from G-Spot, Uninstall (in Discovery: the open-links menu) |
+| Shelf | `PageUp` / `PageDown` | Switch to Local / Discovery (`Ctrl+Shift+D` also toggles) |
+| Game menu | `←` `→` `↑` `↓`, `Enter`, `Esc` | Choose (no wrap); confirm; cancel |
 | Shelf | `,` | Open Settings |
 | Shelf / Rearranging | `M` | Toggle background music |
 | Rearranging | `←` / `→` | Move the drop position |
@@ -269,11 +272,12 @@ G-Spot reads standard gamepad mappings through the browser Gamepad API. Most XIn
 | --- | --- |
 | D-pad 12–15 or left stick | Move selection / drop position |
 | D-pad Up | Rearrange the focused game |
-| **LB** held for 1 second | Toggle background music |
+| **L3** (button 10) | Toggle background music |
+| **Select** (button 8) | Open the game menu (Play, Move, Remove from G-Spot, Uninstall); in Discovery, the open-links menu |
+| **LB** / **RB** (buttons 4 / 5) | On the shelf, switch to Local / Discovery (tabs in Settings) |
 | **A** (button 0) | Activate / select |
 | **B** (button 1) | Back / close; on the shelf, open the exit confirmation |
 | **Y** (button 3) | Open cover art for the focused game |
-| **RB** (button 5) | Uninstall the focused game |
 | **X** (button 2) | Open controller details |
 | **Start** (button 9) | Open or close Settings |
 | D-pad Down / **A** while rearranging | Drop the game |

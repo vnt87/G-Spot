@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_BUTTON_FLAGS,
     XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
-    XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER,
-    XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y,
-    XINPUT_STATE, XInputGetState,
+    XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_LEFT_THUMB,
+    XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_START,
+    XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE, XInputGetState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub enum Pad {
     /// B
     Back,
     Start,
-    /// Back / Select: switch between Local and Discovery
+    /// Back / Select: the game menu
     Select,
     /// Right stick press (R3): the Save sync dialog
     StickPress,
@@ -32,7 +32,7 @@ pub enum Pad {
     /// LB / RB taps
     Prev,
     Next,
-    /// LB held for one second: mute or unmute background music.
+    /// L3 press: mute or unmute background music.
     MuteHold,
 }
 
@@ -40,14 +40,11 @@ const DEAD_ZONE: i16 = 16_000;
 const TOUCH_ZONE: i16 = 16_384;
 const FIRST_REPEAT: Duration = Duration::from_millis(380);
 const REPEAT: Duration = Duration::from_millis(160);
-const LONG_PRESS: Duration = Duration::from_millis(1000);
 
 #[derive(Default)]
 pub struct Gamepad {
     /// (input, next repeat deadline)
     held: Vec<(Pad, Instant)>,
-    lb_since: Option<Instant>,
-    lb_fired: bool,
     pub connected: bool,
     /// True when the last poll saw a pressed button or a moved stick on any pad.
     pub touched: bool,
@@ -108,6 +105,7 @@ impl Gamepad {
             (Pad::Info, has(XINPUT_GAMEPAD_X)),
             (Pad::Prev, has(XINPUT_GAMEPAD_LEFT_SHOULDER)),
             (Pad::Next, has(XINPUT_GAMEPAD_RIGHT_SHOULDER)),
+            (Pad::MuteHold, has(XINPUT_GAMEPAD_LEFT_THUMB)),
         ];
 
         let now = Instant::now();
@@ -136,25 +134,12 @@ impl Gamepad {
             }
         }
 
-        // LB held for a second toggles music, once per hold.
-        if has(XINPUT_GAMEPAD_LEFT_SHOULDER) {
-            let since = *self.lb_since.get_or_insert(now);
-            if !self.lb_fired && now.duration_since(since) >= LONG_PRESS {
-                self.lb_fired = true;
-                fired.push(Pad::MuteHold);
-            }
-        } else {
-            self.lb_since = None;
-            self.lb_fired = false;
-        }
         fired
     }
 
     /// Forget held inputs, e.g. after a game closes, so nothing fires spuriously.
     pub fn reset(&mut self) {
         self.held.clear();
-        self.lb_since = None;
-        self.lb_fired = false;
     }
 }
 

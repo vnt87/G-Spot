@@ -11,6 +11,7 @@ mod discovery_ui;
 mod downloads;
 mod extras;
 mod flows;
+mod game_menu;
 mod gamepad;
 mod home;
 mod i18n;
@@ -89,6 +90,8 @@ pub enum Cmd {
     Genres,
     /// Open the Downloads screen, or close it again.
     Download,
+    /// Open the focused game's menu (Select / the backtick key).
+    Menu,
 }
 
 pub struct Reorder {
@@ -201,6 +204,9 @@ pub enum Screen {
     DiscoveryOpen(usize),
     /// Downloads: FitGirl repacks being fetched and installed.
     Downloads,
+    /// The focused game's menu (Play, Move, Remove, Uninstall); the payload is
+    /// the highlighted entry.
+    GameMenu(usize),
 }
 
 /// A launched game we are waiting on. The shelf stays idle until it closes.
@@ -650,7 +656,6 @@ impl Shelf {
         let in_settings = matches!(self.screen, Screen::Settings);
         let in_downloads = matches!(self.screen, Screen::Downloads);
         let in_picker = matches!(self.screen, Screen::Cover(_));
-        let in_browse = matches!(self.screen, Screen::Browse(_));
         let in_discovery_shelf =
             self.mode == discovery::Mode::Discovery && matches!(self.screen, Screen::Shelf);
         let cmd = match pad {
@@ -661,18 +666,17 @@ impl Shelf {
             Pad::Confirm => Cmd::Confirm,
             Pad::Back => Cmd::Back,
             Pad::Start => Cmd::Settings,
-            Pad::Select => Cmd::ToggleMode,
+            Pad::Select => Cmd::Menu,
             Pad::StickPress => Cmd::SaveSync,
             Pad::Cover if in_picker => Cmd::Back,
             Pad::Cover if in_discovery_shelf => Cmd::Genres,
             Pad::Cover => Cmd::Cover,
             Pad::Info if in_picker => Cmd::Remove,
             Pad::Info => Cmd::Info,
-            Pad::Prev if in_settings || in_browse => Cmd::TabPrev,
-            Pad::Next if in_settings || in_browse => Cmd::TabNext,
             Pad::Next if in_picker => Cmd::Search,
-            Pad::Next => Cmd::Remove,
-            Pad::Prev => return,
+            // Tabs in Settings and the browser; Local / Discovery on the shelf.
+            Pad::Prev => Cmd::TabPrev,
+            Pad::Next => Cmd::TabNext,
             Pad::MuteHold => {
                 if !in_settings && !in_downloads {
                     self.toggle_bgm(cx);
@@ -760,6 +764,7 @@ impl Shelf {
             {
                 Cmd::Genres
             }
+            "`" if !event.is_held => Cmd::Menu,
             "c" if !event.is_held => Cmd::Cover,
             "s" if !event.is_held => Cmd::SaveSync,
             "u" | "delete" if !event.is_held => Cmd::Remove,
@@ -805,6 +810,7 @@ impl Shelf {
             Screen::Browse(_) => self.browse_cmd(cmd, cx),
             Screen::DiscoveryOpen(choice) => self.discovery_open_cmd(cmd, choice, cx),
             Screen::Downloads => self.downloads_cmd(cmd, window, cx),
+            Screen::GameMenu(choice) => self.game_menu_cmd(cmd, choice, window, cx),
         }
     }
 
@@ -832,6 +838,16 @@ impl Shelf {
             self.toggle_mode(cx);
             return;
         }
+        // LB / RB (PageUp / PageDown) pick the shelf: Local on the left,
+        // Discovery on the right; pressing toward the current one does nothing.
+        match (cmd.clone(), self.mode) {
+            (Cmd::TabPrev, discovery::Mode::Discovery) | (Cmd::TabNext, discovery::Mode::Local) => {
+                self.toggle_mode(cx);
+                return;
+            }
+            (Cmd::TabPrev | Cmd::TabNext, _) => return,
+            _ => {}
+        }
         if self.mode == discovery::Mode::Discovery {
             if self.discovery.setup {
                 self.setup_cmd(cmd, cx);
@@ -841,7 +857,7 @@ impl Shelf {
             // Confirm opens the browser-links menu for the focused game.
             match cmd {
                 Cmd::Genres => self.open_genres(cx),
-                Cmd::Confirm => {
+                Cmd::Confirm | Cmd::Menu => {
                     if self.discovery.selected().is_some() {
                         self.set_screen(Screen::DiscoveryOpen(0), cx);
                     }
@@ -863,7 +879,7 @@ impl Shelf {
             Cmd::Settings => self.open_settings(cx),
             Cmd::Cover => self.open_cover(cx),
             Cmd::SaveSync => self.open_sync(cx),
-            Cmd::Remove => self.open_manage(cx),
+            Cmd::Menu => self.open_game_menu(cx),
             Cmd::Info if self.pad.connected => self.open_controller(cx),
             Cmd::Back => self.set_screen(Screen::Exit(ExitChoice::Cancel), cx),
             _ => {}
