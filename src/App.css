@@ -3083,114 +3083,550 @@ html[data-theme="famicom"] .discovery-check-rec {
   }
 }
 
-/* Discovery setup: this PC's specs, optional genre chips, one confirm button. */
+/* Discovery setup: decision column on the left, matching guide on the right.
+   Base look is Night; skeu and famicom panels are defined below. */
 .discovery-setup {
   z-index: 2;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 3vh 0 3.2vh;
   animation: rise 340ms var(--ease);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--paper) 30%, transparent) transparent;
+  --ink-on-signal: #0b0d12;
+  --control-border: color-mix(in srgb, var(--paper) 44%, transparent);
+  --check-border: color-mix(in srgb, var(--paper) 55%, transparent);
 }
 
-.discovery-setup h1 {
+.discovery-setup::-webkit-scrollbar {
+  width: 10px;
+}
+
+.discovery-setup::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.discovery-setup::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 30%, transparent);
+  background-clip: padding-box;
+}
+
+.discovery-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(19em, 0.85fr);
+  column-gap: clamp(28px, 3.6vw, 64px);
+  align-items: start;
+}
+
+.discovery-setup-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.discovery-setup-main {
+  min-width: 0;
+}
+
+.discovery-setup-head h1 {
   margin: 0;
   font-family: var(--display);
-  font-size: clamp(40px, 4.6vw, 84px);
+  font-size: clamp(42px, 4.4vw, 82px);
   font-weight: 650;
   line-height: 1;
   letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 
 .discovery-setup .blurb {
-  font-size: clamp(18px, 1.4vw, 26px);
+  max-width: 52ch;
+  font-size: clamp(20px, 1.45vw, 27px);
+}
+
+.discovery-setup-head .blurb {
+  margin-top: 0.5em;
+}
+
+.discovery-setup-section {
+  margin-top: clamp(20px, 2.6vh, 32px);
 }
 
 .discovery-setup-heading {
-  margin: 1.1em 0 0.4em;
-  color: var(--quiet);
-  font-size: clamp(14px, 1vw, 18px);
-  font-weight: 680;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  margin: 0 0 0.55em;
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: clamp(20px, 1.35vw, 26px);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-.discovery-setup-hint {
-  margin: 0 0 0.6em;
-  color: var(--muted);
-  font-size: clamp(15px, 1.1vw, 20px);
+.discovery-setup-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .discovery-setup-specs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
-  gap: 0.6em 2em;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(14px, 1.5vw, 26px);
   margin: 0;
-  padding: 0;
+  padding: clamp(14px, 1.6vh, 22px) 0;
+  border-top: 1px solid color-mix(in srgb, var(--paper) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--paper) 18%, transparent);
   list-style: none;
-  font-size: clamp(15px, 1.1vw, 20px);
 }
 
 .discovery-setup-specs li {
   display: flex;
   flex-direction: column;
-  gap: 0.1em;
+  gap: 0.32em;
+  min-width: 0;
+}
+
+.discovery-setup-label {
+  color: var(--muted);
+  font-size: clamp(18px, 1.1vw, 20px);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.discovery-setup-value {
+  color: var(--paper);
+  font-size: clamp(19px, 1.3vw, 23px);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.discovery-setup-estimate {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.discovery-tier-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  margin-top: 0.3em;
+}
+
+.discovery-tier-count {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  border: 1px solid var(--signal);
+  border-radius: 6px;
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: clamp(16px, 1.05vw, 19px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.discovery-tier-meter,
+.discovery-tier-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.discovery-tier-meter > span,
+.discovery-tier-pips > span {
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 20%, transparent);
+}
+
+.discovery-tier-meter > span.is-filled,
+.discovery-tier-pips > span.is-filled {
+  background: var(--signal);
+}
+
+.discovery-controller-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.discovery-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75em;
+  min-height: 52px;
+  padding: 0.5em 1.1em 0.5em 0.85em;
+  border: 1.5px solid var(--control-border);
+  border-radius: 12px;
+  color: var(--paper);
+  background: transparent;
+  text-align: left;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.discovery-toggle:hover {
+  border-color: var(--signal);
+}
+
+.discovery-toggle:active {
+  transform: translateY(1px);
+}
+
+.discovery-toggle:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 3px;
+}
+
+.discovery-toggle-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.4em;
+  height: 1.4em;
+  border: 2px solid var(--check-border);
+  border-radius: 6px;
+  color: var(--ink-on-signal);
+  font-family: var(--display);
+  font-size: clamp(18px, 1.2vw, 22px);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.discovery-toggle.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+.discovery-toggle.is-on .discovery-toggle-mark {
+  border-color: var(--signal);
+  background: var(--signal);
+}
+
+.discovery-toggle-label {
+  font-family: var(--display);
+  font-size: clamp(19px, 1.35vw, 24px);
+  font-weight: 640;
 }
 
 .discovery-genres {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5em;
+  gap: 0.55em;
 }
 
 .genre-chip {
-  min-height: clamp(36px, 2.4vw, 46px);
-  padding: 0.2em 0.9em;
-  border: 1.5px solid rgba(244, 241, 234, 0.38);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  min-height: 48px;
+  padding: 0.35em 0.95em;
+  border: 1.5px solid var(--control-border);
+  border-radius: 10px;
   background: transparent;
-  color: inherit;
+  color: var(--paper);
   font-family: var(--display);
-  font-size: clamp(14px, 1vw, 19px);
-  font-weight: 640;
-  letter-spacing: 0.06em;
-  cursor: pointer;
+  font-size: clamp(18px, 1.15vw, 21px);
+  font-weight: 600;
+  letter-spacing: 0;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.genre-chip:hover {
+  border-color: var(--signal);
+}
+
+.genre-chip:active {
+  transform: translateY(1px);
+}
+
+.genre-chip:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 3px;
 }
 
 .genre-chip.is-on {
   border-color: var(--signal);
   background: var(--signal);
   color: var(--ink-on-signal, #0b0d12);
+  font-weight: 700;
 }
 
-.genre-chip:focus-visible,
-.discovery-setup-confirm:focus-visible {
-  outline: 3px solid var(--signal);
-  outline-offset: 3px;
+.genre-chip-check {
+  font-size: 0.9em;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .discovery-setup-actions {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 1em 1.5em;
-  margin-top: 1.4em;
+  align-items: center;
+  gap: 0.9em 1.4em;
+  margin-top: clamp(20px, 2.6vh, 32px);
+}
+
+.discovery-setup-confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 62px;
+  padding: 0.7em 1.55em;
+  border: 1.5px solid var(--signal);
+  border-radius: 12px;
+  background: var(--signal);
+  color: var(--ink-on-signal, #0b0d12);
+  font-family: var(--display);
+  font-size: clamp(22px, 1.65vw, 30px);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  transition:
+    filter 150ms ease,
+    transform 120ms ease;
+}
+
+.discovery-setup-confirm:hover {
+  filter: brightness(1.07);
+}
+
+.discovery-setup-confirm:active {
+  transform: translateY(1px);
+}
+
+.discovery-setup-confirm:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 4px;
 }
 
 .discovery-setup-count {
   margin: 0;
+  color: var(--muted);
+  font-size: clamp(18px, 1.25vw, 22px);
+  font-variant-numeric: tabular-nums;
+}
+
+.discovery-setup-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 52px;
+  margin-top: clamp(16px, 2vh, 24px);
+  padding: 0.6em 1.2em;
+  border: 1.5px solid var(--control-border);
+  border-radius: 12px;
   color: var(--paper);
-  font-size: clamp(16px, 1.2vw, 22px);
+  font-family: var(--display);
+  font-size: clamp(19px, 1.3vw, 23px);
+  font-weight: 640;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
 }
 
-html[data-theme="skeu"] .genre-chip,
-html[data-theme="famicom"] .genre-chip {
-  border-color: currentColor;
+.discovery-setup-back:hover {
+  border-color: var(--signal);
 }
 
-html[data-theme="skeu"] .discovery-setup-count,
-html[data-theme="famicom"] .discovery-setup-count {
-  color: inherit;
+.discovery-setup-back:active {
+  transform: translateY(1px);
+}
+
+.discovery-setup-back:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 3px;
+}
+
+@media (max-width: 1180px) {
+  .discovery-setup-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: clamp(20px, 2.6vh, 28px);
+  }
+
+  .discovery-help {
+    max-width: 62em;
+  }
+}
+
+@media (max-width: 860px) {
+  .discovery-setup-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .discovery-setup-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-height: 860px) {
+  .discovery-setup {
+    padding: 1.4vh 0 1.7vh;
+  }
+
+  .discovery-setup-head h1 {
+    font-size: clamp(38px, 3.7vw, 64px);
+  }
+
+  .discovery-setup .blurb {
+    font-size: clamp(18px, 1.3vw, 22px);
+  }
+
+  .discovery-setup-head .blurb {
+    margin-top: 0.35em;
+  }
+
+  .discovery-setup-section {
+    margin-top: clamp(12px, 1.8vh, 19px);
+  }
+
+  .discovery-setup-heading {
+    font-size: clamp(18px, 1.15vw, 21px);
+  }
+
+  .discovery-setup-specs {
+    gap: clamp(10px, 1.1vw, 18px);
+    padding: clamp(9px, 1.1vh, 14px) 0;
+  }
+
+  .discovery-setup-label {
+    font-size: clamp(18px, 1.1vw, 19px);
+  }
+
+  .discovery-setup-value {
+    font-size: clamp(18px, 1.12vw, 20px);
+  }
+
+  .discovery-tier-count {
+    font-size: clamp(18px, 1.05vw, 19px);
+  }
+
+  .discovery-tier-meter > span,
+  .discovery-tier-pips > span {
+    width: 12px;
+    height: 5px;
+  }
+
+  .discovery-toggle {
+    min-height: 46px;
+    padding: 0.4em 0.95em 0.4em 0.75em;
+  }
+
+  .discovery-toggle-mark {
+    font-size: clamp(18px, 1.1vw, 20px);
+  }
+
+  .discovery-toggle-label {
+    font-size: clamp(18px, 1.15vw, 21px);
+  }
+
+  .discovery-genres {
+    gap: 0.4em;
+  }
+
+  .genre-chip {
+    min-height: 44px;
+    padding: 0.28em 0.72em;
+    font-size: clamp(18px, 1.08vw, 19px);
+  }
+
+  .discovery-setup-actions {
+    margin-top: clamp(14px, 2vh, 22px);
+  }
+
+  .discovery-setup-confirm {
+    min-height: 52px;
+    padding: 0.55em 1.35em;
+    font-size: clamp(20px, 1.45vw, 26px);
+  }
+
+  .discovery-setup-count {
+    font-size: clamp(18px, 1.08vw, 20px);
+  }
+
+  .discovery-help {
+    padding: clamp(15px, 1.5vw, 22px);
+  }
+
+  .discovery-help-note {
+    margin-bottom: 0.7em;
+    font-size: clamp(16px, 1vw, 18px);
+  }
+
+  .discovery-tier-legend {
+    gap: 0.4em;
+    padding-top: 0.75em;
+    font-size: clamp(17px, 1.1vw, 20px);
+  }
+}
+
+html[data-theme="skeu"] .discovery-setup {
+  --paper: #d7ecb4;
+  --muted: #c5d7ae;
+  --quiet: #9bbf78;
+  --signal: #f0d48a;
+  --ink-on-signal: #1c2616;
+  max-width: min(1380px, 100%);
+  padding: 0.85em 1.15em 1em;
+  border-radius: 22px;
+  color: #d7ecb4;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 22%),
+    linear-gradient(180deg, #1c2616, #10160e);
+  box-shadow:
+    inset 0 10px 18px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 3px #2c261e,
+    0 1px 0 rgba(255, 255, 255, 0.4);
+  scrollbar-color: rgba(215, 236, 180, 0.34) transparent;
+}
+
+html[data-theme="skeu"] .discovery-help {
+  border-color: rgba(215, 236, 180, 0.18);
+  background: rgba(0, 0, 0, 0.24);
+}
+
+html[data-theme="famicom"] .discovery-setup {
+  --paper: #49312d;
+  --muted: #664944;
+  --quiet: #80645b;
+  --signal: #c93130;
+  --ink-on-signal: #fff4df;
+  --control-border: color-mix(in srgb, var(--paper) 68%, transparent);
+  --check-border: color-mix(in srgb, var(--paper) 68%, transparent);
+  max-width: min(1380px, 100%);
+  padding: 0.85em 1.15em 1em;
+  border: 2px solid rgba(111, 77, 60, 0.32);
+  border-radius: 20px;
+  color: #49312d;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.68), transparent 24%),
+    linear-gradient(180deg, #efe4cf, #d8c7a8);
+  box-shadow:
+    inset 0 2px 0 #fff9eb,
+    inset 0 -4px 7px rgba(101, 67, 48, 0.16),
+    0 7px 0 rgba(105, 75, 58, 0.45),
+    0 14px 22px rgba(47, 28, 24, 0.2);
+  scrollbar-color: rgba(73, 49, 45, 0.34) transparent;
+}
+
+html[data-theme="famicom"] .discovery-help {
+  border-color: rgba(111, 77, 60, 0.22);
+  background: rgba(255, 250, 239, 0.36);
 }
 
 /* Discovery checklist bars: filled = this PC, marks = the game's minimum and recommended. */
@@ -3256,25 +3692,75 @@ html[data-theme="famicom"] .discovery-bar-mark:not(.is-rec) {
   background: currentColor;
 }
 
-/* Help block on the setup screen. */
+/* Tier scale rail on the setup screen. */
 .discovery-help {
-  max-width: 62em;
-  margin-top: 0.4em;
+  min-width: 0;
+  padding: clamp(18px, 1.7vw, 26px);
+  border: 1px solid color-mix(in srgb, var(--paper) 16%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--paper) 4%, transparent);
+}
+
+.discovery-help .discovery-setup-heading {
+  margin-bottom: 0.35em;
+}
+
+.discovery-help-note {
+  margin: 0 0 0.9em;
+  color: var(--muted);
+  font-size: clamp(18px, 1.1vw, 20px);
+  line-height: 1.35;
 }
 
 .discovery-tier-legend {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22em, 1fr));
-  gap: 0.35em 2em;
-  margin: 0.4em 0 0;
-  padding: 0;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0.9em 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--paper) 14%, transparent);
   list-style: none;
-  color: var(--muted);
-  font-size: clamp(14px, 1vw, 18px);
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: clamp(19px, 1.25vw, 23px);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.discovery-tier-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.65em;
+  align-items: center;
+}
+
+.discovery-tier-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  border: 1px solid color-mix(in srgb, var(--paper) 30%, transparent);
+  border-radius: 6px;
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .discovery-genres-button {
   white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discovery-setup,
+  .genre-chip,
+  .discovery-toggle,
+  .discovery-setup-confirm,
+  .discovery-setup-back {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* Long titles must never run into the header: Discovery's title is smaller than Local's. */
@@ -3288,9 +3774,6 @@ html[data-theme="famicom"] .discovery-bar-mark:not(.is-rec) {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-
-.discovery-controller-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; }
-.discovery-controller-row .discovery-setup-hint { margin: 0; }
 
 /* ---------------------------------------------------------------------------
    Downloads screen: replaces the shelf like Settings does, but keeps the

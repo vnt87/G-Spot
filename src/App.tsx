@@ -3225,7 +3225,6 @@ export default function App() {
           state={discovery.data}
           loading={discovery.loading}
           failed={discovery.failed}
-          preview={!desktop}
           onConfirm={(genres, controllerOnly) => {
             void discovery.complete(genres, controllerOnly).then(() => setSetupReopened(false));
           }}
