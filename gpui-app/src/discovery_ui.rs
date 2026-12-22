@@ -661,46 +661,11 @@ impl Shelf {
             .into_any_element()
     }
 
-    fn setup_spec(&self, pal: &Palette, label_key: &str, value: String) -> AnyElement {
+    fn setup_head(&self, pal: &Palette) -> AnyElement {
         div()
             .flex()
-            .gap(px(18.0))
-            .text_size(px(21.0))
-            .child(
-                div()
-                    .w(px(150.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(pal.muted))
-                    .child(self.t(label_key).to_uppercase()),
-            )
-            .child(div().child(value))
-            .into_any_element()
-    }
-
-    fn setup_tier_value(&self, name: &str, tier: Option<u8>, estimated: bool) -> String {
-        let mut text = match tier {
-            Some(tier) => self.tf(
-                "discoverySetupSpec",
-                &[("name", name.to_string()), ("tier", tier.to_string())],
-            ),
-            None => self.tf("discoverySetupSpecUnknown", &[("name", name.to_string())]),
-        };
-        if estimated {
-            text.push_str(&format!(" · {}", self.t("discoveryRowEstimated")));
-        }
-        text
-    }
-
-    /// First-time setup (and the "Genres" re-open): detected hardware, genre
-    /// chips and a confirm button, in place of the shelf.
-    pub(crate) fn discovery_setup(&self, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let column = div()
-            .flex()
             .flex_col()
-            .flex_1()
             .gap(px(8.0))
-            .px(px(64.0))
-            .pt(px(28.0))
             .child(
                 div()
                     .text_size(px(20.0))
@@ -714,7 +679,94 @@ impl Shelf {
                     .line_height(px(64.0))
                     .font_weight(FontWeight::BLACK)
                     .child(self.t("discoverySetupTitle")),
-            );
+            )
+            .into_any_element()
+    }
+
+    /// Six small bars, `tier` of them filled.
+    fn tier_pips(&self, pal: &Palette, tier: u8) -> AnyElement {
+        let text: Hsla = rgb(pal.text).into();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(3.0))
+            .children((1..=6u8).map(|step| {
+                let fill: Hsla = if step <= tier {
+                    rgb(pal.signal).into()
+                } else {
+                    with_alpha(text, 0.2)
+                };
+                div().w(px(14.0)).h(px(6.0)).rounded(px(2.0)).bg(fill)
+            }))
+            .into_any_element()
+    }
+
+    fn tier_badge(&self, pal: &Palette, tier: u8, size: f32, font: f32) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .w(px(size))
+            .h(px(size))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgb(pal.signal))
+            .text_size(px(font))
+            .font_weight(FontWeight::BOLD)
+            .child(tier.to_string())
+            .into_any_element()
+    }
+
+    fn setup_spec(
+        &self,
+        pal: &Palette,
+        label_key: &str,
+        value: String,
+        estimated: bool,
+        tier: Option<u8>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(pal.muted))
+                    .child(self.t(label_key)),
+            )
+            .child(
+                div()
+                    .text_size(px(20.0))
+                    .line_height(px(25.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_clamp(2)
+                    .child(if estimated {
+                        format!("≈ {value}")
+                    } else {
+                        value
+                    }),
+            )
+            .when_some(tier, |d, tier| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(self.tier_badge(pal, tier, 32.0, 18.0))
+                        .child(self.tier_pips(pal, tier)),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// First-time setup (and the "Genres" re-open): detected hardware, genre
+    /// chips and a confirm button, with the tier scale beside them.
+    pub(crate) fn discovery_setup(&self, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(snapshot) = self
             .discovery
             .snapshot
@@ -724,7 +776,14 @@ impl Shelf {
             // Loading, failed, unsupported, unclassified or nothing fits.
             let (title, body) = self.empty_copy(self.discovery.snapshot.as_ref());
             let waiting = self.discovery.loading || self.discovery.snapshot.is_none();
-            return column
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .gap(px(8.0))
+                .px(px(64.0))
+                .pt(px(28.0))
+                .child(self.setup_head(pal))
                 .child(
                     div()
                         .text_size(px(30.0))
@@ -752,37 +811,46 @@ impl Shelf {
                 })
                 .into_any_element();
         };
-        let count = gspot_discovery::bundled_catalog().games.len();
         let matching = crate::discovery::count_matching(
             &snapshot.games,
             &self.discovery.setup_selected,
             self.discovery.setup_controller,
         );
-        let tally = self.tf(
-            if matching == 1 {
-                "discoverySetupMatchOne"
-            } else {
-                "discoverySetupMatch"
-            },
-            &[("count", matching.to_string())],
-        );
+        let tally = if matching == 0 {
+            self.t("discoverySetupNoMatches")
+        } else {
+            self.tf(
+                if matching == 1 {
+                    "discoverySetupMatchesOne"
+                } else {
+                    "discoverySetupMatches"
+                },
+                &[("count", matching.to_string())],
+            )
+        };
         let chips = self.discovery.chips.len();
         let mut specs: Vec<AnyElement> = Vec::new();
         if let Some(h) = &snapshot.hardware {
             specs.push(self.setup_spec(
                 pal,
                 "discoveryCheckCpu",
-                self.setup_tier_value(&h.cpu, h.cpu_tier, h.cpu_estimated),
+                h.cpu.clone(),
+                h.cpu_estimated,
+                h.cpu_tier,
             ));
             specs.push(self.setup_spec(
                 pal,
                 "discoveryCheckGpu",
-                self.setup_tier_value(&h.gpu, h.gpu_tier, h.gpu_estimated),
+                h.gpu.clone(),
+                h.gpu_estimated,
+                h.gpu_tier,
             ));
             specs.push(self.setup_spec(
                 pal,
                 "discoveryCheckRam",
                 self.tf("discoveryRamValue", &[("gb", h.ram_gb.to_string())]),
+                false,
+                None,
             ));
             specs.push(self.setup_spec(
                 pal,
@@ -791,6 +859,8 @@ impl Shelf {
                     "discoveryWindowsValue",
                     &[("version", h.windows.to_string())],
                 ),
+                false,
+                None,
             ));
         }
         let rows: Vec<AnyElement> = self
@@ -810,72 +880,66 @@ impl Shelf {
                             .setup_selected
                             .iter()
                             .any(|g| g.eq_ignore_ascii_case(genre));
-                        self.setup_pill(pal, index, genre.clone(), on, cx)
+                        let label = if on {
+                            format!("✓ {genre}")
+                        } else {
+                            genre.clone()
+                        };
+                        self.setup_pill(pal, index, label, on, cx)
                     }))
                     .into_any_element()
             })
             .collect();
-        column
+        let rule = || {
+            div()
+                .w_full()
+                .h(px(1.0))
+                .bg(with_alpha(rgb(pal.text).into(), 0.18))
+        };
+        let main = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(px(14.0))
+            .child(self.setup_head(pal))
+            .child(rule())
+            .child(div().flex().gap(px(24.0)).children(specs))
+            .child(rule())
+            .child(self.setup_pill(
+                pal,
+                0,
+                format!(
+                    "{} {}",
+                    if self.discovery.setup_controller {
+                        "✓"
+                    } else {
+                        "☐"
+                    },
+                    self.t("discoverySetupControllerOnly")
+                ),
+                self.discovery.setup_controller,
+                cx,
+            ))
             .child(
                 div()
-                    .max_w(px(1100.0))
+                    .pt(px(4.0))
                     .text_size(px(24.0))
-                    .text_color(rgb(pal.muted))
-                    .child(self.tf("discoverySetupIntro", &[("count", count.to_string())])),
-            )
-            .child(div().flex().flex_col().gap(px(4.0)).children(specs))
-            .child(
-                // Controller toggle: pill and hint on one row to save height.
-                div()
-                    .pt(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(24.0))
-                    .child(self.setup_pill(
-                        pal,
-                        0,
-                        format!(
-                            "{} {}",
-                            if self.discovery.setup_controller {
-                                "☑"
-                            } else {
-                                "☐"
-                            },
-                            self.t("discoverySetupControllerOnly")
-                        ),
-                        self.discovery.setup_controller,
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(17.0))
-                            .line_height(px(22.0))
-                            .text_color(rgb(pal.muted))
-                            .child(self.t("discoverySetupControllerHint")),
-                    ),
-            )
-            .child(
-                div()
-                    .pt(px(6.0))
-                    .text_size(px(22.0))
                     .font_weight(FontWeight::BOLD)
                     .child(self.t("discoverySetupGenres")),
             )
-            .child(
-                div()
-                    .text_size(px(17.0))
-                    .text_color(rgb(pal.muted))
-                    .child(self.t(if chips == 0 {
-                        "discoverySetupNoGenres"
-                    } else {
-                        "discoverySetupGenresHint"
-                    })),
-            )
+            .when(chips == 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(20.0))
+                        .text_color(rgb(pal.muted))
+                        .child(self.t("discoverySetupNoGenres")),
+                )
+            })
             .child(div().flex().flex_col().gap(px(12.0)).children(rows))
             .child(
                 div()
-                    .pt(px(10.0))
+                    .pt(px(8.0))
                     .flex()
                     .items_center()
                     .gap(px(28.0))
@@ -892,61 +956,57 @@ impl Shelf {
                             .text_color(rgb(pal.muted))
                             .child(tally),
                     ),
-            )
-            .child(self.setup_help(pal))
+            );
+        div()
+            .flex()
+            .flex_1()
+            .gap(px(56.0))
+            .px(px(64.0))
+            .pt(px(28.0))
+            .child(main)
+            .child(self.setup_tier_rail(pal))
             .into_any_element()
     }
 
-    /// Read-only explanation of the tier scale, under the confirm button.
-    fn setup_help(&self, pal: &Palette) -> AnyElement {
-        let legend = |keys: [&str; 3]| {
+    /// The tier scale beside the setup choices: tier number, short name, bars.
+    fn setup_tier_rail(&self, pal: &Palette) -> AnyElement {
+        let rows = TIER_KEYS.iter().enumerate().map(|(i, key)| {
+            let tier = i as u8 + 1;
             div()
                 .flex()
-                .flex_col()
-                .flex_1()
-                .gap(px(2.0))
-                .children(keys.map(|key| {
-                    div()
-                        .text_size(px(18.0))
-                        .line_height(px(24.0))
-                        .text_color(rgb(pal.muted))
-                        .child(self.t(key))
-                }))
-        };
+                .items_center()
+                .gap(px(14.0))
+                .text_size(px(22.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.tier_badge(pal, tier, 34.0, 19.0))
+                .child(div().flex_1().child(tier_name(&self.t(key))))
+                .child(self.tier_pips(pal, tier))
+        });
         div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .pt(px(6.0))
+            .flex_none()
+            .w(px(520.0))
+            .self_start()
+            .gap(px(14.0))
+            .p(px(24.0))
+            .rounded(px(16.0))
+            .border_1()
+            .border_color(rgb(pal.panel_edge))
+            .bg(with_alpha(rgb(pal.panel).into(), 0.6))
             .child(
                 div()
-                    .text_size(px(22.0))
+                    .text_size(px(24.0))
                     .font_weight(FontWeight::BOLD)
                     .child(self.t("discoveryHelpTitle")),
             )
             .child(
                 div()
-                    .max_w(px(1100.0))
-                    .text_size(px(20.0))
-                    .line_height(px(26.0))
+                    .text_size(px(18.0))
                     .text_color(rgb(pal.muted))
-                    .child(self.t("discoveryHelpBody")),
+                    .child(self.t("discoverySetupTierNote")),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(32.0))
-                    .child(legend([
-                        "discoveryTierLegend1",
-                        "discoveryTierLegend2",
-                        "discoveryTierLegend3",
-                    ]))
-                    .child(legend([
-                        "discoveryTierLegend4",
-                        "discoveryTierLegend5",
-                        "discoveryTierLegend6",
-                    ])),
-            )
+            .children(rows)
             .into_any_element()
     }
 
@@ -1120,5 +1180,31 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+/// Short tier name from a legend line such as "3 · Mainstream: GTX 960 ...".
+fn tier_name(legend: &str) -> String {
+    let rest = legend.split_once('·').map_or(legend, |(_, r)| r);
+    rest.split(':').next().unwrap_or(rest).trim().to_string()
+}
+
+const TIER_KEYS: [&str; 6] = [
+    "discoveryTierLegend1",
+    "discoveryTierLegend2",
+    "discoveryTierLegend3",
+    "discoveryTierLegend4",
+    "discoveryTierLegend5",
+    "discoveryTierLegend6",
+];
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+
+    #[test]
+    fn tier_names_come_from_the_legend() {
+        assert_eq!(tier_name("3 · Mainstream: GTX 960; Ryzen 5"), "Mainstream");
+        assert_eq!(tier_name("1 · Nhập môn: đồ họa Intel"), "Nhập môn");
     }
 }

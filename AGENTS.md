@@ -2,6 +2,10 @@
 
 G-Spot is a couch-first game launcher targeting Windows x64, Linux x64, and Intel/Apple Silicon macOS. It presents a fullscreen TV-style shelf of games and launches only platform-approved local targets or safe `steam://` URLs. It minimizes itself while tracked programs run and restores when they exit; launcher/store handoffs are best-effort. Navigation is keyboard- and gamepad-first; pointer input is optional. The visual themes are **Night** (default, dark), **Physical** (`skeu`, a wood/metal/CRT look), and **Famicom** (warm molded plastic and red cartridge-era details). Cross-platform support remains a work in progress until native CI and manual smoke-test gates pass.
 
+## Edition parity (project rule)
+
+G-Spot ships two editions: the Tauri + React app (`src/`, `src-tauri/`) and the GPUI app (`gpui-app/`). **Both must stay at feature parity.** Any user-visible change (feature, UI layout, copy, behavior, input map, fix) lands in both editions in the same piece of work, including both languages (`en`/`vi`) and all three themes. Shared logic belongs in `crates/`. When a change is finished, build and verify both: `npm run desktop:build` and `npm run gpui:build` (or `npm run build:all`). Do not report a change done while one edition lags; if parity is impossible for a technical reason, record the gap in `gpui-app/README.md` under "Differences you may notice".
+
 ## Stack
 
 - **Desktop shell:** Tauri 2 (Rust, edition 2024), Windows/Linux/macOS.

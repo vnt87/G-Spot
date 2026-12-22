@@ -1,6 +1,6 @@
 # G-Spot GPUI edition — project context
 
-This is the **alternative GPUI frontend** in `gpui-app/`. The Tauri + React app in the repository root is the main version and must not be changed by work here; see the root `README.md` and `AGENTS.md` for that one. Both editions share one library format, one `state.json` and the same data folders.
+This is the **GPUI frontend** in `gpui-app/`. The Tauri + React app in the repository root is the other edition; see the root `README.md` and `AGENTS.md` for it. **The two editions must stay at feature parity**: every user-visible change (features, UI, copy in both languages, themes, input map, fixes) is made in both, and both are built and deployed (`npm run build:all`). Both editions share one library format, one `state.json` and the same data folders.
 
 G-Spot is a couch-first Windows game launcher: a fullscreen TV-style shelf of games that links local `.exe` / `.lnk` programs (or safe `steam://` URLs), launches them, minimizes itself while the game runs, and restores when the game exits. Navigation is keyboard- and gamepad-first; pointer input is optional. Themes: **Night** (default), **Physical** (`skeu`) and **Famicom**.
 

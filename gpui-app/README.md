@@ -1,6 +1,6 @@
 # G-Spot — GPUI edition
 
-An alternative frontend for G-Spot: a single native Rust app built on [GPUI](https://github.com/zed-industries/zed) (Zed's GPU UI framework) instead of Tauri + React. It is **not** a replacement. The Tauri app in the repository root is unchanged and remains the main version; this one lives beside it in `gpui-app/` and ships as a separate executable.
+An alternative frontend for G-Spot: a single native Rust app built on [GPUI](https://github.com/zed-industries/zed) (Zed's GPU UI framework) instead of Tauri + React. The Tauri app in the repository root is the other edition. The two are kept at feature parity: changes land in both. This one lives in `gpui-app/` and ships as a separate executable.
 
 Both editions read and write the **same library and settings**, so a shelf set up in one shows up in the other. Avoid running both at once. One exception: the GPUI edition keeps its audio preferences in `state.json` under an `audio` key, which the Tauri app drops when it saves, so audio settings can reset to defaults after you use the Tauri app.
 

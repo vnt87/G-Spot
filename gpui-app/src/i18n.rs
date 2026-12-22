@@ -767,18 +767,13 @@ static EN: &[(&str, &str)] = &[
         "discoveryUnsupportedBody",
         "Hardware detection currently works on Windows only.",
     ),
-    ("discoverySetupTitle", "Set up Discovery"),
-    (
-        "discoverySetupIntro",
-        "G-Spot compares this PC with a catalog of {count} games. Nothing about your PC leaves it.",
-    ),
-    ("discoverySetupSpec", "{name} · Tier {tier}"),
-    ("discoverySetupSpecUnknown", "{name} · not classified"),
-    ("discoverySetupGenres", "Which genres do you like?"),
-    ("discoverySetupGenresHint", "Pick none to see every genre."),
+    ("discoverySetupTitle", "What can this PC run?"),
+    ("discoverySetupGenres", "Genres"),
     ("discoverySetupNoGenres", "The catalog has no genres yet."),
-    ("discoverySetupMatch", "{count} games match"),
-    ("discoverySetupMatchOne", "1 game matches"),
+    ("discoverySetupMatches", "{count} games match"),
+    ("discoverySetupMatchesOne", "1 game matches"),
+    ("discoverySetupNoMatches", "No matches. Remove a genre."),
+    ("discoverySetupTierNote", "Rough guide, not a benchmark."),
     ("discoverySetupConfirm", "Show my games"),
     ("discoverySetupBack", "Back"),
     ("discoverySetupHint", "Genres"),
@@ -791,7 +786,7 @@ static EN: &[(&str, &str)] = &[
     ),
     (
         "discoverySetupControllerHint",
-        "From the store's controller-support tag. GOG doesn't say whether support is full or partial.",
+        "Based on store tags. GOG may not say if support is full or partial.",
     ),
     ("discoveryGenresButton", "Genres & help"),
     ("discoveryOpenStore", "Open store page"),
@@ -806,11 +801,7 @@ static EN: &[(&str, &str)] = &[
         "discoveryOpenMenuGamepad",
         "D-pad: choose · {confirm}: open · {cancel}: back",
     ),
-    ("discoveryHelpTitle", "How matching works"),
-    (
-        "discoveryHelpBody",
-        "G-Spot rates your processor and graphics card on a scale of 1 to 6 and compares them with what each game asks for. A game is listed when your PC meets its minimum, and marked Recommended when you meet the recommended specs too. The scale is a rough guide, not a benchmark, so treat results as a good hint rather than a guarantee.",
-    ),
+    ("discoveryHelpTitle", "Tier scale"),
     (
         "discoveryTierLegend1",
         "1 · Entry: Intel integrated graphics, GT 1030; Core 2 era and Pentium CPUs",
@@ -1580,21 +1571,19 @@ static VI: &[(&str, &str)] = &[
         "discoveryUnsupportedBody",
         "Việc phát hiện phần cứng hiện chỉ hoạt động trên Windows.",
     ),
-    ("discoverySetupTitle", "Thiết lập Khám phá"),
-    (
-        "discoverySetupIntro",
-        "G-Spot so sánh máy này với danh mục {count} trò chơi. Không có thông tin nào về máy của bạn rời khỏi máy.",
-    ),
-    ("discoverySetupSpec", "{name} · Bậc {tier}"),
-    ("discoverySetupSpecUnknown", "{name} · chưa phân loại"),
-    ("discoverySetupGenres", "Bạn thích thể loại nào?"),
-    (
-        "discoverySetupGenresHint",
-        "Không chọn thể loại nào để xem tất cả.",
-    ),
+    ("discoverySetupTitle", "Máy này chạy được trò nào?"),
+    ("discoverySetupGenres", "Thể loại"),
     ("discoverySetupNoGenres", "Danh mục chưa có thể loại nào."),
-    ("discoverySetupMatch", "{count} trò chơi phù hợp"),
-    ("discoverySetupMatchOne", "1 trò chơi phù hợp"),
+    ("discoverySetupMatches", "{count} trò chơi phù hợp"),
+    ("discoverySetupMatchesOne", "1 trò chơi phù hợp"),
+    (
+        "discoverySetupNoMatches",
+        "Không có kết quả. Bỏ bớt thể loại.",
+    ),
+    (
+        "discoverySetupTierNote",
+        "Chỉ là gợi ý, không phải bài đo hiệu năng.",
+    ),
     ("discoverySetupConfirm", "Xem trò chơi của tôi"),
     ("discoverySetupBack", "Quay lại"),
     ("discoverySetupHint", "Thể loại"),
@@ -1610,7 +1599,7 @@ static VI: &[(&str, &str)] = &[
     ),
     (
         "discoverySetupControllerHint",
-        "Theo thẻ hỗ trợ tay cầm của cửa hàng. GOG không nói rõ hỗ trợ đầy đủ hay một phần.",
+        "Theo thẻ của cửa hàng. GOG có thể không ghi rõ hỗ trợ đầy đủ hay một phần.",
     ),
     ("discoveryGenresButton", "Thể loại & trợ giúp"),
     ("discoveryOpenStore", "Mở trang cửa hàng"),
@@ -1625,11 +1614,7 @@ static VI: &[(&str, &str)] = &[
         "discoveryOpenMenuGamepad",
         "D-pad: chọn · {confirm}: mở · {cancel}: quay lại",
     ),
-    ("discoveryHelpTitle", "Cách so khớp hoạt động"),
-    (
-        "discoveryHelpBody",
-        "G-Spot đánh giá bộ xử lý và card đồ họa của bạn theo thang từ 1 đến 6 rồi so với yêu cầu của từng trò chơi. Một trò chơi được liệt kê khi máy đáp ứng cấu hình tối thiểu, và được đánh dấu Đề nghị khi bạn cũng đáp ứng cấu hình đề nghị. Thang này chỉ mang tính tham khảo, không phải bài đo hiệu năng, nên hãy xem kết quả là gợi ý chứ không phải đảm bảo.",
-    ),
+    ("discoveryHelpTitle", "Thang bậc"),
     (
         "discoveryTierLegend1",
         "1 · Nhập môn: đồ họa tích hợp Intel, GT 1030; CPU đời Core 2 và Pentium",
@@ -1884,7 +1869,7 @@ mod tests {
     fn tables_have_matching_keys() {
         let en: HashSet<_> = EN.iter().map(|(k, _)| *k).collect();
         let vi: HashSet<_> = VI.iter().map(|(k, _)| *k).collect();
-        assert_eq!(en.len(), 348 + 39 + 31 + 15 + 10 + 2 + 2 + 3);
+        assert_eq!(en.len(), 345 + 39 + 31 + 15 + 10 + 2 + 2 + 3);
         assert!(
             en.difference(&vi).next().is_none(),
             "missing in vi: {:?}",
